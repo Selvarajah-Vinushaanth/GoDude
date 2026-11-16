@@ -1,17 +1,145 @@
-# my_first_app
+# GO dUDe — Sri Lanka Super App
 
-A new Flutter project.
+**GO dUDe** is a production-ready Sri Lankan ride-hailing, parcel courier, food delivery (**GoDude Eats**), and **10% Automatic Savings** super app built with **Flutter**, **Node.js + TypeScript + Socket.IO**, **PostgreSQL + PostGIS**, and **Redis**.
 
-## Getting Started
+---
 
-This project is a starting point for a Flutter application.
+## Key Features
 
-A few resources to get you started if this is your first Flutter project:
+- **Ride-Hailing & Courier (`Pick & Drop`):**
+  - **Point-to-Point Rides & Parcels:** Bike, Three-Wheeler (Tuk-Tuk), and AC Sedan Car tiers with server-authoritative LKR fares.
+  - **Flexible GPS-Metered Rides:** Open-destination metered trips with real-time GPS distance tracking and live running fare over WebSockets.
+  - **Interactive OpenStreetMap (`flutter_map`) + OSRM:** Live pickup/dropoff pins, road polylines, ETA calculation, and nearby online drivers.
+- **Driver Partner Console (Built-In):**
+  - Register vehicle (`bike`, `tuktuk`, `car`), toggle Online/Offline, stream live GPS coordinates (`geolocator` → Socket.IO → Redis & PostGIS), accept ride dispatches, arrive, start metered trips, and complete rides.
+- **GoDude Eats:**
+  - Sri Lankan restaurant discovery, dish customization (portions, spice levels, add-ons), cart & checkout, and promo voucher validation.
+- **10% Automatic Savings Wallet:**
+  - Automatically credits **10%** of eligible ride and food transactions to an ACID-protected PostgreSQL savings ledger, supporting once-per-calendar-month Sri Lankan bank withdrawals and verified Sri Lankan charity donations.
+- **Offers & Merchant Ad Portal:**
+  - Browse city/category vouchers and publish merchant promotional campaigns.
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+---
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Architecture & Tech Stack
+
+| Layer | Technology |
+| :--- | :--- |
+| **Mobile App** | Flutter (`godude_app`), `flutter_map`, `geolocator`, `socket_io_client`, `http`, `shared_preferences` |
+| **Backend API & Realtime** | Node.js 22, TypeScript, Express, Socket.IO (`@socket.io/redis-adapter`), Zod, JWT |
+| **Database** | PostgreSQL 16 + PostGIS 3.4 (`GEOGRAPHY(Point, 4326)` + `GIST` spatial indexes) |
+| **Spatial Cache & Pub/Sub** | Redis 7 (`GEOADD` / Socket.IO adapter) |
+| **Edge Proxy & SSL** | Nginx + Cloudflare (Full Strict TLS + WebSockets) |
+
+---
+
+## Project Structure
+
+```text
+GoDude-app/
+├── lib/                        # Flutter application (Customer + Driver Console)
+│   ├── components/             # Brand logo, illustrations & interactive LiveRouteMap
+│   ├── data/                   # Sri Lanka reference catalog defaults
+│   ├── screens/                # Auth, Home, Pick & Drop, Driver Mode, Foods, Activity, Savings, Offers, Profile
+│   ├── services/               # ApiClient, SocketService, LocationService, AppConfig
+│   ├── theme/                  # AppTheme (Navy, Sky Blue, Food Green, Savings Orange)
+│   ├── types/                  # Domain models & JSON serialization
+│   └── utils/                  # Fare, cart, route & savings calculations
+├── backend/                    # Node.js + TypeScript API & Socket.IO server
+│   ├── src/
+│   │   ├── config/             # Environment & Redis setup
+│   │   ├── db/migrations/      # PostgreSQL + PostGIS schema & Sri Lanka catalog seed
+│   │   ├── middleware/         # JWT auth middleware
+│   │   ├── routes/             # Auth, Bootstrap, Profile, Rides, Driver, Foods, Savings, Offers, PayHere
+│   │   ├── services/           # Geo/OSRM/GPS filter, Pricing, Dispatch, Savings, Auth
+│   │   └── websocket/          # Socket.IO real-time location & dispatch server
+│   ├── tests/                  # Unit & full E2E integration tests (PostGIS + Redis + Socket.IO)
+│   └── Dockerfile
+├── deploy/nginx/godude.conf    # Nginx reverse proxy for Cloudflare + WebSockets
+├── docker-compose.yml          # Production stack (Postgres/PostGIS, Redis, API, Nginx)
+├── docker-compose.dev.yml      # Local development Postgres (5433) + Redis (6379)
+├── .env.example                # Production environment template
+└── DEPLOYMENT.md               # Google Cloud VM + Cloudflare + Play Store / App Store guide
+```
+
+---
+
+## Local Development Setup
+
+### Prerequisites
+- [Docker & Docker Compose](https://docs.docker.com/get-docker/)
+- [Node.js 22+](https://nodejs.org/)
+- [Flutter SDK](https://docs.flutter.dev/get-started/install)
+
+### 1. Start PostgreSQL (PostGIS) & Redis
+```bash
+docker compose -f docker-compose.dev.yml up -d
+```
+
+### 2. Configure & Start the Backend
+Create `backend/.env` for local development:
+```env
+PORT=4000
+NODE_ENV=development
+DATABASE_URL=postgres://godude:godude_dev_password@127.0.0.1:5433/godude
+REDIS_URL=redis://127.0.0.1:6379
+OTP_MODE=log
+OSRM_BASE_URL=https://router.project-osrm.org
+CORS_ORIGINS=*
+```
+
+Install dependencies and start the server (migrations and Sri Lanka catalog seeding run automatically on startup):
+```bash
+cd backend
+npm install
+npm run dev
+```
+Verify health at `http://127.0.0.1:4000/health`.
+
+### 3. Run the Flutter App
+```bash
+flutter pub get
+```
+- **Android Emulator** (uses `http://10.0.2.2:4000` automatically):
+  ```bash
+  flutter run
+  ```
+- **Physical Android Device via USB** (bypasses Wi-Fi/firewall):
+  ```bash
+  adb reverse tcp:4000 tcp:4000
+  flutter run --dart-define=API_BASE_URL=http://127.0.0.1:4000
+  ```
+- **Physical Device over LAN Wi-Fi:**
+  ```bash
+  flutter run --dart-define=API_BASE_URL=http://<YOUR_PC_LAN_IP>:4000
+  ```
+
+---
+
+## Running Tests
+
+### Backend Unit & E2E Integration Tests
+*(Requires `docker compose -f docker-compose.dev.yml up -d`)*
+```bash
+cd backend
+npm run build
+DATABASE_URL="postgres://godude:godude_dev_password@127.0.0.1:5433/godude" \
+REDIS_URL="redis://127.0.0.1:6379" \
+npm test
+```
+
+### Flutter Analysis & Tests
+```bash
+flutter analyze
+flutter test
+```
+
+---
+
+## Production Deployment
+
+See **[DEPLOYMENT.md](DEPLOYMENT.md)** for the full step-by-step guide covering:
+1. Google Cloud Compute Engine VM (`e2-medium`, Ubuntu 24.04 LTS) & firewall setup
+2. Cloudflare DNS, **Full (Strict)** SSL Origin Certificates & WebSockets
+3. Running `docker compose up -d --build` and automated daily `pg_dump` backups
+4. Building signed **Android `.aab`** (Play Store) and **iOS `.ipa`** (App Store) releases with `--dart-define=API_BASE_URL=https://api.godude.lk`

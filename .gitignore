@@ -53,5 +53,8 @@ backend/dist/
 backend/.env
 .env
 deploy/nginx/certs/
+android/.kotlin/
 android/key.properties
+ios/Pods/
 *.jks
+*.keystore

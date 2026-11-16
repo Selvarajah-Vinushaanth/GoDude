@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:my_first_app/main.dart';
-import 'package:my_first_app/types/godude.dart';
-import 'package:my_first_app/components/visual_assets.dart';
-import 'package:my_first_app/data/sri_lanka_data.dart';
+import 'package:godude_app/main.dart';
+import 'package:godude_app/types/godude.dart';
+import 'package:godude_app/components/visual_assets.dart';
+import 'package:godude_app/data/sri_lanka_data.dart';
 
 void main() {
-  testWidgets('GoDudeApp smoke test and brand branding verification',
+  testWidgets('GoDudeApp unauthenticated launch displays OTP Sign-In screen',
       (WidgetTester tester) async {
     await tester.pumpWidget(const GoDudeApp());
+    await tester.pump();
     expect(find.text('GO'), findsWidgets);
     expect(find.text('dUDe'), findsWidgets);
   });
@@ -23,7 +24,7 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
 
-    await tester.pumpWidget(const GoDudeApp());
+    await tester.pumpWidget(const GoDudeApp(bypassAuthForTest: true));
     await tester.pumpAndSettle();
 
     expect(find.text('Food\nDelivery'), findsWidgets);
@@ -32,7 +33,7 @@ void main() {
     expect(find.text('Savings &\nDeals'), findsWidgets);
   });
 
-  testWidgets('LiveRouteMap renders smoothly without errors and contains route and pin details',
+  testWidgets('LiveRouteMap renders Live GPS badge and route summary without Demo GPS',
       (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -43,6 +44,7 @@ void main() {
             vehicleType: VehicleTypeId.car,
             distanceKm: 8.5,
             etaMins: 22,
+            forceVectorFallback: true,
           ),
         ),
       ),
@@ -50,7 +52,8 @@ void main() {
     await tester.pump();
 
     expect(find.byType(LiveRouteMap), findsOneWidget);
-    expect(find.text('Demo GPS'), findsOneWidget);
+    expect(find.text('Live GPS'), findsOneWidget);
+    expect(find.text('Demo GPS'), findsNothing);
     expect(find.text('8.5 km · 22 min'), findsOneWidget);
   });
 
@@ -63,32 +66,53 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
 
-    await tester.pumpWidget(const GoDudeApp());
+    await tester.pumpWidget(const GoDudeApp(bypassAuthForTest: true));
     await tester.pumpAndSettle();
 
-    // Tap Ride Booking service card
     final rideBookingCard = find.text('Ride\nBooking');
     expect(rideBookingCard, findsWidgets);
     await tester.tap(rideBookingCard.first);
     await tester.pumpAndSettle();
 
-    // Verify PickDrop view elements
     expect(find.byType(LiveRouteMap), findsWidgets);
     expect(find.text('Point to Point'), findsWidgets);
     expect(find.text('Flexible Ride'), findsWidgets);
 
-    // Scroll down inside phone frame to view vehicles and payment method
     final phoneScrollable = find.byType(SingleChildScrollView).first;
     await tester.drag(phoneScrollable, const Offset(0, -500));
     await tester.pumpAndSettle();
 
-    // Verify vehicle options
     expect(find.text('Three-Wheeler (Tuk-Tuk)'), findsWidgets);
     expect(find.text('Car (AC Sedan)'), findsWidgets);
 
-    // Verify payment method selector is present and visible
     expect(find.text('Select Payment Method'), findsWidgets);
     expect(find.text('Visa •••• 4242'), findsWidgets);
     expect(find.text('LankaPay QR'), findsWidgets);
+  });
+
+  testWidgets('Offers tab renders Browse Offers and Merchant Portal without errors',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const GoDudeApp(bypassAuthForTest: true));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Offers'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Exclusive Offers & Deals'), findsOneWidget);
+    expect(find.text('Browse Offers'), findsOneWidget);
+    expect(find.text('Claim Voucher'), findsWidgets);
+
+    await tester.tap(find.text('Merchant Portal & Ad Plans'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('GO DUDE Merchant Advertising Plans'), findsOneWidget);
+    expect(find.text('Publish Offer Live to App'), findsOneWidget);
   });
 }

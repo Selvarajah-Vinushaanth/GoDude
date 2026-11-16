@@ -1,0 +1,29 @@
+import dotenv from 'dotenv';
+
+dotenv.config();
+
+export const env = {
+  nodeEnv: process.env.NODE_ENV ?? 'development',
+  port: Number(process.env.PORT ?? 4000),
+  databaseUrl:
+    process.env.DATABASE_URL ??
+    'postgres://godude:godude_dev_password@127.0.0.1:5432/godude',
+  redisUrl: process.env.REDIS_URL ?? 'redis://127.0.0.1:6379',
+  jwtAccessSecret:
+    process.env.JWT_ACCESS_SECRET ??
+    'dev_godude_access_secret_replace_in_production_32chars',
+  jwtRefreshSecret:
+    process.env.JWT_REFRESH_SECRET ??
+    'dev_godude_refresh_secret_replace_in_production_32chars',
+  accessTokenTtl: process.env.ACCESS_TOKEN_TTL ?? '15m',
+  refreshTokenTtlDays: Number(process.env.REFRESH_TOKEN_TTL_DAYS ?? 30),
+  otpMode: (process.env.OTP_MODE ?? 'log') as 'log' | 'sms',
+  smsProviderUrl: process.env.SMS_PROVIDER_URL ?? '',
+  smsProviderApiKey: process.env.SMS_PROVIDER_API_KEY ?? '',
+  osrmBaseUrl: (process.env.OSRM_BASE_URL ?? 'https://router.project-osrm.org').replace(/\/$/, ''),
+  corsOrigins: process.env.CORS_ORIGINS ?? '*',
+  payhereMerchantId: process.env.PAYHERE_MERCHANT_ID ?? '',
+  payhereMerchantSecret: process.env.PAYHERE_MERCHANT_SECRET ?? '',
+  runMigrationsOnStart: (process.env.RUN_MIGRATIONS_ON_START ?? 'true') === 'true',
+  runSeedOnStart: (process.env.RUN_SEED_ON_START ?? 'true') === 'true',
+};

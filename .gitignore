@@ -46,3 +46,12 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Backend & Deployment Secrets
+backend/node_modules/
+backend/dist/
+backend/.env
+.env
+deploy/nginx/certs/
+android/key.properties
+*.jks

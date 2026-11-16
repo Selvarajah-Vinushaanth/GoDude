@@ -1,0 +1,559 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import '../services/api_client.dart';
+import '../services/location_service.dart';
+import '../services/socket_service.dart';
+import '../theme/app_theme.dart';
+import '../types/godude.dart';
+import '../utils/calculations.dart';
+
+class DriverModeView extends StatefulWidget {
+  final ApiClient apiClient;
+  final SocketService socketService;
+  final LocationService locationService;
+  final CustomerProfile profile;
+  final List<SriLankaLocation> locations;
+  final VoidCallback onProfileUpdated;
+  final VoidCallback onBackHome;
+
+  const DriverModeView({
+    super.key,
+    required this.apiClient,
+    required this.socketService,
+    required this.locationService,
+    required this.profile,
+    required this.locations,
+    required this.onProfileUpdated,
+    required this.onBackHome,
+  });
+
+  @override
+  State<DriverModeView> createState() => _DriverModeViewState();
+}
+
+class _DriverModeViewState extends State<DriverModeView> {
+  VehicleTypeId _vehicleType = VehicleTypeId.tuktuk;
+  final TextEditingController _vehicleNameController =
+      TextEditingController(text: 'Bajaj RE 4S Tuk-Tuk');
+  final TextEditingController _plateController = TextEditingController();
+  final TextEditingController _licenseController = TextEditingController();
+
+  bool _isOnline = false;
+  bool _isBusy = false;
+  String? _statusMessage;
+  GpsFix? _lastFix;
+  ActivityBooking? _activeTrip;
+  List<Map<String, dynamic>> _pendingOffers = [];
+  Timer? _pollTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    final d = widget.profile.driverProfile;
+    if (d != null) {
+      _vehicleType = d.vehicleType;
+      _vehicleNameController.text = d.vehicleName;
+      _plateController.text = d.plateNumber;
+      _isOnline = d.isOnline;
+    }
+    _refreshDriverRequests();
+    _pollTimer = Timer.periodic(const Duration(seconds: 6), (_) {
+      if (_isOnline && mounted) {
+        _refreshDriverRequests();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    widget.locationService.stopLiveStream();
+    _vehicleNameController.dispose();
+    _plateController.dispose();
+    _licenseController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _registerDriver() async {
+    if (_plateController.text.trim().length < 4) {
+      setState(() => _statusMessage = 'Please enter a valid plate number.');
+      return;
+    }
+    setState(() {
+      _isBusy = true;
+      _statusMessage = null;
+    });
+    try {
+      await widget.apiClient.registerDriver(
+        vehicleType: _vehicleType,
+        vehicleName: _vehicleNameController.text.trim(),
+        plateNumber: _plateController.text.trim(),
+        licenseNumber: _licenseController.text.trim(),
+      );
+      widget.onProfileUpdated();
+      setState(() => _statusMessage = 'Driver vehicle profile saved!');
+    } catch (e) {
+      setState(() => _statusMessage = e.toString());
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _toggleOnline(bool value) async {
+    setState(() {
+      _isBusy = true;
+      _statusMessage = null;
+    });
+    try {
+      GpsFix? fix = await widget.locationService.getCurrentFix();
+      fix ??= GpsFix(
+        lat: widget.locations.first.lat,
+        lng: widget.locations.first.lng,
+      );
+
+      await widget.apiClient.setDriverAvailability(
+        isOnline: value,
+        lat: fix.lat,
+        lng: fix.lng,
+      );
+
+      if (value) {
+        await widget.locationService.startLiveStream(
+          distanceFilterMeters: 8,
+          onFix: (liveFix) {
+            if (!mounted) return;
+            setState(() => _lastFix = liveFix);
+            widget.socketService.emitDriverLocation(
+              lat: liveFix.lat,
+              lng: liveFix.lng,
+              heading: liveFix.heading,
+              speedKmh: liveFix.speedKmh,
+              accuracyM: liveFix.accuracyM,
+              bookingId: _activeTrip?.status == 'On the Way'
+                  ? _activeTrip!.id
+                  : null,
+              onAck: (ack) {
+                if (ack is Map && ack['tripTelemetry'] is Map && mounted) {
+                  final t = Map<String, dynamic>.from(ack['tripTelemetry'] as Map);
+                  if (_activeTrip != null) {
+                    setState(() {
+                      _activeTrip!.actualDistanceKm =
+                          (t['actualDistanceKm'] as num?)?.toDouble() ??
+                              _activeTrip!.actualDistanceKm;
+                      _activeTrip!.elapsedSeconds =
+                          (t['elapsedSeconds'] as num?)?.toInt() ??
+                              _activeTrip!.elapsedSeconds;
+                      _activeTrip!.totalPaidLKR =
+                          (t['runningTotalLKR'] as num?)?.toInt() ??
+                              _activeTrip!.totalPaidLKR;
+                    });
+                  }
+                }
+              },
+            );
+          },
+        );
+        await _refreshDriverRequests();
+      } else {
+        await widget.locationService.stopLiveStream();
+      }
+
+      setState(() {
+        _isOnline = value;
+        _lastFix = fix;
+        _statusMessage =
+            value ? 'You are ONLINE and broadcasting GPS.' : 'You are OFFLINE.';
+      });
+    } catch (e) {
+      setState(() => _statusMessage = e.toString());
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _refreshDriverRequests() async {
+    if (widget.profile.driverProfile == null) return;
+    try {
+      final res = await widget.apiClient.fetchDriverRequests();
+      if (!mounted) return;
+      setState(() {
+        _pendingOffers = (res['offers'] as List<dynamic>? ?? [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+        _activeTrip = res['activeTrip'] != null
+            ? ActivityBooking.fromJson(
+                Map<String, dynamic>.from(res['activeTrip'] as Map))
+            : null;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _acceptOffer(String bookingId) async {
+    setState(() => _isBusy = true);
+    try {
+      final trip = await widget.apiClient.acceptRide(bookingId);
+      setState(() {
+        _activeTrip = trip;
+        _pendingOffers.removeWhere((o) => o['id'] == bookingId);
+        _statusMessage = 'Accepted ride $bookingId! Head to pickup.';
+      });
+    } catch (e) {
+      setState(() => _statusMessage = e.toString());
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _advanceTrip(String action) async {
+    final trip = _activeTrip;
+    if (trip == null) return;
+    setState(() => _isBusy = true);
+    try {
+      ActivityBooking updated;
+      if (action == 'arrive') {
+        updated = await widget.apiClient.arriveRide(trip.id);
+      } else if (action == 'start') {
+        updated = await widget.apiClient.startRide(trip.id);
+      } else {
+        updated = await widget.apiClient.completeRide(trip.id);
+      }
+      setState(() {
+        _activeTrip = updated.status == 'Completed' ? null : updated;
+        _statusMessage = updated.status == 'Completed'
+            ? 'Trip ${updated.id} completed! Fare: LKR ${formatLKR(updated.totalPaidLKR)}'
+            : 'Trip status updated: ${updated.status}';
+      });
+    } catch (e) {
+      setState(() => _statusMessage = e.toString());
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasDriverProfile = widget.profile.driverProfile != null;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.only(bottom: 120),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            decoration: const BoxDecoration(
+              color: AppTheme.darkNavy,
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
+            ),
+            child: SafeArea(
+              bottom: false,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  InkWell(
+                    onTap: widget.onBackHome,
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.arrow_back, size: 16, color: Colors.white),
+                          SizedBox(width: 4),
+                          Text('Home',
+                              style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold)),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        'Driver Partner Console',
+                        style: TextStyle(
+                            color: AppTheme.skyBlue,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w900),
+                      ),
+                      Text(
+                        'Real-Time Dispatch & GPS Meter',
+                        style: TextStyle(
+                            color: Color(0xFFBAE6FD),
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_statusMessage != null)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEFF6FF),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                          color: AppTheme.primaryBlue.withValues(alpha: 0.4)),
+                    ),
+                    child: Text(
+                      _statusMessage!,
+                      style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.darkNavy),
+                    ),
+                  ),
+
+                // Vehicle Registration / Status Card
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: AppTheme.slate200),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            hasDriverProfile
+                                ? 'Vehicle & Online Status'
+                                : 'Register as Driver Partner',
+                            style: const TextStyle(
+                                fontSize: 14, fontWeight: FontWeight.w900),
+                          ),
+                          if (hasDriverProfile)
+                            Switch(
+                              value: _isOnline,
+                              activeThumbColor: AppTheme.foodGreen,
+                              onChanged: _isBusy ? null : _toggleOnline,
+                            ),
+                        ],
+                      ),
+                      if (hasDriverProfile && _lastFix != null)
+                        Text(
+                          'GPS Lock: ${_lastFix!.lat.toStringAsFixed(5)}, ${_lastFix!.lng.toStringAsFixed(5)}',
+                          style: const TextStyle(
+                              fontSize: 11, color: AppTheme.foodGreen),
+                        ),
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<VehicleTypeId>(
+                        initialValue: _vehicleType,
+                        decoration: const InputDecoration(
+                          labelText: 'Vehicle Category',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                              value: VehicleTypeId.bike,
+                              child: Text('Scooter / Bike')),
+                          DropdownMenuItem(
+                              value: VehicleTypeId.tuktuk,
+                              child: Text('Three-Wheeler (Tuk-Tuk)')),
+                          DropdownMenuItem(
+                              value: VehicleTypeId.car,
+                              child: Text('Car (AC Sedan)')),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setState(() => _vehicleType = v);
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _vehicleNameController,
+                        decoration: const InputDecoration(
+                          labelText: 'Vehicle Model & Color',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _plateController,
+                        decoration: const InputDecoration(
+                          labelText: 'Plate Number (e.g. WP ABG-9124)',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      ElevatedButton(
+                        onPressed: _isBusy ? null : _registerDriver,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.darkNavy,
+                          foregroundColor: Colors.white,
+                        ),
+                        child: Text(hasDriverProfile
+                            ? 'Update Vehicle Info'
+                            : 'Register Driver Account'),
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 16),
+
+                // Active Trip Card
+                if (_activeTrip != null) ...[
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: AppTheme.darkNavy,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Active Trip · ${_activeTrip!.id} (${_activeTrip!.status})',
+                          style: const TextStyle(
+                              color: AppTheme.skyBlue,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w900),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          '${_activeTrip!.pickupAddress} → ${_activeTrip!.destinationAddress}',
+                          style: const TextStyle(
+                              color: Colors.white, fontSize: 12),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Distance: ${_activeTrip!.actualDistanceKm.toStringAsFixed(2)} km · Fare: LKR ${formatLKR(_activeTrip!.totalPaidLKR)}',
+                          style: const TextStyle(
+                              color: AppTheme.foodYellow,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w900),
+                        ),
+                        const SizedBox(height: 12),
+                        if (_activeTrip!.status == 'Rider Assigned')
+                          ElevatedButton(
+                            onPressed:
+                                _isBusy ? null : () => _advanceTrip('arrive'),
+                            style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.primaryBlue,
+                                foregroundColor: Colors.white),
+                            child: const Text('Arrived at Pickup'),
+                          )
+                        else if (_activeTrip!.status == 'Arrived')
+                          ElevatedButton(
+                            onPressed:
+                                _isBusy ? null : () => _advanceTrip('start'),
+                            style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.foodGreen,
+                                foregroundColor: Colors.white),
+                            child: const Text('Start Trip (Begin GPS Meter)'),
+                          )
+                        else if (_activeTrip!.status == 'On the Way')
+                          ElevatedButton(
+                            onPressed:
+                                _isBusy ? null : () => _advanceTrip('complete'),
+                            style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.savingsOrange,
+                                foregroundColor: Colors.white),
+                            child: const Text('Complete Trip & Settle Fare'),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+
+                // Incoming Ride Requests
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Incoming Ride Requests',
+                      style:
+                          TextStyle(fontSize: 14, fontWeight: FontWeight.w900),
+                    ),
+                    TextButton.icon(
+                      onPressed: _refreshDriverRequests,
+                      icon: const Icon(Icons.refresh, size: 16),
+                      label: const Text('Refresh'),
+                    ),
+                  ],
+                ),
+                if (_pendingOffers.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppTheme.slate200),
+                    ),
+                    child: Text(
+                      _isOnline
+                          ? 'Listening for nearby passenger & parcel requests...'
+                          : 'Go ONLINE above to receive ride requests.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          fontSize: 12, color: AppTheme.slate500),
+                    ),
+                  )
+                else
+                  ..._pendingOffers.map((o) {
+                    final id = o['id'] as String;
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: AppTheme.primaryBlue),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            '${o['serviceType']} · $id',
+                            style: const TextStyle(
+                                fontSize: 13, fontWeight: FontWeight.w900),
+                          ),
+                          Text(
+                            '${o['pickupAddress']} → ${o['destinationAddress']}',
+                            style: const TextStyle(
+                                fontSize: 11, color: AppTheme.slate600),
+                          ),
+                          const SizedBox(height: 8),
+                          ElevatedButton(
+                            onPressed: _isBusy ? null : () => _acceptOffer(id),
+                            style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.foodGreen,
+                                foregroundColor: Colors.white),
+                            child: Text(
+                                'Accept Ride (Est. LKR ${formatLKR((o['totalPaidLKR'] as num?) ?? 0)})'),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../types/godude.dart';
 import '../theme/app_theme.dart';
@@ -19,11 +18,13 @@ class FoodsView extends StatefulWidget {
   final Function(String cartItemId, int delta) onUpdateCartQuantity;
   final VoidCallback onClearCart;
   final ValueChanged<PromotionalOffer?> onApplyOffer;
-  final Function(
-    ActivityBooking booking,
-    int savingsCreditLKR,
-    int eligibleBaseLKR,
-  ) onCompleteFoodOrder;
+  final Future<ActivityBooking> Function({
+    required String restaurantId,
+    required String deliveryAddress,
+    required String paymentMethod,
+    required List<CartItem> cartItems,
+    String? promoCode,
+  }) onPlaceFoodOrder;
   final VoidCallback onBackHome;
   final VoidCallback onGoToActivity;
 
@@ -42,7 +43,7 @@ class FoodsView extends StatefulWidget {
     required this.onUpdateCartQuantity,
     required this.onClearCart,
     required this.onApplyOffer,
-    required this.onCompleteFoodOrder,
+    required this.onPlaceFoodOrder,
     required this.onBackHome,
     required this.onGoToActivity,
   });
@@ -167,7 +168,7 @@ class _FoodsViewState extends State<FoodsView> {
     });
   }
 
-  void _handlePlaceOrder() {
+  Future<void> _handlePlaceOrder() async {
     if (widget.cart.isEmpty || _deliveryAddressController.text.trim().isEmpty) {
       return;
     }
@@ -175,57 +176,27 @@ class _FoodsViewState extends State<FoodsView> {
       _isProcessingPayment = true;
     });
 
-    Future.delayed(const Duration(milliseconds: 900), () {
-      if (!mounted) return;
-      final orderNum = math.Random().nextInt(8999) + 1000;
-      final order = ActivityBooking(
-        id: 'ORD-GD-$orderNum',
-        serviceType: 'Food Delivery',
-        title: widget.cart[0].restaurantName,
-        subtitle: widget.cart
-            .map((c) => '${c.quantity}x ${c.foodItem.name} (${c.portion})')
-            .join(', '),
-        createdAt: 'Just now',
-        status: 'Preparing',
+    try {
+      final order = await widget.onPlaceFoodOrder(
+        restaurantId: widget.cart[0].restaurantId,
+        deliveryAddress: _deliveryAddressController.text.trim(),
         paymentMethod: _paymentMethod,
-        paymentStatus: 'Paid (Verified)',
-        pickupAddress: _cartRestaurant?.address ?? 'Colombo Partner Kitchen',
-        destinationAddress: _deliveryAddressController.text.trim(),
-        subtotalLKR: _cartTotals.foodSubtotalLKR,
-        deliveryOrServiceFeeLKR: _cartTotals.deliveryFeeLKR,
-        discountLKR: _cartTotals.discountLKR,
-        totalPaidLKR: _cartTotals.finalPayableLKR,
-        savingsEarnedLKR: _cartTotals.savingsAllocationLKR,
-        etaMins: _cartRestaurant?.deliveryTimeMins ?? 24,
-        distanceKm: _cartRestaurant?.distanceKm ?? 1.9,
-        driverOrRider: const DriverOrRider(
-          name: 'Kasun Rajapaksha',
-          phone: '+94 77 812 4490',
-          vehicleName: 'Honda Dio Food Express',
-          plateNumber: 'WP BKT-6621',
-          rating: 4.95,
-        ),
-        itemsSummary: widget.cart
-            .map(
-              (c) =>
-                  '${c.quantity}x ${c.foodItem.name} (${c.portion}, ${c.spiceLevel}) — LKR ${formatLKR(c.unitTotalLKR * c.quantity)}',
-            )
-            .toList(),
-        progressStep: 2,
+        cartItems: List.from(widget.cart),
+        promoCode: widget.appliedOffer?.promoCode,
       );
-
-      widget.onCompleteFoodOrder(
-        order,
-        _cartTotals.savingsAllocationLKR,
-        _cartTotals.eligibleForSavingsLKR,
-      );
-
+      if (!mounted) return;
       setState(() {
         _isProcessingPayment = false;
         _showCheckoutModal = false;
         _confirmedReceipt = order;
       });
-    });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isProcessingPayment = false;
+        });
+      }
+    }
   }
 
   @override

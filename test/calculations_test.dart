@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_first_app/types/godude.dart';
-import 'package:my_first_app/utils/calculations.dart';
+import 'package:godude_app/types/godude.dart';
+import 'package:godude_app/utils/calculations.dart';
 
 void main() {
   const sampleRestaurants = [

@@ -1,15 +1,118 @@
-
 enum MainTab { home, activity, offers, profile }
 
-enum ActiveServiceView { none, foods, pickdrop, savings }
+enum ActiveServiceView { none, foods, pickdrop, savings, driver }
 
 enum VehicleTypeId { bike, tuktuk, car }
+
+VehicleTypeId parseVehicleTypeId(String raw) {
+  switch (raw) {
+    case 'tuktuk':
+      return VehicleTypeId.tuktuk;
+    case 'car':
+      return VehicleTypeId.car;
+    default:
+      return VehicleTypeId.bike;
+  }
+}
+
+class LatLngCoord {
+  final double lat;
+  final double lng;
+
+  const LatLngCoord({required this.lat, required this.lng});
+
+  Map<String, dynamic> toJson() => {'lat': lat, 'lng': lng};
+
+  factory LatLngCoord.fromJson(Map<String, dynamic> json) => LatLngCoord(
+        lat: (json['lat'] as num).toDouble(),
+        lng: (json['lng'] as num).toDouble(),
+      );
+}
+
+class NearbyDriver {
+  final String driverId;
+  final String name;
+  final String phone;
+  final VehicleTypeId vehicleType;
+  final String vehicleName;
+  final String plateNumber;
+  final double rating;
+  final double lat;
+  final double lng;
+  final double heading;
+  final double distanceKm;
+  final int etaMins;
+
+  const NearbyDriver({
+    required this.driverId,
+    required this.name,
+    required this.phone,
+    required this.vehicleType,
+    required this.vehicleName,
+    required this.plateNumber,
+    required this.rating,
+    required this.lat,
+    required this.lng,
+    required this.heading,
+    required this.distanceKm,
+    required this.etaMins,
+  });
+
+  factory NearbyDriver.fromJson(Map<String, dynamic> json) => NearbyDriver(
+        driverId: json['driverId'] as String,
+        name: json['name'] as String,
+        phone: json['phone'] as String? ?? '',
+        vehicleType: parseVehicleTypeId(json['vehicleType'] as String? ?? 'bike'),
+        vehicleName: json['vehicleName'] as String? ?? '',
+        plateNumber: json['plateNumber'] as String? ?? '',
+        rating: (json['rating'] as num?)?.toDouble() ?? 4.9,
+        lat: (json['lat'] as num).toDouble(),
+        lng: (json['lng'] as num).toDouble(),
+        heading: (json['heading'] as num?)?.toDouble() ?? 0,
+        distanceKm: (json['distanceKm'] as num?)?.toDouble() ?? 0,
+        etaMins: (json['etaMins'] as num?)?.toInt() ?? 4,
+      );
+}
+
+class DriverProfileInfo {
+  final String id;
+  final VehicleTypeId vehicleType;
+  final String vehicleName;
+  final String plateNumber;
+  bool isOnline;
+  bool isAvailable;
+  final double rating;
+  final int totalTrips;
+
+  DriverProfileInfo({
+    required this.id,
+    required this.vehicleType,
+    required this.vehicleName,
+    required this.plateNumber,
+    required this.isOnline,
+    required this.isAvailable,
+    required this.rating,
+    required this.totalTrips,
+  });
+
+  factory DriverProfileInfo.fromJson(Map<String, dynamic> json) =>
+      DriverProfileInfo(
+        id: json['id'] as String,
+        vehicleType: parseVehicleTypeId(json['vehicleType'] as String? ?? 'tuktuk'),
+        vehicleName: json['vehicleName'] as String,
+        plateNumber: json['plateNumber'] as String,
+        isOnline: json['isOnline'] as bool? ?? false,
+        isAvailable: json['isAvailable'] as bool? ?? true,
+        rating: (json['rating'] as num?)?.toDouble() ?? 4.9,
+        totalTrips: (json['totalTrips'] as num?)?.toInt() ?? 0,
+      );
+}
 
 class SriLankaLocation {
   final String id;
   final String name;
   final String area;
-  final String city; // 'Colombo' | 'Kandy' | 'Galle' | 'Negombo'
+  final String city;
   final String address;
   final double lat;
   final double lng;
@@ -67,7 +170,7 @@ class FoodCustomizationOption {
       FoodCustomizationOption(
         id: json['id'] as String,
         label: json['label'] as String,
-        priceLKR: json['priceLKR'] as int,
+        priceLKR: (json['priceLKR'] as num).toInt(),
       );
 }
 
@@ -75,7 +178,7 @@ class FoodItem {
   final String id;
   final String restaurantId;
   final String name;
-  final String category; // 'Kottu & Roti' | 'Biriyani & Rice' | etc.
+  final String category;
   final String description;
   final int priceLKR;
   final int largePriceDeltaLKR;
@@ -124,12 +227,12 @@ class FoodItem {
         name: json['name'] as String,
         category: json['category'] as String,
         description: json['description'] as String,
-        priceLKR: json['priceLKR'] as int,
-        largePriceDeltaLKR: json['largePriceDeltaLKR'] as int,
+        priceLKR: (json['priceLKR'] as num).toInt(),
+        largePriceDeltaLKR: (json['largePriceDeltaLKR'] as num).toInt(),
         isPopular: json['isPopular'] as bool? ?? false,
         isSpicy: json['isSpicy'] as bool? ?? false,
-        prepTimeMins: json['prepTimeMins'] as int,
-        calories: json['calories'] as int,
+        prepTimeMins: (json['prepTimeMins'] as num).toInt(),
+        calories: (json['calories'] as num).toInt(),
         illustrationType: json['illustrationType'] as String,
         availableAddons: (json['availableAddons'] as List<dynamic>? ?? [])
             .map((e) =>
@@ -198,9 +301,9 @@ class Restaurant {
         city: json['city'] as String,
         address: json['address'] as String,
         rating: (json['rating'] as num).toDouble(),
-        reviewCount: json['reviewCount'] as int,
-        deliveryTimeMins: json['deliveryTimeMins'] as int,
-        deliveryFeeLKR: json['deliveryFeeLKR'] as int,
+        reviewCount: (json['reviewCount'] as num).toInt(),
+        deliveryTimeMins: (json['deliveryTimeMins'] as num).toInt(),
+        deliveryFeeLKR: (json['deliveryFeeLKR'] as num).toInt(),
         distanceKm: (json['distanceKm'] as num).toDouble(),
         isOpen: json['isOpen'] as bool? ?? true,
         featuredPromo: json['featuredPromo'] as String?,
@@ -219,8 +322,8 @@ class CartItem {
   final String restaurantId;
   final String restaurantName;
   int quantity;
-  final String portion; // 'Regular' | 'Large'
-  final String spiceLevel; // 'Mild' | 'Medium Spicy' | 'Sri Lankan Fiery'
+  final String portion;
+  final String spiceLevel;
   final List<FoodCustomizationOption> selectedAddons;
   final String specialInstructions;
   final int unitTotalLKR;
@@ -256,7 +359,7 @@ class CartItem {
         foodItem: FoodItem.fromJson(json['foodItem'] as Map<String, dynamic>),
         restaurantId: json['restaurantId'] as String,
         restaurantName: json['restaurantName'] as String,
-        quantity: json['quantity'] as int,
+        quantity: (json['quantity'] as num).toInt(),
         portion: json['portion'] as String,
         spiceLevel: json['spiceLevel'] as String,
         selectedAddons: (json['selectedAddons'] as List<dynamic>? ?? [])
@@ -264,7 +367,7 @@ class CartItem {
                 FoodCustomizationOption.fromJson(e as Map<String, dynamic>))
             .toList(),
         specialInstructions: json['specialInstructions'] as String? ?? '',
-        unitTotalLKR: json['unitTotalLKR'] as int,
+        unitTotalLKR: (json['unitTotalLKR'] as num).toInt(),
       );
 }
 
@@ -277,6 +380,7 @@ class VehicleOption {
   final int baseFareLKR;
   final int perKmRateLKR;
   final int perMinWaitLKR;
+  final int parcelHandlingFeeLKR;
   final int etaMins;
 
   const VehicleOption({
@@ -288,67 +392,109 @@ class VehicleOption {
     required this.baseFareLKR,
     required this.perKmRateLKR,
     required this.perMinWaitLKR,
+    this.parcelHandlingFeeLKR = 80,
     required this.etaMins,
   });
+
+  factory VehicleOption.fromJson(Map<String, dynamic> json) => VehicleOption(
+        id: parseVehicleTypeId(json['id'] as String),
+        name: json['name'] as String,
+        sinhalaTamilSub: json['sinhalaTamilSub'] as String? ?? '',
+        description: json['description'] as String? ?? '',
+        capacity: json['capacity'] as String? ?? '',
+        baseFareLKR: (json['baseFareLKR'] as num).toInt(),
+        perKmRateLKR: (json['perKmRateLKR'] as num).toInt(),
+        perMinWaitLKR: (json['perMinWaitLKR'] as num).toInt(),
+        parcelHandlingFeeLKR:
+            (json['parcelHandlingFeeLKR'] as num?)?.toInt() ?? 80,
+        etaMins: (json['etaMins'] as num?)?.toInt() ?? 4,
+      );
 }
 
 class DriverOrRider {
+  final String? id;
   final String name;
   final String phone;
   final String vehicleName;
   final String plateNumber;
   final double rating;
+  final double? lat;
+  final double? lng;
+  final double heading;
 
   const DriverOrRider({
+    this.id,
     required this.name,
     required this.phone,
     required this.vehicleName,
     required this.plateNumber,
     required this.rating,
+    this.lat,
+    this.lng,
+    this.heading = 0,
   });
 
   Map<String, dynamic> toJson() => {
+        'id': id,
         'name': name,
         'phone': phone,
         'vehicleName': vehicleName,
         'plateNumber': plateNumber,
         'rating': rating,
+        'lat': lat,
+        'lng': lng,
+        'heading': heading,
       };
 
   factory DriverOrRider.fromJson(Map<String, dynamic> json) => DriverOrRider(
+        id: json['id'] as String?,
         name: json['name'] as String,
-        phone: json['phone'] as String,
+        phone: json['phone'] as String? ?? '',
         vehicleName: json['vehicleName'] as String,
         plateNumber: json['plateNumber'] as String,
         rating: (json['rating'] as num).toDouble(),
+        lat: (json['lat'] as num?)?.toDouble(),
+        lng: (json['lng'] as num?)?.toDouble(),
+        heading: (json['heading'] as num?)?.toDouble() ?? 0,
       );
 }
 
 class ActivityBooking {
   final String id;
-  final String serviceType; // 'Food Delivery' | 'Ride Booking' | 'Parcel Delivery' | 'Flexible Ride'
+  final String serviceType;
+  final String bookingMode;
   final String title;
   final String subtitle;
   final String createdAt;
-  String status; // 'Confirmed', 'Preparing', 'Rider Assigned', 'On the Way', 'Delivered', 'Completed', 'Cancelled'
+  String status;
   final String paymentMethod;
-  String paymentStatus; // 'Paid (Verified)' | 'Settled' | 'Refunded'
+  String paymentStatus;
   final String pickupAddress;
+  final double? pickupLat;
+  final double? pickupLng;
   final String destinationAddress;
-  final int subtotalLKR;
+  final double? destLat;
+  final double? destLng;
+  final String? vehicleType;
+  final List<LatLngCoord> routePolyline;
+  int subtotalLKR;
   final int deliveryOrServiceFeeLKR;
   final int discountLKR;
-  final int totalPaidLKR;
-  final int savingsEarnedLKR;
+  int totalPaidLKR;
+  int savingsEarnedLKR;
   int etaMins;
-  final double distanceKm;
-  final DriverOrRider? driverOrRider;
+  double distanceKm;
+  double actualDistanceKm;
+  int elapsedSeconds;
+  DriverOrRider? driverOrRider;
   final List<String>? itemsSummary;
-  int progressStep; // 1 to 5
+  int progressStep;
+  int? customerRating;
 
   ActivityBooking({
     required this.id,
     required this.serviceType,
+    this.bookingMode = 'p2p',
     required this.title,
     required this.subtitle,
     required this.createdAt,
@@ -356,7 +502,13 @@ class ActivityBooking {
     required this.paymentMethod,
     required this.paymentStatus,
     required this.pickupAddress,
+    this.pickupLat,
+    this.pickupLng,
     required this.destinationAddress,
+    this.destLat,
+    this.destLng,
+    this.vehicleType,
+    this.routePolyline = const [],
     required this.subtotalLKR,
     required this.deliveryOrServiceFeeLKR,
     required this.discountLKR,
@@ -364,14 +516,18 @@ class ActivityBooking {
     required this.savingsEarnedLKR,
     required this.etaMins,
     required this.distanceKm,
+    this.actualDistanceKm = 0,
+    this.elapsedSeconds = 0,
     this.driverOrRider,
     this.itemsSummary,
     required this.progressStep,
+    this.customerRating,
   });
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'serviceType': serviceType,
+        'bookingMode': bookingMode,
         'title': title,
         'subtitle': subtitle,
         'createdAt': createdAt,
@@ -379,7 +535,13 @@ class ActivityBooking {
         'paymentMethod': paymentMethod,
         'paymentStatus': paymentStatus,
         'pickupAddress': pickupAddress,
+        'pickupLat': pickupLat,
+        'pickupLng': pickupLng,
         'destinationAddress': destinationAddress,
+        'destLat': destLat,
+        'destLng': destLng,
+        'vehicleType': vehicleType,
+        'routePolyline': routePolyline.map((p) => p.toJson()).toList(),
         'subtotalLKR': subtotalLKR,
         'deliveryOrServiceFeeLKR': deliveryOrServiceFeeLKR,
         'discountLKR': discountLKR,
@@ -387,14 +549,18 @@ class ActivityBooking {
         'savingsEarnedLKR': savingsEarnedLKR,
         'etaMins': etaMins,
         'distanceKm': distanceKm,
+        'actualDistanceKm': actualDistanceKm,
+        'elapsedSeconds': elapsedSeconds,
         'driverOrRider': driverOrRider?.toJson(),
         'itemsSummary': itemsSummary,
         'progressStep': progressStep,
+        'customerRating': customerRating,
       };
 
   factory ActivityBooking.fromJson(Map<String, dynamic> json) => ActivityBooking(
         id: json['id'] as String,
         serviceType: json['serviceType'] as String,
+        bookingMode: json['bookingMode'] as String? ?? 'p2p',
         title: json['title'] as String,
         subtitle: json['subtitle'] as String,
         createdAt: json['createdAt'] as String,
@@ -402,14 +568,25 @@ class ActivityBooking {
         paymentMethod: json['paymentMethod'] as String,
         paymentStatus: json['paymentStatus'] as String,
         pickupAddress: json['pickupAddress'] as String,
+        pickupLat: (json['pickupLat'] as num?)?.toDouble(),
+        pickupLng: (json['pickupLng'] as num?)?.toDouble(),
         destinationAddress: json['destinationAddress'] as String,
-        subtotalLKR: json['subtotalLKR'] as int,
-        deliveryOrServiceFeeLKR: json['deliveryOrServiceFeeLKR'] as int,
-        discountLKR: json['discountLKR'] as int,
-        totalPaidLKR: json['totalPaidLKR'] as int,
-        savingsEarnedLKR: json['savingsEarnedLKR'] as int,
-        etaMins: json['etaMins'] as int,
-        distanceKm: (json['distanceKm'] as num).toDouble(),
+        destLat: (json['destLat'] as num?)?.toDouble(),
+        destLng: (json['destLng'] as num?)?.toDouble(),
+        vehicleType: json['vehicleType'] as String?,
+        routePolyline: (json['routePolyline'] as List<dynamic>? ?? [])
+            .map((e) => LatLngCoord.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        subtotalLKR: (json['subtotalLKR'] as num).toInt(),
+        deliveryOrServiceFeeLKR:
+            (json['deliveryOrServiceFeeLKR'] as num?)?.toInt() ?? 0,
+        discountLKR: (json['discountLKR'] as num?)?.toInt() ?? 0,
+        totalPaidLKR: (json['totalPaidLKR'] as num).toInt(),
+        savingsEarnedLKR: (json['savingsEarnedLKR'] as num).toInt(),
+        etaMins: (json['etaMins'] as num?)?.toInt() ?? 0,
+        distanceKm: (json['distanceKm'] as num?)?.toDouble() ?? 0,
+        actualDistanceKm: (json['actualDistanceKm'] as num?)?.toDouble() ?? 0,
+        elapsedSeconds: (json['elapsedSeconds'] as num?)?.toInt() ?? 0,
         driverOrRider: json['driverOrRider'] != null
             ? DriverOrRider.fromJson(
                 json['driverOrRider'] as Map<String, dynamic>)
@@ -417,19 +594,20 @@ class ActivityBooking {
         itemsSummary: (json['itemsSummary'] as List<dynamic>?)
             ?.map((e) => e.toString())
             .toList(),
-        progressStep: json['progressStep'] as int? ?? 1,
+        progressStep: (json['progressStep'] as num?)?.toInt() ?? 1,
+        customerRating: (json['customerRating'] as num?)?.toInt(),
       );
 }
 
 class SavingsTransaction {
   final String id;
-  final String type; // 'credit_order' | 'credit_ride' | 'withdrawal_bank' | 'donation_charity'
+  final String type;
   final String title;
   final String referenceId;
   final String date;
   final int? eligibleBaseAmountLKR;
-  final int amountLKR; // positive for credit, negative for withdrawal/donation
-  final String status; // 'Completed' | 'Processing' | 'Pending'
+  final int amountLKR;
+  final String status;
   final String? recipientDetails;
 
   const SavingsTransaction({
@@ -463,8 +641,9 @@ class SavingsTransaction {
         title: json['title'] as String,
         referenceId: json['referenceId'] as String,
         date: json['date'] as String,
-        eligibleBaseAmountLKR: json['eligibleBaseAmountLKR'] as int?,
-        amountLKR: json['amountLKR'] as int,
+        eligibleBaseAmountLKR:
+            (json['eligibleBaseAmountLKR'] as num?)?.toInt(),
+        amountLKR: (json['amountLKR'] as num).toInt(),
         status: json['status'] as String,
         recipientDetails: json['recipientDetails'] as String?,
       );
@@ -490,14 +669,27 @@ class CharityOrganization {
     required this.totalRaisedOnPlatformLKR,
     required this.verifiedBadge,
   });
+
+  factory CharityOrganization.fromJson(Map<String, dynamic> json) =>
+      CharityOrganization(
+        id: json['id'] as String,
+        name: json['name'] as String,
+        category: json['category'] as String,
+        registrationNo: json['registrationNo'] as String,
+        summary: json['summary'] as String,
+        impactMetric: json['impactMetric'] as String,
+        totalRaisedOnPlatformLKR:
+            (json['totalRaisedOnPlatformLKR'] as num).toInt(),
+        verifiedBadge: json['verifiedBadge'] as bool? ?? true,
+      );
 }
 
 class PromotionalOffer {
   final String id;
   final String title;
   final String businessName;
-  final String category; // 'Restaurants' | 'Hotels & Stays' | 'Local Businesses' | 'Ride Deals'
-  final String city; // 'All Sri Lanka' | 'Colombo' | 'Kandy' | 'Galle' | 'Negombo'
+  final String category;
+  final String city;
   final String discountLabel;
   final String promoCode;
   final String description;
@@ -549,8 +741,8 @@ class PromotionalOffer {
         discountLabel: json['discountLabel'] as String,
         promoCode: json['promoCode'] as String,
         description: json['description'] as String,
-        minSpendLKR: json['minSpendLKR'] as int,
-        maxDiscountLKR: json['maxDiscountLKR'] as int,
+        minSpendLKR: (json['minSpendLKR'] as num).toInt(),
+        maxDiscountLKR: (json['maxDiscountLKR'] as num).toInt(),
         validUntil: json['validUntil'] as String,
         isSponsored: json['isSponsored'] as bool? ?? false,
         accentColor: json['accentColor'] as String,
@@ -575,14 +767,29 @@ class BusinessMembershipPlan {
     required this.features,
     this.recommended = false,
   });
+
+  factory BusinessMembershipPlan.fromJson(Map<String, dynamic> json) =>
+      BusinessMembershipPlan(
+        id: json['id'] as String,
+        name: json['name'] as String,
+        monthlyPriceLKR: (json['monthlyPriceLKR'] as num).toInt(),
+        adSlotsPerMonth: (json['adSlotsPerMonth'] as num).toInt(),
+        reachEstimate: json['reachEstimate'] as String,
+        features: (json['features'] as List<dynamic>? ?? [])
+            .map((e) => e.toString())
+            .toList(),
+        recommended: json['recommended'] as bool? ?? false,
+      );
 }
 
 class SavedAddress {
   final String id;
-  final String label; // 'Home' | 'Work' | 'Other'
+  final String label;
   final String addressLine;
   final String city;
   final String landmark;
+  final double? lat;
+  final double? lng;
 
   const SavedAddress({
     required this.id,
@@ -590,6 +797,8 @@ class SavedAddress {
     required this.addressLine,
     required this.city,
     required this.landmark,
+    this.lat,
+    this.lng,
   });
 
   Map<String, dynamic> toJson() => {
@@ -598,6 +807,8 @@ class SavedAddress {
         'addressLine': addressLine,
         'city': city,
         'landmark': landmark,
+        'lat': lat,
+        'lng': lng,
       };
 
   factory SavedAddress.fromJson(Map<String, dynamic> json) => SavedAddress(
@@ -605,7 +816,9 @@ class SavedAddress {
         label: json['label'] as String,
         addressLine: json['addressLine'] as String,
         city: json['city'] as String,
-        landmark: json['landmark'] as String,
+        landmark: json['landmark'] as String? ?? '',
+        lat: (json['lat'] as num?)?.toDouble(),
+        lng: (json['lng'] as num?)?.toDouble(),
       );
 }
 
@@ -646,10 +859,12 @@ class BankAccount {
 }
 
 class CustomerProfile {
+  String id;
   String accountId;
   String fullName;
   String phone;
   String email;
+  String role;
   String memberSince;
   int monthsActive;
   double rating;
@@ -659,12 +874,17 @@ class CustomerProfile {
   String? lastWithdrawalMonth;
   bool notificationsEnabled;
   bool locationConsentEnabled;
+  int foodOrdersCount;
+  int ridesAndCourierCount;
+  DriverProfileInfo? driverProfile;
 
   CustomerProfile({
+    this.id = '',
     required this.accountId,
     required this.fullName,
     required this.phone,
     required this.email,
+    this.role = 'customer',
     required this.memberSince,
     required this.monthsActive,
     required this.rating,
@@ -674,13 +894,18 @@ class CustomerProfile {
     this.lastWithdrawalMonth,
     this.notificationsEnabled = true,
     this.locationConsentEnabled = true,
+    this.foodOrdersCount = 0,
+    this.ridesAndCourierCount = 0,
+    this.driverProfile,
   });
 
   Map<String, dynamic> toJson() => {
+        'id': id,
         'accountId': accountId,
         'fullName': fullName,
         'phone': phone,
         'email': email,
+        'role': role,
         'memberSince': memberSince,
         'monthsActive': monthsActive,
         'rating': rating,
@@ -692,23 +917,35 @@ class CustomerProfile {
         'locationConsentEnabled': locationConsentEnabled,
       };
 
-  factory CustomerProfile.fromJson(Map<String, dynamic> json) => CustomerProfile(
-        accountId: json['accountId'] as String,
-        fullName: json['fullName'] as String,
-        phone: json['phone'] as String,
-        email: json['email'] as String,
-        memberSince: json['memberSince'] as String,
-        monthsActive: json['monthsActive'] as int,
-        rating: (json['rating'] as num).toDouble(),
-        selectedLocationId: json['selectedLocationId'] as String,
-        savedAddresses: (json['savedAddresses'] as List<dynamic>? ?? [])
-            .map((e) => SavedAddress.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        bankAccounts: (json['bankAccounts'] as List<dynamic>? ?? [])
-            .map((e) => BankAccount.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        lastWithdrawalMonth: json['lastWithdrawalMonth'] as String?,
-        notificationsEnabled: json['notificationsEnabled'] as bool? ?? true,
-        locationConsentEnabled: json['locationConsentEnabled'] as bool? ?? true,
-      );
+  factory CustomerProfile.fromJson(Map<String, dynamic> json) {
+    final stats = json['stats'] as Map<String, dynamic>?;
+    return CustomerProfile(
+      id: json['id'] as String? ?? '',
+      accountId: json['accountId'] as String,
+      fullName: json['fullName'] as String,
+      phone: json['phone'] as String,
+      email: json['email'] as String? ?? '',
+      role: json['role'] as String? ?? 'customer',
+      memberSince: json['memberSince'] as String? ?? '',
+      monthsActive: (json['monthsActive'] as num?)?.toInt() ?? 1,
+      rating: (json['rating'] as num?)?.toDouble() ?? 5.0,
+      selectedLocationId:
+          json['selectedLocationId'] as String? ?? 'loc-kollupitiya',
+      savedAddresses: (json['savedAddresses'] as List<dynamic>? ?? [])
+          .map((e) => SavedAddress.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      bankAccounts: (json['bankAccounts'] as List<dynamic>? ?? [])
+          .map((e) => BankAccount.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      lastWithdrawalMonth: json['lastWithdrawalMonth'] as String?,
+      notificationsEnabled: json['notificationsEnabled'] as bool? ?? true,
+      locationConsentEnabled: json['locationConsentEnabled'] as bool? ?? true,
+      foodOrdersCount: (stats?['foodOrders'] as num?)?.toInt() ?? 0,
+      ridesAndCourierCount: (stats?['ridesAndCourier'] as num?)?.toInt() ?? 0,
+      driverProfile: json['driverProfile'] != null
+          ? DriverProfileInfo.fromJson(
+              json['driverProfile'] as Map<String, dynamic>)
+          : null,
+    );
+  }
 }

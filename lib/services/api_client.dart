@@ -1,0 +1,594 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import '../types/godude.dart';
+import 'app_config.dart';
+
+class ApiException implements Exception {
+  final int statusCode;
+  final String message;
+
+  const ApiException(this.statusCode, this.message);
+
+  @override
+  String toString() => message;
+}
+
+class BootstrapPayload {
+  final List<SriLankaLocation> locations;
+  final List<VehicleOption> vehicles;
+  final List<Restaurant> restaurants;
+  final List<FoodItem> foodItems;
+  final List<CharityOrganization> charities;
+  final List<PromotionalOffer> offers;
+  final List<BusinessMembershipPlan> membershipPlans;
+
+  const BootstrapPayload({
+    required this.locations,
+    required this.vehicles,
+    required this.restaurants,
+    required this.foodItems,
+    required this.charities,
+    required this.offers,
+    required this.membershipPlans,
+  });
+}
+
+class RideVehicleEstimate {
+  final VehicleTypeId vehicleType;
+  final String name;
+  final int etaMins;
+  final int nearbyCount;
+  final int baseFareLKR;
+  final int distanceChargeLKR;
+  final int parcelHandlingFeeLKR;
+  final int totalFareLKR;
+  final int savingsAllocationLKR;
+
+  const RideVehicleEstimate({
+    required this.vehicleType,
+    required this.name,
+    required this.etaMins,
+    required this.nearbyCount,
+    required this.baseFareLKR,
+    required this.distanceChargeLKR,
+    required this.parcelHandlingFeeLKR,
+    required this.totalFareLKR,
+    required this.savingsAllocationLKR,
+  });
+
+  factory RideVehicleEstimate.fromJson(Map<String, dynamic> json) =>
+      RideVehicleEstimate(
+        vehicleType: parseVehicleTypeId(json['vehicleType'] as String),
+        name: json['name'] as String,
+        etaMins: (json['etaMins'] as num).toInt(),
+        nearbyCount: (json['nearbyCount'] as num?)?.toInt() ?? 0,
+        baseFareLKR: (json['baseFareLKR'] as num).toInt(),
+        distanceChargeLKR: (json['distanceChargeLKR'] as num).toInt(),
+        parcelHandlingFeeLKR: (json['parcelHandlingFeeLKR'] as num).toInt(),
+        totalFareLKR: (json['totalFareLKR'] as num).toInt(),
+        savingsAllocationLKR: (json['savingsAllocationLKR'] as num).toInt(),
+      );
+}
+
+class RideEstimateResponse {
+  final double distanceKm;
+  final int estimatedMinutes;
+  final String routeSource;
+  final List<LatLngCoord> polyline;
+  final List<RideVehicleEstimate> estimates;
+
+  const RideEstimateResponse({
+    required this.distanceKm,
+    required this.estimatedMinutes,
+    required this.routeSource,
+    required this.polyline,
+    required this.estimates,
+  });
+
+  factory RideEstimateResponse.fromJson(Map<String, dynamic> json) =>
+      RideEstimateResponse(
+        distanceKm: (json['distanceKm'] as num).toDouble(),
+        estimatedMinutes: (json['estimatedMinutes'] as num).toInt(),
+        routeSource: json['routeSource'] as String? ?? 'osrm',
+        polyline: (json['polyline'] as List<dynamic>? ?? [])
+            .map((e) => LatLngCoord.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        estimates: (json['estimates'] as List<dynamic>? ?? [])
+            .map((e) => RideVehicleEstimate.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+}
+
+class SavingsSummaryResponse {
+  final String currentYearMonth;
+  final int totalBalanceLKR;
+  final int currentMonthSavedLKR;
+  final int totalWithdrawnLKR;
+  final int totalDonatedLKR;
+  final List<SavingsTransaction> transactions;
+
+  const SavingsSummaryResponse({
+    required this.currentYearMonth,
+    required this.totalBalanceLKR,
+    required this.currentMonthSavedLKR,
+    required this.totalWithdrawnLKR,
+    required this.totalDonatedLKR,
+    required this.transactions,
+  });
+
+  factory SavingsSummaryResponse.fromJson(Map<String, dynamic> json) {
+    final summary = json['summary'] as Map<String, dynamic>;
+    return SavingsSummaryResponse(
+      currentYearMonth: json['currentYearMonth'] as String,
+      totalBalanceLKR: (summary['totalBalanceLKR'] as num).toInt(),
+      currentMonthSavedLKR: (summary['currentMonthSavedLKR'] as num).toInt(),
+      totalWithdrawnLKR: (summary['totalWithdrawnLKR'] as num).toInt(),
+      totalDonatedLKR: (summary['totalDonatedLKR'] as num).toInt(),
+      transactions: (json['transactions'] as List<dynamic>? ?? [])
+          .map((e) => SavingsTransaction.fromJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+}
+
+class ApiClient {
+  static const _accessKey = 'godude_access_token';
+  static const _refreshKey = 'godude_refresh_token';
+
+  final http.Client _http;
+  String? _accessToken;
+  String? _refreshToken;
+
+  ApiClient({http.Client? httpClient}) : _http = httpClient ?? http.Client();
+
+  String? get accessToken => _accessToken;
+  bool get hasSession => _accessToken != null && _accessToken!.isNotEmpty;
+
+  Future<void> restoreSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    _accessToken = prefs.getString(_accessKey);
+    _refreshToken = prefs.getString(_refreshKey);
+  }
+
+  Future<void> _saveTokens(String access, String refresh) async {
+    _accessToken = access;
+    _refreshToken = refresh;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_accessKey, access);
+    await prefs.setString(_refreshKey, refresh);
+  }
+
+  Future<void> clearSession() async {
+    if (_refreshToken != null) {
+      await _http
+          .post(
+            Uri.parse('${AppConfig.apiBaseUrl}/api/auth/logout'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'refreshToken': _refreshToken}),
+          )
+          .catchError((_) => http.Response('', 200));
+    }
+    _accessToken = null;
+    _refreshToken = null;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_accessKey);
+    await prefs.remove(_refreshKey);
+  }
+
+  Future<bool> _refreshAccessToken() async {
+    if (_refreshToken == null || _refreshToken!.isEmpty) return false;
+    final resp = await _http.post(
+      Uri.parse('${AppConfig.apiBaseUrl}/api/auth/refresh'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'refreshToken': _refreshToken}),
+    );
+    if (resp.statusCode == 200) {
+      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      await _saveTokens(
+        data['accessToken'] as String,
+        data['refreshToken'] as String,
+      );
+      return true;
+    }
+    await clearSession();
+    return false;
+  }
+
+  Future<Map<String, dynamic>> _request(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    bool auth = true,
+    bool retry = true,
+  }) async {
+    final uri = Uri.parse('${AppConfig.apiBaseUrl}$path');
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+      if (auth && _accessToken != null) 'Authorization': 'Bearer $_accessToken',
+    };
+
+    late http.Response resp;
+    switch (method) {
+      case 'GET':
+        resp = await _http.get(uri, headers: headers);
+        break;
+      case 'POST':
+        resp = await _http.post(
+          uri,
+          headers: headers,
+          body: body != null ? jsonEncode(body) : null,
+        );
+        break;
+      case 'PATCH':
+        resp = await _http.patch(
+          uri,
+          headers: headers,
+          body: body != null ? jsonEncode(body) : null,
+        );
+        break;
+      case 'DELETE':
+        resp = await _http.delete(uri, headers: headers);
+        break;
+      default:
+        throw UnsupportedError('Unsupported method $method');
+    }
+
+    if (resp.statusCode == 401 && auth && retry) {
+      final refreshed = await _refreshAccessToken();
+      if (refreshed) {
+        return _request(method, path, body: body, auth: auth, retry: false);
+      }
+    }
+
+    final decoded = resp.body.isNotEmpty
+        ? jsonDecode(resp.body) as Map<String, dynamic>
+        : <String, dynamic>{};
+
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw ApiException(
+        resp.statusCode,
+        decoded['error'] as String? ?? 'Request failed (${resp.statusCode})',
+      );
+    }
+    return decoded;
+  }
+
+  // ==================== AUTH ====================
+  Future<Map<String, dynamic>> requestOtp(String phone) {
+    return _request(
+      'POST',
+      '/api/auth/request-otp',
+      body: {'phone': phone},
+      auth: false,
+    );
+  }
+
+  Future<void> verifyOtp({
+    required String phone,
+    required String otp,
+    String? fullName,
+    String? email,
+    String role = 'customer',
+  }) async {
+    final res = await _request(
+      'POST',
+      '/api/auth/verify-otp',
+      body: {
+        'phone': phone,
+        'otp': otp,
+        if (fullName != null && fullName.trim().isNotEmpty)
+          'fullName': fullName.trim(),
+        if (email != null && email.trim().isNotEmpty) 'email': email.trim(),
+        'role': role,
+      },
+      auth: false,
+    );
+    await _saveTokens(
+      res['accessToken'] as String,
+      res['refreshToken'] as String,
+    );
+  }
+
+  // ==================== BOOTSTRAP & PROFILE ====================
+  Future<BootstrapPayload> fetchBootstrap() async {
+    final res = await _request('GET', '/api/bootstrap', auth: false);
+    return BootstrapPayload(
+      locations: (res['locations'] as List<dynamic>)
+          .map((e) => SriLankaLocation.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      vehicles: (res['vehicles'] as List<dynamic>)
+          .map((e) => VehicleOption.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      restaurants: (res['restaurants'] as List<dynamic>)
+          .map((e) => Restaurant.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      foodItems: (res['foodItems'] as List<dynamic>)
+          .map((e) => FoodItem.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      charities: (res['charities'] as List<dynamic>)
+          .map((e) => CharityOrganization.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      offers: (res['offers'] as List<dynamic>)
+          .map((e) => PromotionalOffer.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      membershipPlans: (res['membershipPlans'] as List<dynamic>)
+          .map((e) =>
+              BusinessMembershipPlan.fromJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+
+  Future<CustomerProfile> fetchProfile() async {
+    final res = await _request('GET', '/api/me');
+    return CustomerProfile.fromJson(res);
+  }
+
+  Future<CustomerProfile> updateProfile({
+    String? fullName,
+    String? email,
+    String? selectedLocationId,
+  }) async {
+    final res = await _request('PATCH', '/api/me', body: {
+      'fullName': ?fullName,
+      'email': ?email,
+      'selectedLocationId': ?selectedLocationId,
+    });
+    return CustomerProfile.fromJson(res);
+  }
+
+  Future<SavedAddress> addSavedAddress({
+    required String label,
+    required String addressLine,
+    required String city,
+    String landmark = '',
+    double? lat,
+    double? lng,
+  }) async {
+    final res = await _request('POST', '/api/me/addresses', body: {
+      'label': label,
+      'addressLine': addressLine,
+      'city': city,
+      'landmark': landmark,
+      'lat': ?lat,
+      'lng': ?lng,
+    });
+    return SavedAddress.fromJson(res);
+  }
+
+  Future<BankAccount> addBankAccount({
+    required String bankName,
+    required String branchName,
+    required String accountHolder,
+    required String accountNumber,
+  }) async {
+    final res = await _request('POST', '/api/me/bank-accounts', body: {
+      'bankName': bankName,
+      'branchName': branchName,
+      'accountHolder': accountHolder,
+      'accountNumber': accountNumber,
+    });
+    return BankAccount.fromJson(res);
+  }
+
+  // ==================== RIDES & DISPATCH ====================
+  Future<RideEstimateResponse> estimateRide({
+    required double originLat,
+    required double originLng,
+    required double destLat,
+    required double destLng,
+    bool isParcel = false,
+  }) async {
+    final res = await _request('POST', '/api/rides/estimate', body: {
+      'originLat': originLat,
+      'originLng': originLng,
+      'destLat': destLat,
+      'destLng': destLng,
+      'isParcel': isParcel,
+    });
+    return RideEstimateResponse.fromJson(res);
+  }
+
+  Future<List<NearbyDriver>> fetchNearbyDrivers({
+    required double lat,
+    required double lng,
+    double radiusKm = 8,
+    String? vehicleType,
+  }) async {
+    final q = StringBuffer(
+        '/api/drivers/nearby?lat=$lat&lng=$lng&radiusKm=$radiusKm');
+    if (vehicleType != null) q.write('&vehicleType=$vehicleType');
+    final res = await _request('GET', q.toString());
+    return (res['drivers'] as List<dynamic>? ?? [])
+        .map((e) => NearbyDriver.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<ActivityBooking> createRideBooking({
+    required String bookingMode,
+    required bool isParcel,
+    required VehicleTypeId vehicleType,
+    required String pickupAddress,
+    required double pickupLat,
+    required double pickupLng,
+    String? destinationAddress,
+    double? destLat,
+    double? destLng,
+    String? parcelNote,
+    required String paymentMethod,
+    String? promoCode,
+  }) async {
+    final res = await _request('POST', '/api/rides', body: {
+      'bookingMode': bookingMode,
+      'isParcel': isParcel,
+      'vehicleType': vehicleType.name,
+      'pickupAddress': pickupAddress,
+      'pickupLat': pickupLat,
+      'pickupLng': pickupLng,
+      'destinationAddress': ?destinationAddress,
+      'destLat': ?destLat,
+      'destLng': ?destLng,
+      if (parcelNote != null && parcelNote.isNotEmpty) 'parcelNote': parcelNote,
+      'paymentMethod': paymentMethod,
+      if (promoCode != null && promoCode.isNotEmpty) 'promoCode': promoCode,
+    });
+    return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
+  }
+
+  Future<List<ActivityBooking>> fetchBookings({String? status}) async {
+    final path =
+        status != null ? '/api/bookings?status=$status' : '/api/bookings';
+    final res = await _request('GET', path);
+    return (res['bookings'] as List<dynamic>? ?? [])
+        .map((e) => ActivityBooking.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<ActivityBooking> cancelBooking(String bookingId,
+      {String? reason}) async {
+    final res = await _request('POST', '/api/bookings/$bookingId/cancel',
+        body: {'reason': ?reason});
+    return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
+  }
+
+  Future<ActivityBooking> rateBooking(String bookingId, int rating,
+      {String? review}) async {
+    final res = await _request('POST', '/api/bookings/$bookingId/rate', body: {
+      'rating': rating,
+      if (review != null && review.isNotEmpty) 'review': review,
+    });
+    return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
+  }
+
+  // ==================== DRIVER MODE ====================
+  Future<DriverProfileInfo> registerDriver({
+    required VehicleTypeId vehicleType,
+    required String vehicleName,
+    required String plateNumber,
+    String licenseNumber = '',
+  }) async {
+    final res = await _request('POST', '/api/driver/register', body: {
+      'vehicleType': vehicleType.name,
+      'vehicleName': vehicleName,
+      'plateNumber': plateNumber,
+      'licenseNumber': licenseNumber,
+    });
+    return DriverProfileInfo.fromJson(res['driver'] as Map<String, dynamic>);
+  }
+
+  Future<void> setDriverAvailability({
+    required bool isOnline,
+    double? lat,
+    double? lng,
+  }) async {
+    await _request('PATCH', '/api/driver/availability', body: {
+      'isOnline': isOnline,
+      'lat': ?lat,
+      'lng': ?lng,
+    });
+  }
+
+  Future<Map<String, dynamic>> fetchDriverRequests() {
+    return _request('GET', '/api/driver/requests');
+  }
+
+  Future<ActivityBooking> acceptRide(String bookingId) async {
+    final res = await _request('POST', '/api/driver/rides/$bookingId/accept');
+    return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
+  }
+
+  Future<ActivityBooking> arriveRide(String bookingId) async {
+    final res = await _request('POST', '/api/driver/rides/$bookingId/arrive');
+    return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
+  }
+
+  Future<ActivityBooking> startRide(String bookingId) async {
+    final res = await _request('POST', '/api/driver/rides/$bookingId/start');
+    return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
+  }
+
+  Future<ActivityBooking> completeRide(String bookingId,
+      {String? paymentMethod}) async {
+    final res = await _request('POST', '/api/driver/rides/$bookingId/complete',
+        body: {'paymentMethod': ?paymentMethod});
+    return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
+  }
+
+  // ==================== GODUDE EATS ====================
+  Future<ActivityBooking> placeFoodOrder({
+    required String restaurantId,
+    required String deliveryAddress,
+    double? deliveryLat,
+    double? deliveryLng,
+    required String paymentMethod,
+    String? promoCode,
+    required List<CartItem> cartItems,
+  }) async {
+    final res = await _request('POST', '/api/foods/orders', body: {
+      'restaurantId': restaurantId,
+      'deliveryAddress': deliveryAddress,
+      'deliveryLat': ?deliveryLat,
+      'deliveryLng': ?deliveryLng,
+      'paymentMethod': paymentMethod,
+      if (promoCode != null && promoCode.isNotEmpty) 'promoCode': promoCode,
+      'items': cartItems
+          .map((c) => {
+                'foodItemId': c.foodItem.id,
+                'quantity': c.quantity,
+                'portion': c.portion,
+                'spiceLevel': c.spiceLevel,
+                'addonIds': c.selectedAddons.map((a) => a.id).toList(),
+                'specialInstructions': c.specialInstructions,
+              })
+          .toList(),
+    });
+    return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
+  }
+
+  // ==================== SAVINGS & OFFERS ====================
+  Future<SavingsSummaryResponse> fetchSavingsSummary() async {
+    final res = await _request('GET', '/api/savings/summary');
+    return SavingsSummaryResponse.fromJson(res);
+  }
+
+  Future<Map<String, dynamic>> withdrawSavings({
+    required int amountLKR,
+    required String bankAccountId,
+  }) {
+    return _request('POST', '/api/savings/withdraw', body: {
+      'amountLKR': amountLKR,
+      'bankAccountId': bankAccountId,
+    });
+  }
+
+  Future<Map<String, dynamic>> donateToCharity({
+    required int amountLKR,
+    required String charityId,
+  }) {
+    return _request('POST', '/api/savings/donate', body: {
+      'amountLKR': amountLKR,
+      'charityId': charityId,
+    });
+  }
+
+  Future<PromotionalOffer> publishOffer({
+    required String title,
+    required String businessName,
+    required String category,
+    required String city,
+    required String discountLabel,
+    required String promoCode,
+    required String description,
+  }) async {
+    final res = await _request('POST', '/api/offers', body: {
+      'title': title,
+      'businessName': businessName,
+      'category': category,
+      'city': city,
+      'discountLabel': discountLabel,
+      'promoCode': promoCode,
+      'description': description,
+    });
+    return PromotionalOffer.fromJson(res['offer'] as Map<String, dynamic>);
+  }
+}

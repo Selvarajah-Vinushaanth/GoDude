@@ -1,10 +1,12 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import '../types/godude.dart';
-import '../theme/app_theme.dart';
-import '../utils/calculations.dart';
 import '../components/visual_assets.dart';
+import '../services/api_client.dart';
+import '../services/location_service.dart';
+import '../services/socket_service.dart';
+import '../theme/app_theme.dart';
+import '../types/godude.dart';
+import '../utils/calculations.dart';
 
 class PickDropView extends StatefulWidget {
   final String initialMode; // 'p2p' | 'flexible'
@@ -12,11 +14,11 @@ class PickDropView extends StatefulWidget {
   final List<SriLankaLocation> locations;
   final SriLankaLocation currentLocation;
   final List<VehicleOption> vehicles;
-  final Function(
-    ActivityBooking booking,
-    int savingsCreditLKR,
-    int eligibleBaseLKR,
-  ) onCompleteRideBooking;
+  final ApiClient? apiClient;
+  final SocketService? socketService;
+  final LocationService? locationService;
+  final ActivityBooking? activeRide;
+  final ValueChanged<ActivityBooking> onBookingCreated;
   final VoidCallback onBackHome;
   final VoidCallback onGoToActivity;
 
@@ -27,7 +29,11 @@ class PickDropView extends StatefulWidget {
     required this.locations,
     required this.currentLocation,
     required this.vehicles,
-    required this.onCompleteRideBooking,
+    this.apiClient,
+    this.socketService,
+    this.locationService,
+    this.activeRide,
+    required this.onBookingCreated,
     required this.onBackHome,
     required this.onGoToActivity,
   });
@@ -42,17 +48,16 @@ class _PickDropViewState extends State<PickDropView> {
   late String _originId;
   late String _destinationId;
   late VehicleTypeId _selectedVehicleId;
-  final TextEditingController _parcelNoteController = TextEditingController(
-    text: 'Fragile package · Call recipient upon arrival',
-  );
+  final TextEditingController _parcelNoteController = TextEditingController();
   String _paymentMethod = 'Visa •••• 4242';
-  // 'idle' -> 'driver_assigned' -> 'in_progress' -> 'trip_ended_review'
-  String _flexStage = 'idle';
-  double _flexTravelledKm = 0.0;
-  int _flexElapsedSec = 0;
-  Timer? _flexTimer;
 
+  LatLngCoord? _gpsOriginOverride;
+  LatLngCoord? _customDestPin;
+  RideEstimateResponse? _serverEstimate;
+  List<NearbyDriver> _nearbyDrivers = [];
+  bool _isEstimating = false;
   bool _isConfirmingPayment = false;
+  String? _errorMsg;
   ActivityBooking? _completedBookingReceipt;
 
   @override
@@ -63,170 +68,196 @@ class _PickDropViewState extends State<PickDropView> {
     _originId = widget.currentLocation.id;
     _destinationId = widget.locations
         .firstWhere((l) => l.id != widget.currentLocation.id,
-            orElse: () => widget.locations[1])
+            orElse: () => widget.locations.last)
         .id;
     _selectedVehicleId = VehicleTypeId.bike;
+    _refreshEstimateAndNearby();
   }
 
   @override
   void dispose() {
-    _flexTimer?.cancel();
     _parcelNoteController.dispose();
     super.dispose();
   }
 
-  SriLankaLocation get _originLoc => widget.locations
-      .firstWhere((l) => l.id == _originId, orElse: () => widget.currentLocation);
+  SriLankaLocation get _originLoc {
+    final base = widget.locations.firstWhere(
+      (l) => l.id == _originId,
+      orElse: () => widget.currentLocation,
+    );
+    if (_gpsOriginOverride != null) {
+      return SriLankaLocation(
+        id: 'gps-current',
+        name: 'My Current GPS',
+        area: base.area,
+        city: base.city,
+        address:
+            'GPS (${_gpsOriginOverride!.lat.toStringAsFixed(5)}, ${_gpsOriginOverride!.lng.toStringAsFixed(5)})',
+        lat: _gpsOriginOverride!.lat,
+        lng: _gpsOriginOverride!.lng,
+      );
+    }
+    return base;
+  }
 
-  SriLankaLocation get _destLoc => widget.locations.firstWhere(
+  SriLankaLocation get _destLoc {
+    if (_customDestPin != null) {
+      return SriLankaLocation(
+        id: 'map-pin-dest',
+        name: 'Pinned Dropoff',
+        area: _originLoc.city,
+        city: _originLoc.city,
+        address:
+            'Pinned (${_customDestPin!.lat.toStringAsFixed(5)}, ${_customDestPin!.lng.toStringAsFixed(5)})',
+        lat: _customDestPin!.lat,
+        lng: _customDestPin!.lng,
+      );
+    }
+    return widget.locations.firstWhere(
       (l) => l.id == _destinationId,
-      orElse: () => widget.locations[1]);
+      orElse: () => widget.locations.last,
+    );
+  }
 
   VehicleOption get _selectedVehicle => widget.vehicles.firstWhere(
-      (v) => v.id == _selectedVehicleId,
-      orElse: () => widget.vehicles[0]);
-
-  RouteMetricsResult get _routeMetrics =>
-      calculateRouteMetrics(_originLoc, _destLoc);
-
-  PointToPointFareResult get _p2pFare => calculatePointToPointFare(
-        _selectedVehicle,
-        _routeMetrics.distanceKm,
-        _isParcel,
+        (v) => v.id == _selectedVehicleId,
+        orElse: () => widget.vehicles.first,
       );
 
-  FlexibleRideFareResult get _flexFare => calculateFlexibleRideRunningFare(
-        _selectedVehicle,
-        _flexTravelledKm,
-        _flexElapsedSec,
+  RouteMetricsResult get _routeMetrics {
+    if (_serverEstimate != null) {
+      return RouteMetricsResult(
+        distanceKm: _serverEstimate!.distanceKm,
+        estimatedMinutes: _serverEstimate!.estimatedMinutes,
       );
-
-  void _startFlexTimer() {
-    _flexTimer?.cancel();
-    _flexTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) return;
-      setState(() {
-        _flexElapsedSec += 4;
-        _flexTravelledKm = double.parse((_flexTravelledKm + 0.12).toStringAsFixed(2));
-      });
-    });
+    }
+    return calculateRouteMetrics(_originLoc, _destLoc);
   }
 
-  void _handleConfirmPointToPointBooking() {
+  PointToPointFareResult get _p2pFare {
+    final match = _serverEstimate?.estimates
+        .where((e) => e.vehicleType == _selectedVehicleId)
+        .toList();
+    if (match != null && match.isNotEmpty) {
+      final e = match.first;
+      return PointToPointFareResult(
+        baseFareLKR: e.baseFareLKR,
+        distanceChargeLKR: e.distanceChargeLKR,
+        parcelHandlingFeeLKR: e.parcelHandlingFeeLKR,
+        totalFareLKR: e.totalFareLKR,
+        savingsAllocationLKR: e.savingsAllocationLKR,
+      );
+    }
+    return calculatePointToPointFare(
+      _selectedVehicle,
+      _routeMetrics.distanceKm,
+      _isParcel,
+    );
+  }
+
+  Future<void> _useCurrentGps() async {
+    final locSvc = widget.locationService;
+    if (locSvc == null) return;
+    final fix = await locSvc.getCurrentFix();
+    if (fix == null) {
+      setState(() => _errorMsg =
+          'GPS permission or device location unavailable. Please enable GPS.');
+      return;
+    }
+    setState(() {
+      _gpsOriginOverride = fix.toCoord();
+      _errorMsg = null;
+    });
+    await _refreshEstimateAndNearby();
+  }
+
+  Future<void> _refreshEstimateAndNearby() async {
+    final api = widget.apiClient;
+    if (api == null || !api.hasSession) return;
+
+    setState(() => _isEstimating = true);
+    try {
+      final nearbyFuture = api.fetchNearbyDrivers(
+        lat: _originLoc.lat,
+        lng: _originLoc.lng,
+        radiusKm: 10,
+      );
+
+      RideEstimateResponse? est;
+      if (_bookingMode == 'p2p') {
+        est = await api.estimateRide(
+          originLat: _originLoc.lat,
+          originLng: _originLoc.lng,
+          destLat: _destLoc.lat,
+          destLng: _destLoc.lng,
+          isParcel: _isParcel,
+        );
+      }
+
+      final drivers = await nearbyFuture;
+      if (!mounted) return;
+      setState(() {
+        _serverEstimate = est;
+        _nearbyDrivers = drivers;
+        _isEstimating = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _isEstimating = false);
+    }
+  }
+
+  Future<void> _handleBookRide() async {
+    final api = widget.apiClient;
+    if (api == null) return;
+
     setState(() {
       _isConfirmingPayment = true;
+      _errorMsg = null;
     });
 
-    Future.delayed(const Duration(milliseconds: 800), () {
-      if (!mounted) return;
-      final bookingNum = math.Random().nextInt(8999) + 1000;
-      final booking = ActivityBooking(
-        id: _isParcel ? 'PAR-GD-$bookingNum' : 'RID-GD-$bookingNum',
-        serviceType: _isParcel ? 'Parcel Delivery' : 'Ride Booking',
-        title: _isParcel
-            ? 'Courier · ${_selectedVehicle.name}'
-            : 'Ride · ${_selectedVehicle.name}',
-        subtitle: '${_originLoc.name.split('·')[0].trim()} → ${_destLoc.name.split('·')[0].trim()}',
-        createdAt: 'Just now',
-        status: 'Rider Assigned',
-        paymentMethod: _paymentMethod,
-        paymentStatus: 'Paid (Verified)',
+    try {
+      final booking = await api.createRideBooking(
+        bookingMode: _bookingMode,
+        isParcel: _bookingMode == 'p2p' ? _isParcel : false,
+        vehicleType: _selectedVehicle.id,
         pickupAddress: _originLoc.address,
-        destinationAddress: _destLoc.address,
-        subtotalLKR: _p2pFare.baseFareLKR + _p2pFare.distanceChargeLKR,
-        deliveryOrServiceFeeLKR: _p2pFare.parcelHandlingFeeLKR,
-        discountLKR: 0,
-        totalPaidLKR: _p2pFare.totalFareLKR,
-        savingsEarnedLKR: _p2pFare.savingsAllocationLKR,
-        etaMins: _routeMetrics.estimatedMinutes,
-        distanceKm: _routeMetrics.distanceKm,
-        driverOrRider: const DriverOrRider(
-          name: 'Nuwan Kumara',
-          phone: '+94 71 629 1184',
-          vehicleName: 'Bajaj RE Tuk-Tuk',
-          plateNumber: 'WP AAA-4912',
-          rating: 4.92,
-        ),
-        itemsSummary: [
-          'Mode: Point-to-Point (${_routeMetrics.distanceKm} km, ~${_routeMetrics.estimatedMinutes} mins)',
-          if (_isParcel) 'Parcel Note: ${_parcelNoteController.text.trim()}',
-        ],
-        progressStep: 3,
+        pickupLat: _originLoc.lat,
+        pickupLng: _originLoc.lng,
+        destinationAddress: _bookingMode == 'p2p' ? _destLoc.address : null,
+        destLat: _bookingMode == 'p2p' ? _destLoc.lat : null,
+        destLng: _bookingMode == 'p2p' ? _destLoc.lng : null,
+        parcelNote: _isParcel ? _parcelNoteController.text.trim() : null,
+        paymentMethod: _paymentMethod,
       );
 
-      widget.onCompleteRideBooking(
-        booking,
-        _p2pFare.savingsAllocationLKR,
-        _p2pFare.baseFareLKR + _p2pFare.distanceChargeLKR,
-      );
+      widget.socketService?.subscribeToBooking(booking.id);
+      widget.onBookingCreated(booking);
 
+      if (!mounted) return;
       setState(() {
         _isConfirmingPayment = false;
         _completedBookingReceipt = booking;
       });
-    });
-  }
-
-  void _handleCompleteFlexibleRide() {
-    _flexTimer?.cancel();
-    setState(() {
-      _isConfirmingPayment = true;
-    });
-
-    Future.delayed(const Duration(milliseconds: 800), () {
+    } catch (e) {
       if (!mounted) return;
-      final bookingNum = math.Random().nextInt(8999) + 1000;
-      final booking = ActivityBooking(
-        id: 'FLX-GD-$bookingNum',
-        serviceType: 'Flexible Ride',
-        title: 'Flexible Ride · ${_selectedVehicle.name}',
-        subtitle: '${_originLoc.name.split('·')[0].trim()} · $_flexTravelledKm km (${_flexElapsedSec ~/ 60}m)',
-        createdAt: 'Just now',
-        status: 'Completed',
-        paymentMethod: _paymentMethod,
-        paymentStatus: 'Paid (Verified)',
-        pickupAddress: _originLoc.address,
-        destinationAddress: 'Flexible Open Destination',
-        subtotalLKR: _flexFare.runningTotalLKR,
-        deliveryOrServiceFeeLKR: 0,
-        discountLKR: 0,
-        totalPaidLKR: _flexFare.runningTotalLKR,
-        savingsEarnedLKR: _flexFare.estimatedSavingsLKR,
-        etaMins: 0,
-        distanceKm: _flexTravelledKm,
-        driverOrRider: const DriverOrRider(
-          name: 'Nuwan Kumara',
-          phone: '+94 71 629 1184',
-          vehicleName: 'Bajaj RE Tuk-Tuk',
-          plateNumber: 'WP AAA-4912',
-          rating: 4.92,
-        ),
-        itemsSummary: [
-          'Flexible distance-based trip completed',
-          'Distance: $_flexTravelledKm km',
-          'Elapsed: ${_flexElapsedSec ~/ 60} mins',
-        ],
-        progressStep: 5,
-      );
-
-      widget.onCompleteRideBooking(
-        booking,
-        _flexFare.estimatedSavingsLKR,
-        _flexFare.runningTotalLKR,
-      );
-
       setState(() {
         _isConfirmingPayment = false;
-        _flexStage = 'idle';
-        _flexTravelledKm = 0.0;
-        _flexElapsedSec = 0;
-        _completedBookingReceipt = booking;
+        _errorMsg = e.toString();
       });
-    });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final activeTrip = widget.activeRide;
+    final liveDriverCoord = activeTrip?.driverOrRider?.lat != null &&
+            activeTrip?.driverOrRider?.lng != null
+        ? LatLngCoord(
+            lat: activeTrip!.driverOrRider!.lat!,
+            lng: activeTrip.driverOrRider!.lng!,
+          )
+        : null;
+
     return Stack(
       children: [
         SingleChildScrollView(
@@ -234,7 +265,7 @@ class _PickDropViewState extends State<PickDropView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // HEADER (BLUE FROSTED)
+              // HEADER
               Container(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
                 decoration: const BoxDecoration(
@@ -299,7 +330,7 @@ class _PickDropViewState extends State<PickDropView> {
                                   ),
                                 ),
                                 Text(
-                                  'Ride-Hailing & Logistics',
+                                  'Live GPS Ride-Hailing & Logistics',
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     color: Color(0xFFBAE6FD),
@@ -312,10 +343,7 @@ class _PickDropViewState extends State<PickDropView> {
                           ),
                         ],
                       ),
-
                       const SizedBox(height: 12),
-
-                      // Segmented Mode Switcher (P2P vs Flexible Ride)
                       Container(
                         padding: const EdgeInsets.all(4),
                         decoration: BoxDecoration(
@@ -335,7 +363,7 @@ class _PickDropViewState extends State<PickDropView> {
                               child: _buildModeTab(
                                 id: 'flexible',
                                 title: 'Flexible Ride',
-                                sub: 'Metered · Open Destination',
+                                sub: 'GPS Metered · Open Drop',
                               ),
                             ),
                           ],
@@ -346,13 +374,16 @@ class _PickDropViewState extends State<PickDropView> {
                 ),
               ),
 
-              // MAIN CONTENT
               Padding(
                 padding: const EdgeInsets.all(16.0),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Sub-switch for P2P: Passenger Ride vs Courier Parcel
+                    if (activeTrip != null) ...[
+                      _buildActiveRideLiveBanner(activeTrip),
+                      const SizedBox(height: 14),
+                    ],
+
                     if (_bookingMode == 'p2p') ...[
                       Row(
                         children: [
@@ -376,7 +407,7 @@ class _PickDropViewState extends State<PickDropView> {
                       const SizedBox(height: 14),
                     ],
 
-                    // Route Input Box (Origin & Destination)
+                    // Pickup & Destination Box
                     Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
@@ -386,7 +417,6 @@ class _PickDropViewState extends State<PickDropView> {
                       ),
                       child: Column(
                         children: [
-                          // Pickup Row
                           Row(
                             children: [
                               const Icon(Icons.circle,
@@ -396,64 +426,55 @@ class _PickDropViewState extends State<PickDropView> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text('Pickup Location',
-                                        style: TextStyle(
-                                            fontSize: 10,
-                                            color: AppTheme.slate500)),
-                                    DropdownButtonHideUnderline(
-                                      child: DropdownButton<String>(
-                                        value: _originId,
-                                        isDense: true,
-                                        isExpanded: true,
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.bold,
-                                          color: AppTheme.slate900,
-                                        ),
-                                        items: widget.locations.map((loc) {
-                                          return DropdownMenuItem<String>(
-                                            value: loc.id,
-                                            child: Text(
-                                              '${loc.name} (${loc.city})',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          );
-                                        }).toList(),
-                                        onChanged: (val) {
-                                          if (val != null) {
-                                            setState(() {
-                                              _originId = val;
-                                            });
-                                          }
-                                        },
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-
-                          if (_bookingMode == 'p2p') ...[
-                            const Divider(height: 18),
-                            // Destination Row
-                            Row(
-                              children: [
-                                const Icon(Icons.location_on,
-                                    size: 16, color: AppTheme.savingsOrange),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      const Text('Destination',
-                                          style: TextStyle(
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        const Text('Pickup Location',
+                                            style: TextStyle(
+                                                fontSize: 10,
+                                                color: AppTheme.slate500)),
+                                        InkWell(
+                                          onTap: _useCurrentGps,
+                                          child: const Text(
+                                            'Use My GPS',
+                                            style: TextStyle(
                                               fontSize: 10,
-                                              color: AppTheme.slate500)),
+                                              fontWeight: FontWeight.bold,
+                                              color: AppTheme.primaryBlue,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    if (_gpsOriginOverride != null)
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              _originLoc.address,
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.bold,
+                                                color: AppTheme.foodGreen,
+                                              ),
+                                            ),
+                                          ),
+                                          IconButton(
+                                            icon: const Icon(Icons.close,
+                                                size: 14),
+                                            onPressed: () {
+                                              setState(() =>
+                                                  _gpsOriginOverride = null);
+                                              _refreshEstimateAndNearby();
+                                            },
+                                          )
+                                        ],
+                                      )
+                                    else
                                       DropdownButtonHideUnderline(
                                         child: DropdownButton<String>(
-                                          value: _destinationId,
+                                          value: _originId,
                                           isDense: true,
                                           isExpanded: true,
                                           style: const TextStyle(
@@ -473,13 +494,89 @@ class _PickDropViewState extends State<PickDropView> {
                                           }).toList(),
                                           onChanged: (val) {
                                             if (val != null) {
-                                              setState(() {
-                                                _destinationId = val;
-                                              });
+                                              setState(() => _originId = val);
+                                              _refreshEstimateAndNearby();
                                             }
                                           },
                                         ),
                                       ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (_bookingMode == 'p2p') ...[
+                            const Divider(height: 18),
+                            Row(
+                              children: [
+                                const Icon(Icons.location_on,
+                                    size: 16, color: AppTheme.savingsOrange),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                          'Destination (or tap map below)',
+                                          style: TextStyle(
+                                              fontSize: 10,
+                                              color: AppTheme.slate500)),
+                                      if (_customDestPin != null)
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                _destLoc.address,
+                                                style: const TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: AppTheme.savingsOrange,
+                                                ),
+                                              ),
+                                            ),
+                                            IconButton(
+                                              icon: const Icon(Icons.close,
+                                                  size: 14),
+                                              onPressed: () {
+                                                setState(() =>
+                                                    _customDestPin = null);
+                                                _refreshEstimateAndNearby();
+                                              },
+                                            ),
+                                          ],
+                                        )
+                                      else
+                                        DropdownButtonHideUnderline(
+                                          child: DropdownButton<String>(
+                                            value: _destinationId,
+                                            isDense: true,
+                                            isExpanded: true,
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.bold,
+                                              color: AppTheme.slate900,
+                                            ),
+                                            items: widget.locations.map((loc) {
+                                              return DropdownMenuItem<String>(
+                                                value: loc.id,
+                                                child: Text(
+                                                  '${loc.name} (${loc.city})',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                              );
+                                            }).toList(),
+                                            onChanged: (val) {
+                                              if (val != null) {
+                                                setState(
+                                                    () => _destinationId = val);
+                                                _refreshEstimateAndNearby();
+                                              }
+                                            },
+                                          ),
+                                        ),
                                     ],
                                   ),
                                 ),
@@ -490,14 +587,14 @@ class _PickDropViewState extends State<PickDropView> {
                       ),
                     ),
 
-                    // Parcel Note input if parcel
                     if (_bookingMode == 'p2p' && _isParcel) ...[
                       const SizedBox(height: 12),
                       TextField(
                         controller: _parcelNoteController,
                         style: const TextStyle(fontSize: 12),
                         decoration: InputDecoration(
-                          labelText: 'Parcel Delivery Instructions',
+                          labelText:
+                              'Parcel Delivery Instructions (recipient phone, fragile)',
                           labelStyle: const TextStyle(fontSize: 11),
                           contentPadding: const EdgeInsets.symmetric(
                               horizontal: 14, vertical: 10),
@@ -510,50 +607,95 @@ class _PickDropViewState extends State<PickDropView> {
 
                     const SizedBox(height: 14),
 
-                    // LIVE ROUTE MAP
                     LiveRouteMap(
                       origin: _originLoc,
                       destination: _bookingMode == 'p2p' ? _destLoc : null,
                       vehicleType: _selectedVehicleId,
-                      distanceKm: _bookingMode == 'p2p'
-                          ? _routeMetrics.distanceKm
-                          : (_flexStage == 'in_progress'
-                              ? _flexTravelledKm
+                      distanceKm: activeTrip != null
+                          ? activeTrip.distanceKm
+                          : (_bookingMode == 'p2p'
+                              ? _routeMetrics.distanceKm
                               : 0.0),
-                      etaMins: _bookingMode == 'p2p'
-                          ? _routeMetrics.estimatedMinutes
-                          : (_flexElapsedSec ~/ 60),
+                      etaMins: activeTrip != null
+                          ? activeTrip.etaMins
+                          : (_bookingMode == 'p2p'
+                              ? _routeMetrics.estimatedMinutes
+                              : 0),
                       isFlexibleMode: _bookingMode == 'flexible',
-                      isTripActive: _flexStage == 'in_progress',
+                      isTripActive: activeTrip?.status == 'On the Way',
+                      routePolyline: activeTrip?.routePolyline.isNotEmpty == true
+                          ? activeTrip!.routePolyline
+                          : (_serverEstimate?.polyline ?? const []),
+                      nearbyDrivers: _nearbyDrivers,
+                      liveDriverPosition: liveDriverCoord,
+                      onTapMap: _bookingMode == 'p2p'
+                          ? (coord) {
+                              setState(() => _customDestPin = coord);
+                              _refreshEstimateAndNearby();
+                            }
+                          : null,
                     ),
 
                     const SizedBox(height: 16),
 
-                    // VEHICLE OPTIONS SELECTOR
-                    const Text(
-                      'Select Vehicle Type',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w900,
-                        color: AppTheme.slate900,
-                      ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Flexible(
+                          child: Text(
+                            'Select Vehicle Type',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w900,
+                              color: AppTheme.slate900,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        if (_isEstimating)
+                          const Flexible(
+                            child: Text(
+                              'Updating route...',
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontSize: 11, color: AppTheme.primaryBlue),
+                            ),
+                          )
+                        else
+                          Flexible(
+                            child: Text(
+                              '${_nearbyDrivers.length} nearby drivers',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppTheme.foodGreen),
+                            ),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 8),
 
                     Column(
                       children: widget.vehicles.map((v) {
                         final isSel = _selectedVehicleId == v.id;
-                        final fare = _bookingMode == 'p2p'
+                        final est = _serverEstimate?.estimates
+                            .where((e) => e.vehicleType == v.id)
+                            .firstOrNull;
+                        final fallbackFare = _bookingMode == 'p2p'
                             ? calculatePointToPointFare(
                                 v, _routeMetrics.distanceKm, _isParcel)
                             : null;
+                        final totalLkr =
+                            est?.totalFareLKR ?? fallbackFare?.totalFareLKR ?? 0;
+                        final savLkr = est?.savingsAllocationLKR ??
+                            fallbackFare?.savingsAllocationLKR ??
+                            0;
+                        final eta = est?.etaMins ?? v.etaMins;
 
                         return InkWell(
-                          onTap: () {
-                            setState(() {
-                              _selectedVehicleId = v.id;
-                            });
-                          },
+                          onTap: () => setState(() => _selectedVehicleId = v.id),
                           borderRadius: BorderRadius.circular(16),
                           child: Container(
                             margin: const EdgeInsets.only(bottom: 8),
@@ -577,7 +719,8 @@ class _PickDropViewState extends State<PickDropView> {
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Row(
                                         children: [
@@ -594,7 +737,7 @@ class _PickDropViewState extends State<PickDropView> {
                                           ),
                                           const SizedBox(width: 6),
                                           Text(
-                                            '(${v.etaMins}m away)',
+                                            '($eta min)',
                                             style: const TextStyle(
                                               fontSize: 11,
                                               color: AppTheme.foodGreen,
@@ -625,7 +768,7 @@ class _PickDropViewState extends State<PickDropView> {
                                   children: [
                                     if (_bookingMode == 'p2p') ...[
                                       Text(
-                                        'LKR ${formatLKR(fare!.totalFareLKR)}',
+                                        'LKR ${formatLKR(totalLkr)}',
                                         style: const TextStyle(
                                           fontSize: 13,
                                           fontWeight: FontWeight.w900,
@@ -633,7 +776,7 @@ class _PickDropViewState extends State<PickDropView> {
                                         ),
                                       ),
                                       Text(
-                                        '+LKR ${fare.savingsAllocationLKR} Saved',
+                                        '+LKR $savLkr Saved',
                                         style: const TextStyle(
                                           fontSize: 10,
                                           fontWeight: FontWeight.bold,
@@ -666,21 +809,29 @@ class _PickDropViewState extends State<PickDropView> {
                       }).toList(),
                     ),
 
-                    const SizedBox(height: 14),
+                    if (_errorMsg != null) ...[
+                      const SizedBox(height: 8),
+                      Text(_errorMsg!,
+                          style: const TextStyle(
+                              color: Colors.red,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold)),
+                    ],
 
-                    // MODE SPECIFIC ACTION DECK
-                    if (_bookingMode == 'p2p') ...[
-                      // P2P FARE SUMMARY & CONFIRMATION
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: AppTheme.slate200),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
+                    const SizedBox(height: 12),
+
+                    // Fare & Payment Action Box
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: AppTheme.slate200),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (_bookingMode == 'p2p') ...[
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
@@ -690,12 +841,13 @@ class _PickDropViewState extends State<PickDropView> {
                                           fontSize: 13,
                                           fontWeight: FontWeight.bold)),
                                 ),
-                                const SizedBox(width: 8),
-                                Text('LKR ${formatLKR(_p2pFare.totalFareLKR)}',
-                                    style: const TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w900,
-                                        color: AppTheme.primaryBlue)),
+                                Text(
+                                  'LKR ${formatLKR(_p2pFare.totalFareLKR)}',
+                                  style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w900,
+                                      color: AppTheme.primaryBlue),
+                                ),
                               ],
                             ),
                             const SizedBox(height: 6),
@@ -706,7 +858,7 @@ class _PickDropViewState extends State<PickDropView> {
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: Text(
-                                '+10% Savings: LKR ${_p2pFare.savingsAllocationLKR} will be credited to your 10% Savings Wallet.',
+                                '+10% Savings: LKR ${_p2pFare.savingsAllocationLKR} will be credited to your Savings Wallet on trip completion.',
                                 style: const TextStyle(
                                   fontSize: 11,
                                   color: Color(0xFF7C2D12),
@@ -714,103 +866,157 @@ class _PickDropViewState extends State<PickDropView> {
                                 ),
                               ),
                             ),
-                            const SizedBox(height: 12),
+                          ] else ...[
                             const Text(
-                              'Select Payment Method',
+                              'Mode Two: Flexible GPS-Metered Ride',
                               style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: AppTheme.slate800,
-                              ),
+                                  fontSize: 13, fontWeight: FontWeight.w900),
                             ),
-                            const SizedBox(height: 6),
-                            Row(
-                              children: [
-                                'Visa •••• 4242',
-                                'LankaPay QR',
-                                'Genie Wallet',
-                              ].map((pm) {
-                                final isSel = _paymentMethod == pm;
-                                return Expanded(
-                                  child: InkWell(
-                                    onTap: () {
-                                      setState(() {
-                                        _paymentMethod = pm;
-                                      });
-                                    },
-                                    child: Container(
-                                      margin: const EdgeInsets.symmetric(horizontal: 2),
-                                      padding: const EdgeInsets.symmetric(vertical: 8),
-                                      decoration: BoxDecoration(
-                                        color: isSel ? const Color(0xFFEFF6FF) : Colors.white,
-                                        borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(
-                                          color: isSel ? AppTheme.primaryBlue : AppTheme.slate200,
-                                          width: isSel ? 1.5 : 1,
-                                        ),
+                            const SizedBox(height: 4),
+                            const Text(
+                              'Real-time GPS tracks distance travelled and waiting time via WebSocket. 10% Savings credited automatically upon completion.',
+                              style: TextStyle(
+                                  fontSize: 11, color: AppTheme.slate600),
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          const Text(
+                            'Select Payment Method',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.slate800,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              'Visa •••• 4242',
+                              'LankaPay QR',
+                              'Genie Wallet',
+                            ].map((pm) {
+                              final isSel = _paymentMethod == pm;
+                              return Expanded(
+                                child: InkWell(
+                                  onTap: () =>
+                                      setState(() => _paymentMethod = pm),
+                                  child: Container(
+                                    margin: const EdgeInsets.symmetric(
+                                        horizontal: 2),
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 8),
+                                    decoration: BoxDecoration(
+                                      color: isSel
+                                          ? const Color(0xFFEFF6FF)
+                                          : Colors.white,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: isSel
+                                            ? AppTheme.primaryBlue
+                                            : AppTheme.slate200,
+                                        width: isSel ? 1.5 : 1,
                                       ),
-                                      alignment: Alignment.center,
-                                      child: Text(
-                                        pm,
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.bold,
-                                          color: isSel ? AppTheme.primaryBlue : AppTheme.slate700,
-                                        ),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      pm,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                        color: isSel
+                                            ? AppTheme.primaryBlue
+                                            : AppTheme.slate700,
                                       ),
                                     ),
                                   ),
-                                );
-                              }).toList(),
-                            ),
-                            const SizedBox(height: 14),
-                            ElevatedButton(
-                              onPressed: _isConfirmingPayment
-                                  ? null
-                                  : _handleConfirmPointToPointBooking,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.primaryBlue,
-                                foregroundColor: Colors.white,
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 14),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
                                 ),
+                              );
+                            }).toList(),
+                          ),
+                          const SizedBox(height: 14),
+                          ElevatedButton(
+                            onPressed:
+                                _isConfirmingPayment ? null : _handleBookRide,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.primaryBlue,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
                               ),
-                              child: _isConfirmingPayment
-                                  ? const SizedBox(
-                                      width: 20,
-                                      height: 20,
-                                      child: CircularProgressIndicator(
-                                          color: Colors.white, strokeWidth: 2),
-                                    )
-                                  : Text(
-                                      _isParcel
-                                          ? 'Book Courier (LKR ${formatLKR(_p2pFare.totalFareLKR)})'
-                                          : 'Book Ride (LKR ${formatLKR(_p2pFare.totalFareLKR)})',
-                                      style: const TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w900),
-                                    ),
                             ),
-                          ],
-                        ),
+                            child: _isConfirmingPayment
+                                ? const SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                        color: Colors.white, strokeWidth: 2),
+                                  )
+                                : Text(
+                                    _bookingMode == 'flexible'
+                                        ? 'Request Flexible Open Ride'
+                                        : _isParcel
+                                            ? 'Book Courier (LKR ${formatLKR(_p2pFare.totalFareLKR)})'
+                                            : 'Book Ride (LKR ${formatLKR(_p2pFare.totalFareLKR)})',
+                                    style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w900),
+                                  ),
+                          ),
+                        ],
                       ),
-                    ] else ...[
-                      // FLEXIBLE RIDE LIFECYCLE CONTROLS
-                      _buildFlexibleRideDeck(),
-                    ],
+                    ),
                   ],
                 ),
               ),
             ],
           ),
         ),
-
-        // RECEIPT MODAL
         if (_completedBookingReceipt != null) _buildReceiptModal(),
       ],
+    );
+  }
+
+  Widget _buildActiveRideLiveBanner(ActivityBooking trip) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppTheme.darkNavy,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppTheme.skyBlue.withValues(alpha: 0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'LIVE TRIP · ${trip.status}',
+                style: const TextStyle(
+                    color: AppTheme.skyBlue,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900),
+              ),
+              Text(
+                '${trip.distanceKm.toStringAsFixed(2)} km · LKR ${formatLKR(trip.totalPaidLKR)}',
+                style: const TextStyle(
+                    color: AppTheme.foodYellow,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            trip.driverOrRider != null
+                ? '${trip.driverOrRider!.name} · ${trip.driverOrRider!.vehicleName} (${trip.driverOrRider!.plateNumber})'
+                : 'Dispatching request to nearby online drivers...',
+            style: const TextStyle(color: Colors.white, fontSize: 11),
+          ),
+        ],
+      ),
     );
   }
 
@@ -822,9 +1028,8 @@ class _PickDropViewState extends State<PickDropView> {
     final isSel = _bookingMode == id;
     return InkWell(
       onTap: () {
-        setState(() {
-          _bookingMode = id;
-        });
+        setState(() => _bookingMode = id);
+        _refreshEstimateAndNearby();
       },
       borderRadius: BorderRadius.circular(12),
       child: Container(
@@ -865,9 +1070,8 @@ class _PickDropViewState extends State<PickDropView> {
     final isSel = _isParcel == isParcel;
     return InkWell(
       onTap: () {
-        setState(() {
-          _isParcel = isParcel;
-        });
+        setState(() => _isParcel = isParcel);
+        _refreshEstimateAndNearby();
       },
       borderRadius: BorderRadius.circular(12),
       child: Container(
@@ -881,8 +1085,7 @@ class _PickDropViewState extends State<PickDropView> {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon,
-                size: 16, color: isSel ? Colors.white : AppTheme.slate700),
+            Icon(icon, size: 16, color: isSel ? Colors.white : AppTheme.slate700),
             const SizedBox(width: 6),
             Flexible(
               child: Text(
@@ -898,325 +1101,6 @@ class _PickDropViewState extends State<PickDropView> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildFlexibleRideDeck() {
-    if (_flexStage == 'idle') {
-      return Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: AppTheme.slate200),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text(
-              'Mode Two: Flexible Distance-Based Ride',
-              style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w900,
-                  color: AppTheme.slate900),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'No need to set destination upfront. Meter starts when you board. Hop on, tell the driver where to go, and stop anytime!',
-              style: TextStyle(fontSize: 11, color: AppTheme.slate600),
-            ),
-            const SizedBox(height: 14),
-            ElevatedButton(
-              onPressed: () {
-                setState(() {
-                  _flexStage = 'driver_assigned';
-                });
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryBlue,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              child: const Text(
-                'Book Flexible Open Ride',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    if (_flexStage == 'driver_assigned') {
-      return Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: AppTheme.slate200),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.check_circle, color: AppTheme.foodGreen),
-                const SizedBox(width: 8),
-                const Text(
-                  'Driver Assigned & En Route!',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Driver: Nuwan Kumara · Bajaj RE Tuk-Tuk (WP AAA-4912) · 4.92 ★',
-              style: TextStyle(fontSize: 12, color: AppTheme.slate700),
-            ),
-            const SizedBox(height: 14),
-            ElevatedButton(
-              onPressed: () {
-                setState(() {
-                  _flexStage = 'in_progress';
-                });
-                _startFlexTimer();
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.foodGreen,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              child: const Text('Start Trip (Board Vehicle)'),
-            ),
-          ],
-        ),
-      );
-    }
-
-    if (_flexStage == 'in_progress') {
-      return Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: AppTheme.darkNavy,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Row(
-                  children: [
-                    Icon(Icons.trip_origin, size: 14, color: Color(0xFF4ADE80)),
-                    SizedBox(width: 6),
-                    Text(
-                      'Trip In Progress',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-                Text(
-                  '${(_flexElapsedSec ~/ 60).toString().padLeft(2, '0')}:${(_flexElapsedSec % 60).toString().padLeft(2, '0')}',
-                  style: const TextStyle(
-                    color: AppTheme.foodYellow,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Distance Travelled',
-                        style: TextStyle(color: Colors.white70, fontSize: 11)),
-                    Text(
-                      '$_flexTravelledKm km',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ],
-                ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    const Text('Live Running Fare',
-                        style: TextStyle(color: Colors.white70, fontSize: 11)),
-                    Text(
-                      'LKR ${formatLKR(_flexFare.runningTotalLKR)}',
-                      style: const TextStyle(
-                        color: AppTheme.skyBlue,
-                        fontSize: 20,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            ElevatedButton(
-              onPressed: () {
-                _flexTimer?.cancel();
-                setState(() {
-                  _flexStage = 'trip_ended_review';
-                });
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFEF4444),
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              child: const Text('End Trip & Review Fare'),
-            ),
-          ],
-        ),
-      );
-    }
-
-    // trip_ended_review
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.slate200),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            'Trip Complete · Review & Pay',
-            style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w900,
-                color: AppTheme.slate900),
-          ),
-          const SizedBox(height: 10),
-          Text('Total Distance: $_flexTravelledKm km'),
-          Text('Duration: ${_flexElapsedSec ~/ 60} mins'),
-          const Divider(height: 20),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('Final Fare',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-              Text('LKR ${formatLKR(_flexFare.runningTotalLKR)}',
-                  style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w900,
-                      color: AppTheme.primaryBlue)),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFF7ED),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Text(
-              '+10% Savings: LKR ${_flexFare.estimatedSavingsLKR} added to your Savings Balance.',
-              style: const TextStyle(
-                fontSize: 11,
-                color: Color(0xFF7C2D12),
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            'Confirm Online Payment Method',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              color: AppTheme.slate800,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              'Visa •••• 4242',
-              'LankaPay QR',
-              'Genie Wallet',
-            ].map((pm) {
-              final isSel = _paymentMethod == pm;
-              return Expanded(
-                child: InkWell(
-                  onTap: () {
-                    setState(() {
-                      _paymentMethod = pm;
-                    });
-                  },
-                  child: Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 2),
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    decoration: BoxDecoration(
-                      color: isSel ? const Color(0xFFEFF6FF) : Colors.white,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: isSel ? AppTheme.primaryBlue : AppTheme.slate200,
-                        width: isSel ? 1.5 : 1,
-                      ),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      pm,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        color: isSel ? AppTheme.primaryBlue : AppTheme.slate700,
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 14),
-          ElevatedButton(
-            onPressed: _isConfirmingPayment ? null : _handleCompleteFlexibleRide,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primaryBlue,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-            ),
-            child: _isConfirmingPayment
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                        color: Colors.white, strokeWidth: 2),
-                  )
-                : const Text('Pay & Settle Ride'),
-          ),
-        ],
       ),
     );
   }
@@ -1241,79 +1125,61 @@ class _PickDropViewState extends State<PickDropView> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Row(
-                  children: [
-                    Icon(Icons.check_circle, size: 22, color: AppTheme.foodGreen),
-                    SizedBox(width: 8),
-                    Text(
-                      'Booking Confirmed!',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
-                        color: AppTheme.slate900,
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.check_circle,
+                          size: 22, color: AppTheme.foodGreen),
+                      SizedBox(width: 8),
+                      Text(
+                        'Booking Dispatched!',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          color: AppTheme.slate900,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () {
-                    setState(() {
-                      _completedBookingReceipt = null;
-                    });
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text('ID: ${b.id}',
-                style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.primaryBlue)),
-            Text('Service: ${b.title}',
-                style: const TextStyle(fontSize: 12, color: AppTheme.slate800)),
-            Text('Route: ${b.subtitle}',
-                style: const TextStyle(fontSize: 11, color: AppTheme.slate500)),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF0FDF4),
-                borderRadius: BorderRadius.circular(12),
+                    ],
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () =>
+                        setState(() => _completedBookingReceipt = null),
+                  ),
+                ],
               ),
-              child: Text(
-                '+LKR ${b.savingsEarnedLKR} 10% Savings Credited',
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.foodGreen,
+              const SizedBox(height: 8),
+              Text('ID: ${b.id} (${b.status})',
+                  style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.primaryBlue)),
+              Text('Service: ${b.title}',
+                  style:
+                      const TextStyle(fontSize: 12, color: AppTheme.slate800)),
+              Text('Route: ${b.subtitle}',
+                  style:
+                      const TextStyle(fontSize: 11, color: AppTheme.slate500)),
+              const SizedBox(height: 14),
+              ElevatedButton(
+                onPressed: () {
+                  setState(() => _completedBookingReceipt = null);
+                  widget.onGoToActivity();
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryBlue,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
+                child: const Text('Track Live in Activity Hub →'),
               ),
-            ),
-            const SizedBox(height: 14),
-            ElevatedButton(
-              onPressed: () {
-                setState(() {
-                  _completedBookingReceipt = null;
-                });
-                widget.onGoToActivity();
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryBlue,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: const Text('Track Live in Activity Hub →'),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
       ),
     );
   }

@@ -1,0 +1,204 @@
+import { query } from '../db/pool.js';
+
+export interface BookingApiRecord {
+  id: string;
+  customerId: string;
+  driverId: string | null;
+  restaurantId: string | null;
+  serviceType: string;
+  bookingMode: string;
+  title: string;
+  subtitle: string;
+  createdAt: string;
+  createdAtIso: string;
+  status: string;
+  paymentMethod: string;
+  paymentStatus: string;
+  pickupAddress: string;
+  pickupLat: number | null;
+  pickupLng: number | null;
+  destinationAddress: string;
+  destLat: number | null;
+  destLng: number | null;
+  vehicleType: string | null;
+  routePolyline: Array<{ lat: number; lng: number }>;
+  subtotalLKR: number;
+  deliveryOrServiceFeeLKR: number;
+  discountLKR: number;
+  totalPaidLKR: number;
+  savingsEarnedLKR: number;
+  etaMins: number;
+  distanceKm: number;
+  actualDistanceKm: number;
+  elapsedSeconds: number;
+  driverOrRider: {
+    id: string;
+    name: string;
+    phone: string;
+    vehicleName: string;
+    plateNumber: string;
+    rating: number;
+    lat: number | null;
+    lng: number | null;
+    heading: number;
+  } | null;
+  itemsSummary: string[];
+  progressStep: number;
+  customerRating: number | null;
+}
+
+function formatColomboTimestamp(date: Date): string {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Colombo',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(date);
+}
+
+export async function getBookingByIdForApi(
+  bookingId: string
+): Promise<BookingApiRecord | null> {
+  const res = await query<{
+    id: string;
+    customer_id: string;
+    driver_id: string | null;
+    restaurant_id: string | null;
+    service_type: string;
+    booking_mode: string;
+    title: string;
+    subtitle: string;
+    created_at: Date;
+    status: string;
+    payment_method: string;
+    payment_status: string;
+    pickup_address: string;
+    pickup_lat: number | null;
+    pickup_lng: number | null;
+    destination_address: string;
+    dest_lat: number | null;
+    dest_lng: number | null;
+    vehicle_type: string | null;
+    route_polyline: Array<{ lat: number; lng: number }> | null;
+    subtotal_lkr: number;
+    delivery_or_service_fee_lkr: number;
+    discount_lkr: number;
+    total_paid_lkr: number;
+    savings_earned_lkr: number;
+    eta_mins: number;
+    estimated_distance_km: string;
+    actual_distance_km: string;
+    elapsed_seconds: number;
+    items_summary: string[] | null;
+    progress_step: number;
+    customer_rating: number | null;
+    driver_full_name: string | null;
+    driver_phone: string | null;
+    driver_vehicle_name: string | null;
+    driver_plate_number: string | null;
+    driver_rating: string | null;
+    driver_lat: number | null;
+    driver_lng: number | null;
+    driver_heading: number | null;
+  }>(
+    `SELECT b.*,
+            du.full_name AS driver_full_name,
+            du.phone AS driver_phone,
+            d.vehicle_name AS driver_vehicle_name,
+            d.plate_number AS driver_plate_number,
+            d.rating AS driver_rating,
+            d.current_lat AS driver_lat,
+            d.current_lng AS driver_lng,
+            d.current_heading AS driver_heading
+     FROM bookings b
+     LEFT JOIN drivers d ON d.id = b.driver_id
+     LEFT JOIN users du ON du.id = d.user_id
+     WHERE b.id = $1`,
+    [bookingId]
+  );
+
+  const row = res.rows[0];
+  if (!row) return null;
+
+  return {
+    id: row.id,
+    customerId: row.customer_id,
+    driverId: row.driver_id,
+    restaurantId: row.restaurant_id,
+    serviceType: row.service_type,
+    bookingMode: row.booking_mode,
+    title: row.title,
+    subtitle: row.subtitle,
+    createdAt: formatColomboTimestamp(new Date(row.created_at)),
+    createdAtIso: new Date(row.created_at).toISOString(),
+    status: row.status,
+    paymentMethod: row.payment_method,
+    paymentStatus: row.payment_status,
+    pickupAddress: row.pickup_address,
+    pickupLat: row.pickup_lat !== null ? Number(row.pickup_lat) : null,
+    pickupLng: row.pickup_lng !== null ? Number(row.pickup_lng) : null,
+    destinationAddress: row.destination_address,
+    destLat: row.dest_lat !== null ? Number(row.dest_lat) : null,
+    destLng: row.dest_lng !== null ? Number(row.dest_lng) : null,
+    vehicleType: row.vehicle_type,
+    routePolyline: Array.isArray(row.route_polyline) ? row.route_polyline : [],
+    subtotalLKR: Number(row.subtotal_lkr),
+    deliveryOrServiceFeeLKR: Number(row.delivery_or_service_fee_lkr),
+    discountLKR: Number(row.discount_lkr),
+    totalPaidLKR: Number(row.total_paid_lkr),
+    savingsEarnedLKR: Number(row.savings_earned_lkr),
+    etaMins: Number(row.eta_mins),
+    distanceKm:
+      Number(row.actual_distance_km) > 0
+        ? Number(Number(row.actual_distance_km).toFixed(2))
+        : Number(row.estimated_distance_km),
+    actualDistanceKm: Number(Number(row.actual_distance_km).toFixed(3)),
+    elapsedSeconds: Number(row.elapsed_seconds),
+    driverOrRider:
+      row.driver_id && row.driver_full_name
+        ? {
+            id: row.driver_id,
+            name: row.driver_full_name,
+            phone: row.driver_phone ?? '',
+            vehicleName: row.driver_vehicle_name ?? '',
+            plateNumber: row.driver_plate_number ?? '',
+            rating: Number(row.driver_rating ?? 4.9),
+            lat: row.driver_lat !== null ? Number(row.driver_lat) : null,
+            lng: row.driver_lng !== null ? Number(row.driver_lng) : null,
+            heading: Number(row.driver_heading ?? 0),
+          }
+        : null,
+    itemsSummary: Array.isArray(row.items_summary) ? row.items_summary : [],
+    progressStep: Number(row.progress_step),
+    customerRating: row.customer_rating,
+  };
+}
+
+export async function listBookingsForUser(
+  userId: string,
+  statusFilter?: string
+): Promise<BookingApiRecord[]> {
+  let whereExtra = '';
+  if (statusFilter === 'active') {
+    whereExtra = `AND b.status NOT IN ('Delivered', 'Completed', 'Cancelled')`;
+  } else if (statusFilter === 'completed') {
+    whereExtra = `AND b.status IN ('Delivered', 'Completed')`;
+  } else if (statusFilter === 'cancelled') {
+    whereExtra = `AND b.status = 'Cancelled'`;
+  }
+
+  const res = await query<{ id: string }>(
+    `SELECT b.id
+     FROM bookings b
+     LEFT JOIN drivers d ON d.id = b.driver_id
+     WHERE (b.customer_id = $1 OR d.user_id = $1)
+       ${whereExtra}
+     ORDER BY b.created_at DESC
+     LIMIT 100`,
+    [userId]
+  );
+
+  const records = await Promise.all(res.rows.map((r) => getBookingByIdForApi(r.id)));
+  return records.filter((b): b is BookingApiRecord => b !== null);
+}

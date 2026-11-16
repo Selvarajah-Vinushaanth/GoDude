@@ -7,8 +7,10 @@ class SavingsView extends StatefulWidget {
   final List<SavingsTransaction> transactions;
   final List<CharityOrganization> charities;
   final CustomerProfile profile;
-  final Function(int amountLKR, BankAccount bankAccount) onWithdrawToBank;
-  final Function(int amountLKR, CharityOrganization charity) onDonateToCharity;
+  final Future<Map<String, dynamic>> Function(
+      int amountLKR, BankAccount bankAccount) onWithdrawToBank;
+  final Future<Map<String, dynamic>> Function(
+      int amountLKR, CharityOrganization charity) onDonateToCharity;
   final VoidCallback onBackHome;
 
   const SavingsView({
@@ -61,10 +63,16 @@ class _SavingsViewState extends State<SavingsView> {
     super.dispose();
   }
 
-  void _handleBankWithdrawal() {
+  String get _currentYearMonth {
+    final now = DateTime.now();
+    return '${now.year}-${now.month.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _handleBankWithdrawal() async {
     final amount = int.tryParse(_withdrawAmountController.text.trim()) ?? 0;
-    const currentYearMonth = '2026-10';
-    final summary = summarizeSavingsLedger(widget.transactions, currentYearMonth);
+    final currentYearMonth = _currentYearMonth;
+    final summary =
+        summarizeSavingsLedger(widget.transactions, currentYearMonth);
 
     final validation = validateMonthlyWithdrawal(
       amount,
@@ -80,28 +88,46 @@ class _SavingsViewState extends State<SavingsView> {
       return;
     }
 
+    if (widget.profile.bankAccounts.isEmpty) {
+      setState(() {
+        _withdrawError =
+            'Please link a Sri Lankan bank account in Profile first.';
+      });
+      return;
+    }
+
     final bank = widget.profile.bankAccounts.firstWhere(
       (b) => b.id == _selectedBankId,
       orElse: () => widget.profile.bankAccounts.first,
     );
 
-    widget.onWithdrawToBank(amount, bank);
-
-    setState(() {
-      _withdrawError = null;
-      _withdrawalReceipt = {
-        'refId': 'WDR-GD-${100 + (amount % 800)}',
-        'amountLKR': amount,
-        'bank': bank,
-        'timestamp': 'Just now',
-      };
-    });
+    try {
+      final res = await widget.onWithdrawToBank(amount, bank);
+      final receipt = res['receipt'] as Map<String, dynamic>?;
+      if (!mounted) return;
+      setState(() {
+        _withdrawError = null;
+        _withdrawalReceipt = {
+          'refId': receipt?['referenceId'] ?? 'WDR-GD',
+          'amountLKR': amount,
+          'bank': bank,
+          'timestamp': 'Confirmed',
+        };
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _withdrawError = e.toString();
+        });
+      }
+    }
   }
 
-  void _handleCharityDonation() {
+  Future<void> _handleCharityDonation() async {
     final amount = int.tryParse(_donationAmountController.text.trim()) ?? 0;
-    const currentYearMonth = '2026-10';
-    final summary = summarizeSavingsLedger(widget.transactions, currentYearMonth);
+    final currentYearMonth = _currentYearMonth;
+    final summary =
+        summarizeSavingsLedger(widget.transactions, currentYearMonth);
 
     if (amount < 50) {
       setState(() {
@@ -118,23 +144,33 @@ class _SavingsViewState extends State<SavingsView> {
       return;
     }
 
-    widget.onDonateToCharity(amount, _selectedCharity);
-
-    setState(() {
-      _donationError = null;
-      _donationReceipt = {
-        'refId': 'DON-GD-${100 + (amount % 800)}',
-        'amountLKR': amount,
-        'charity': _selectedCharity,
-        'timestamp': 'Just now',
-      };
-    });
+    try {
+      final res = await widget.onDonateToCharity(amount, _selectedCharity);
+      final receipt = res['receipt'] as Map<String, dynamic>?;
+      if (!mounted) return;
+      setState(() {
+        _donationError = null;
+        _donationReceipt = {
+          'refId': receipt?['referenceId'] ?? 'DON-GD',
+          'amountLKR': amount,
+          'charity': _selectedCharity,
+          'timestamp': 'Confirmed',
+        };
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _donationError = e.toString();
+        });
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    const currentYearMonth = '2026-10';
-    final summary = summarizeSavingsLedger(widget.transactions, currentYearMonth);
+    final currentYearMonth = _currentYearMonth;
+    final summary =
+        summarizeSavingsLedger(widget.transactions, currentYearMonth);
     final simResult = calculateSavingsAllocation(_simulatorSampleLKR);
 
     return Stack(
@@ -605,9 +641,8 @@ class _SavingsViewState extends State<SavingsView> {
   }
 
   Widget _buildWithdrawTab(SavingsLedgerSummary summary) {
-    const currentYearMonth = '2026-10';
     final hasWithdrawn =
-        widget.profile.lastWithdrawalMonth == currentYearMonth;
+        widget.profile.lastWithdrawalMonth == _currentYearMonth;
 
     return Container(
       padding: const EdgeInsets.all(16),

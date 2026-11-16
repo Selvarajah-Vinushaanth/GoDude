@@ -1,0 +1,80 @@
+services:
+  postgres:
+    image: postgis/postgis:16-3.4-alpine
+    container_name: godude-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-godude}
+      POSTGRES_USER: ${POSTGRES_USER:-godude}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-godude_change_me_in_prod}
+    ports:
+      - "${POSTGRES_BIND_IP:-127.0.0.1}:5432:5432"
+    volumes:
+      - godude_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-godude} -d ${POSTGRES_DB:-godude}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: godude-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-godude_redis_change_me}
+    ports:
+      - "${REDIS_BIND_IP:-127.0.0.1}:6379:6379"
+    volumes:
+      - godude_redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-godude_redis_change_me}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: godude-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: postgres://${POSTGRES_USER:-godude}:${POSTGRES_PASSWORD:-godude_change_me_in_prod}@postgres:5432/${POSTGRES_DB:-godude}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-godude_redis_change_me}@redis:6379
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-change_this_access_secret_min_32_chars_long}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-change_this_refresh_secret_min_32_chars_long}
+      OTP_MODE: ${OTP_MODE:-log}
+      SMS_PROVIDER_URL: ${SMS_PROVIDER_URL:-}
+      SMS_PROVIDER_API_KEY: ${SMS_PROVIDER_API_KEY:-}
+      OSRM_BASE_URL: ${OSRM_BASE_URL:-https://router.project-osrm.org}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      PAYHERE_MERCHANT_ID: ${PAYHERE_MERCHANT_ID:-}
+      PAYHERE_MERCHANT_SECRET: ${PAYHERE_MERCHANT_SECRET:-}
+      RUN_MIGRATIONS_ON_START: "true"
+      RUN_SEED_ON_START: "true"
+    ports:
+      - "${API_BIND_IP:-127.0.0.1}:4000:4000"
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: godude-nginx
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/nginx/godude.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/nginx/certs:/etc/nginx/certs:ro
+
+volumes:
+  godude_pgdata:
+  godude_redisdata:

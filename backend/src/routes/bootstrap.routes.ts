@@ -1,0 +1,135 @@
+import { Router } from 'express';
+import { query } from '../db/pool.js';
+
+export const bootstrapRouter = Router();
+
+bootstrapRouter.get('/bootstrap', async (_req, res) => {
+  try {
+    const [
+      locationsRes,
+      vehiclesRes,
+      restaurantsRes,
+      foodItemsRes,
+      addonsRes,
+      charitiesRes,
+      offersRes,
+      plansRes,
+    ] = await Promise.all([
+      query('SELECT id, name, area, city, address, lat, lng FROM locations_catalog ORDER BY name'),
+      query('SELECT * FROM vehicle_types ORDER BY base_fare_lkr ASC'),
+      query('SELECT * FROM restaurants ORDER BY rating DESC, review_count DESC'),
+      query('SELECT * FROM food_items WHERE is_available = TRUE ORDER BY is_popular DESC, name ASC'),
+      query('SELECT * FROM food_addons'),
+      query('SELECT * FROM charity_organizations ORDER BY total_raised_on_platform_lkr DESC'),
+      query('SELECT * FROM promotional_offers ORDER BY is_sponsored DESC, created_at DESC'),
+      query('SELECT * FROM business_membership_plans ORDER BY monthly_price_lkr ASC'),
+    ]);
+
+    const addonsByItem = new Map<string, Array<{ id: string; label: string; priceLKR: number }>>();
+    for (const a of addonsRes.rows) {
+      const list = addonsByItem.get(a.food_item_id as string) ?? [];
+      list.push({
+        id: a.id as string,
+        label: a.label as string,
+        priceLKR: Number(a.price_lkr),
+      });
+      addonsByItem.set(a.food_item_id as string, list);
+    }
+
+    res.json({
+      locations: locationsRes.rows.map((l) => ({
+        id: l.id,
+        name: l.name,
+        area: l.area,
+        city: l.city,
+        address: l.address,
+        lat: Number(l.lat),
+        lng: Number(l.lng),
+      })),
+      vehicles: vehiclesRes.rows.map((v) => ({
+        id: v.id,
+        name: v.name,
+        sinhalaTamilSub: v.sinhala_tamil_sub,
+        description: v.description,
+        capacity: v.capacity,
+        baseFareLKR: Number(v.base_fare_lkr),
+        perKmRateLKR: Number(v.per_km_rate_lkr),
+        perMinWaitLKR: Number(v.per_min_wait_lkr),
+        parcelHandlingFeeLKR: Number(v.parcel_handling_fee_lkr),
+        etaMins: Number(v.eta_mins),
+      })),
+      restaurants: restaurantsRes.rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        tagline: r.tagline,
+        city: r.city,
+        address: r.address,
+        lat: Number(r.lat),
+        lng: Number(r.lng),
+        rating: Number(r.rating),
+        reviewCount: Number(r.review_count),
+        deliveryTimeMins: Number(r.delivery_time_mins),
+        deliveryFeeLKR: Number(r.delivery_fee_lkr),
+        distanceKm: Number(r.distance_km),
+        isOpen: Boolean(r.is_open),
+        featuredPromo: r.featured_promo,
+        cuisineTags: r.cuisine_tags ?? [],
+        bannerColor: r.banner_color,
+        illustrationType: r.illustration_type,
+      })),
+      foodItems: foodItemsRes.rows.map((f) => ({
+        id: f.id,
+        restaurantId: f.restaurant_id,
+        name: f.name,
+        category: f.category,
+        description: f.description,
+        priceLKR: Number(f.price_lkr),
+        largePriceDeltaLKR: Number(f.large_price_delta_lkr),
+        isPopular: Boolean(f.is_popular),
+        isSpicy: Boolean(f.is_spicy),
+        prepTimeMins: Number(f.prep_time_mins),
+        calories: Number(f.calories),
+        illustrationType: f.illustration_type,
+        availableAddons: addonsByItem.get(f.id as string) ?? [],
+      })),
+      charities: charitiesRes.rows.map((c) => ({
+        id: c.id,
+        name: c.name,
+        category: c.category,
+        registrationNo: c.registration_no,
+        summary: c.summary,
+        impactMetric: c.impact_metric,
+        totalRaisedOnPlatformLKR: Number(c.total_raised_on_platform_lkr),
+        verifiedBadge: Boolean(c.verified_badge),
+      })),
+      offers: offersRes.rows.map((o) => ({
+        id: o.id,
+        title: o.title,
+        businessName: o.business_name,
+        category: o.category,
+        city: o.city,
+        discountLabel: o.discount_label,
+        promoCode: o.promo_code,
+        description: o.description,
+        minSpendLKR: Number(o.min_spend_lkr),
+        maxDiscountLKR: Number(o.max_discount_lkr),
+        validUntil: o.valid_until,
+        isSponsored: Boolean(o.is_sponsored),
+        accentColor: o.accent_color,
+      })),
+      membershipPlans: plansRes.rows.map((p) => ({
+        id: p.id,
+        name: p.name,
+        monthlyPriceLKR: Number(p.monthly_price_lkr),
+        adSlotsPerMonth: Number(p.ad_slots_per_month),
+        reachEstimate: p.reach_estimate,
+        features: p.features ?? [],
+        recommended: Boolean(p.recommended),
+      })),
+    });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to load catalog',
+    });
+  }
+});

@@ -1,22 +1,22 @@
 import 'package:flutter/material.dart';
-import '../types/godude.dart';
-import '../theme/app_theme.dart';
-import '../utils/calculations.dart';
 import '../components/visual_assets.dart';
+import '../theme/app_theme.dart';
+import '../types/godude.dart';
+import '../utils/calculations.dart';
 
 class ActivityView extends StatefulWidget {
   final List<ActivityBooking> bookings;
   final SriLankaLocation currentLocation;
-  final ValueChanged<String> onAdvanceBookingStatus;
   final ValueChanged<String> onCancelBooking;
+  final void Function(String bookingId, int rating)? onRateBooking;
   final Function(ActiveServiceView service) onBookNewService;
 
   const ActivityView({
     super.key,
     required this.bookings,
     required this.currentLocation,
-    required this.onAdvanceBookingStatus,
     required this.onCancelBooking,
+    this.onRateBooking,
     required this.onBookNewService,
   });
 
@@ -52,7 +52,6 @@ class _ActivityViewState extends State<ActivityView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // HEADER (BLUE FROSTED)
           Container(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
             decoration: const BoxDecoration(
@@ -101,7 +100,8 @@ class _ActivityViewState extends State<ActivityView> {
                           color: const Color(0xFFFACC15).withValues(alpha: 0.2),
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                              color: const Color(0xFFFACC15).withValues(alpha: 0.4)),
+                              color: const Color(0xFFFACC15)
+                                  .withValues(alpha: 0.4)),
                         ),
                         child: Text(
                           '$activeCount Active',
@@ -114,10 +114,7 @@ class _ActivityViewState extends State<ActivityView> {
                       ),
                     ],
                   ),
-
                   const SizedBox(height: 14),
-
-                  // Filter Chips
                   Container(
                     padding: const EdgeInsets.all(4),
                     decoration: BoxDecoration(
@@ -150,26 +147,24 @@ class _ActivityViewState extends State<ActivityView> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(_contactToast!,
-                      style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold)),
+                  Expanded(
+                    child: Text(_contactToast!,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold)),
+                  ),
                   IconButton(
                     constraints: const BoxConstraints(),
                     padding: EdgeInsets.zero,
-                    icon: const Icon(Icons.close, size: 16, color: Colors.white70),
-                    onPressed: () {
-                      setState(() {
-                        _contactToast = null;
-                      });
-                    },
+                    icon: const Icon(Icons.close,
+                        size: 16, color: Colors.white70),
+                    onPressed: () => setState(() => _contactToast = null),
                   ),
                 ],
               ),
             ),
 
-          // BOOKINGS LIST
           Padding(
             padding: const EdgeInsets.all(16.0),
             child: Column(
@@ -241,6 +236,37 @@ class _ActivityViewState extends State<ActivityView> {
                     itemBuilder: (context, idx) {
                       final b = filtered[idx];
                       final isActive = _isBookingActive(b);
+                      final originPin = b.pickupLat != null &&
+                              b.pickupLng != null
+                          ? SriLankaLocation(
+                              id: 'pickup-${b.id}',
+                              name: b.pickupAddress,
+                              area: widget.currentLocation.area,
+                              city: widget.currentLocation.city,
+                              address: b.pickupAddress,
+                              lat: b.pickupLat!,
+                              lng: b.pickupLng!,
+                            )
+                          : widget.currentLocation;
+                      final destPin = b.destLat != null && b.destLng != null
+                          ? SriLankaLocation(
+                              id: 'dest-${b.id}',
+                              name: b.destinationAddress,
+                              area: widget.currentLocation.area,
+                              city: widget.currentLocation.city,
+                              address: b.destinationAddress,
+                              lat: b.destLat!,
+                              lng: b.destLng!,
+                            )
+                          : null;
+
+                      final driverPos = b.driverOrRider?.lat != null &&
+                              b.driverOrRider?.lng != null
+                          ? LatLngCoord(
+                              lat: b.driverOrRider!.lat!,
+                              lng: b.driverOrRider!.lng!,
+                            )
+                          : null;
 
                       return Container(
                         padding: const EdgeInsets.all(14),
@@ -263,10 +289,8 @@ class _ActivityViewState extends State<ActivityView> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            // Header row: Service type badge, ID, Status
                             Row(
-                              mainAxisAlignment:
-                                  MainAxisAlignment.spaceBetween,
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Row(
                                   children: [
@@ -285,9 +309,7 @@ class _ActivityViewState extends State<ActivityView> {
                                 _buildStatusBadge(b.status),
                               ],
                             ),
-
                             const SizedBox(height: 10),
-
                             Text(
                               b.title,
                               style: const TextStyle(
@@ -297,16 +319,13 @@ class _ActivityViewState extends State<ActivityView> {
                               ),
                             ),
                             Text(
-                              b.subtitle,
+                              '${b.subtitle} · ${b.createdAt}',
                               style: const TextStyle(
                                 fontSize: 11,
                                 color: AppTheme.slate600,
                               ),
                             ),
-
                             const SizedBox(height: 10),
-
-                            // Addresses
                             Container(
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
@@ -355,21 +374,24 @@ class _ActivityViewState extends State<ActivityView> {
                               ),
                             ),
 
-                            // Active live tracking map & stepper
                             if (isActive) ...[
                               const SizedBox(height: 12),
                               LiveRouteMap(
-                                origin: widget.currentLocation,
-                                vehicleType: VehicleTypeId.tuktuk,
+                                origin: originPin,
+                                destination: destPin,
+                                vehicleType: parseVehicleTypeId(
+                                    b.vehicleType ?? 'tuktuk'),
                                 distanceKm: b.distanceKm,
                                 etaMins: b.etaMins,
+                                isFlexibleMode: b.bookingMode == 'flexible',
+                                isTripActive: b.status == 'On the Way',
+                                routePolyline: b.routePolyline,
+                                liveDriverPosition: driverPos,
                                 progressPercent: (b.progressStep / 5.0) * 100.0,
                               ),
                               const SizedBox(height: 12),
                               _buildStepProgress(b.progressStep),
                               const SizedBox(height: 12),
-
-                              // Driver card
                               if (b.driverOrRider != null)
                                 Container(
                                   padding: const EdgeInsets.all(10),
@@ -383,23 +405,25 @@ class _ActivityViewState extends State<ActivityView> {
                                     mainAxisAlignment:
                                         MainAxisAlignment.spaceBetween,
                                     children: [
-                                      Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            b.driverOrRider!.name,
-                                            style: const TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.bold),
-                                          ),
-                                          Text(
-                                            '${b.driverOrRider!.vehicleName} · ${b.driverOrRider!.plateNumber}',
-                                            style: const TextStyle(
-                                                fontSize: 10,
-                                                color: AppTheme.slate600),
-                                          ),
-                                        ],
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              '${b.driverOrRider!.name} (${b.driverOrRider!.rating} ★)',
+                                              style: const TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.bold),
+                                            ),
+                                            Text(
+                                              '${b.driverOrRider!.vehicleName} · ${b.driverOrRider!.plateNumber}',
+                                              style: const TextStyle(
+                                                  fontSize: 10,
+                                                  color: AppTheme.slate600),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                       IconButton(
                                         icon: const Icon(Icons.phone,
@@ -408,70 +432,81 @@ class _ActivityViewState extends State<ActivityView> {
                                         onPressed: () {
                                           setState(() {
                                             _contactToast =
-                                                'Calling ${b.driverOrRider!.name} (${b.driverOrRider!.phone})...';
+                                                'Driver phone: ${b.driverOrRider!.phone}';
                                           });
                                         },
                                       ),
                                     ],
                                   ),
-                                ),
-
-                              const SizedBox(height: 12),
-
-                              // Action controls: Advance step & Cancel
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: ElevatedButton.icon(
-                                      onPressed: () => widget
-                                          .onAdvanceBookingStatus(b.id),
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: AppTheme.primaryBlue,
-                                        foregroundColor: Colors.white,
-                                        padding: const EdgeInsets.symmetric(
-                                            vertical: 10),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                        ),
-                                      ),
-                                      icon: const Icon(Icons.fast_forward,
-                                          size: 16),
-                                      label: const Text(
-                                        'Advance Step (+1)',
-                                        style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold),
-                                      ),
-                                    ),
+                                )
+                              else
+                                Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFEF3C7),
+                                    borderRadius: BorderRadius.circular(12),
                                   ),
-                                  const SizedBox(width: 8),
-                                  OutlinedButton(
-                                    onPressed: () =>
-                                        widget.onCancelBooking(b.id),
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: Colors.red,
-                                      side: const BorderSide(color: Colors.red),
-                                      padding: const EdgeInsets.symmetric(
-                                          vertical: 10, horizontal: 12),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius:
-                                            BorderRadius.circular(12),
-                                      ),
-                                    ),
-                                    child: const Text('Cancel & Refund',
-                                        style: TextStyle(fontSize: 11)),
+                                  child: const Text(
+                                    'Dispatching via WebSocket to nearby online drivers...',
+                                    style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF92400E)),
+                                  ),
+                                ),
+                              const SizedBox(height: 10),
+                              OutlinedButton(
+                                onPressed: () => widget.onCancelBooking(b.id),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: Colors.red,
+                                  side: const BorderSide(color: Colors.red),
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 10),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                child: const Text('Cancel & Refund',
+                                    style: TextStyle(fontSize: 11)),
+                              ),
+                            ],
+
+                            if ((b.status == 'Completed' ||
+                                    b.status == 'Delivered') &&
+                                b.customerRating == null &&
+                                widget.onRateBooking != null) ...[
+                              const SizedBox(height: 10),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  const Text('Rate Trip:',
+                                      style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold)),
+                                  Row(
+                                    children: List.generate(5, (starIdx) {
+                                      final stars = starIdx + 1;
+                                      return InkWell(
+                                        onTap: () =>
+                                            widget.onRateBooking!(b.id, stars),
+                                        child: const Padding(
+                                          padding: EdgeInsets.symmetric(
+                                              horizontal: 3),
+                                          child: Icon(Icons.star_border,
+                                              size: 20,
+                                              color: AppTheme.foodYellow),
+                                        ),
+                                      );
+                                    }),
                                   ),
                                 ],
                               ),
                             ],
 
                             const SizedBox(height: 10),
-
-                            // Footer: Total Paid and Savings badge
                             Row(
-                              mainAxisAlignment:
-                                  MainAxisAlignment.spaceBetween,
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Text(
                                   'Total Paid: LKR ${formatLKR(b.totalPaidLKR)}',
@@ -517,11 +552,7 @@ class _ActivityViewState extends State<ActivityView> {
     final isSel = _filter == id;
     return Expanded(
       child: InkWell(
-        onTap: () {
-          setState(() {
-            _filter = id;
-          });
-        },
+        onTap: () => setState(() => _filter = id),
         borderRadius: BorderRadius.circular(12),
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 6),
@@ -598,9 +629,9 @@ class _ActivityViewState extends State<ActivityView> {
 
   Widget _buildStepProgress(int step) {
     final stepLabels = [
-      'Confirmed',
+      'Searching',
       'Preparing',
-      'Rider Assigned',
+      'Assigned',
       'On the Way',
       'Done'
     ];

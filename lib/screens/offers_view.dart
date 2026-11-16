@@ -8,8 +8,15 @@ class OffersView extends StatefulWidget {
   final List<BusinessMembershipPlan> membershipPlans;
   final PromotionalOffer? appliedOffer;
   final ValueChanged<PromotionalOffer> onClaimOffer;
-  final Function(PromotionalOffer newOffer, BusinessMembershipPlan selectedPlan)
-      onPublishDemoOffer;
+  final Future<PromotionalOffer> Function({
+    required String title,
+    required String businessName,
+    required String category,
+    required String city,
+    required String discountLabel,
+    required String promoCode,
+    required String description,
+  }) onPublishOffer;
 
   const OffersView({
     super.key,
@@ -17,7 +24,7 @@ class OffersView extends StatefulWidget {
     required this.membershipPlans,
     this.appliedOffer,
     required this.onClaimOffer,
-    required this.onPublishDemoOffer,
+    required this.onPublishOffer,
   });
 
   @override
@@ -31,13 +38,13 @@ class _OffersViewState extends State<OffersView> {
   final TextEditingController _searchController = TextEditingController();
 
   // Merchant Portal Form State
-  late String _selectedPlanId;
+  String _selectedPlanId = '';
   final TextEditingController _businessNameController =
       TextEditingController();
   final TextEditingController _offerTitleController =
       TextEditingController();
-  final String _offerCategory = 'Restaurants';
-  final String _offerCity = 'Colombo';
+  String _offerCategory = 'Restaurants';
+  String _offerCity = 'Colombo';
   final TextEditingController _discountLabelController =
       TextEditingController(text: '25% OFF');
   final TextEditingController _promoCodeController =
@@ -66,9 +73,27 @@ class _OffersViewState extends State<OffersView> {
   @override
   void initState() {
     super.initState();
+    _syncSelectedPlan();
+  }
+
+  @override
+  void didUpdateWidget(covariant OffersView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_selectedPlanId.isEmpty && widget.membershipPlans.isNotEmpty) {
+      _syncSelectedPlan();
+    }
+  }
+
+  void _syncSelectedPlan() {
+    if (widget.membershipPlans.isEmpty) {
+      _selectedPlanId = '';
+      return;
+    }
     _selectedPlanId = widget.membershipPlans
-        .firstWhere((p) => p.recommended,
-            orElse: () => widget.membershipPlans[0])
+        .firstWhere(
+          (p) => p.recommended,
+          orElse: () => widget.membershipPlans.first,
+        )
         .id;
   }
 
@@ -83,7 +108,7 @@ class _OffersViewState extends State<OffersView> {
     super.dispose();
   }
 
-  void _handlePublishOffer() {
+  Future<void> _handlePublishOffer() async {
     final bName = _businessNameController.text.trim();
     final title = _offerTitleController.text.trim();
     final discount = _discountLabelController.text.trim();
@@ -97,39 +122,41 @@ class _OffersViewState extends State<OffersView> {
       return;
     }
 
-    final plan = widget.membershipPlans.firstWhere(
-      (p) => p.id == _selectedPlanId,
-      orElse: () => widget.membershipPlans[0],
-    );
+    final plan = widget.membershipPlans.isEmpty
+        ? null
+        : widget.membershipPlans.firstWhere(
+            (p) => p.id == _selectedPlanId,
+            orElse: () => widget.membershipPlans.first,
+          );
 
-    final newOffer = PromotionalOffer(
-      id: 'off-custom-${DateTime.now().millisecondsSinceEpoch}',
-      title: title,
-      businessName: bName,
-      category: _offerCategory,
-      city: _offerCity,
-      discountLabel: discount,
-      promoCode: code,
-      description: desc.isNotEmpty ? desc : 'Exclusive deal on GO DUDE.',
-      minSpendLKR: 1000,
-      maxDiscountLKR: 500,
-      validUntil: '2026-12-31',
-      isSponsored: true,
-      accentColor: '#0284c7',
-    );
-
-    widget.onPublishDemoOffer(newOffer, plan);
-
-    setState(() {
-      _adFormError = null;
-      _publishedConfirmation = {
-        'offer': newOffer,
-        'plan': plan,
-      };
-      _businessNameController.clear();
-      _offerTitleController.clear();
-      _descriptionController.clear();
-    });
+    try {
+      final created = await widget.onPublishOffer(
+        title: title,
+        businessName: bName,
+        category: _offerCategory,
+        city: _offerCity,
+        discountLabel: discount,
+        promoCode: code,
+        description: desc.isNotEmpty ? desc : 'Exclusive deal on GO dUDe.',
+      );
+      if (!mounted) return;
+      setState(() {
+        _adFormError = null;
+        _publishedConfirmation = {
+          'offer': created,
+          'plan': plan,
+        };
+        _businessNameController.clear();
+        _offerTitleController.clear();
+        _descriptionController.clear();
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _adFormError = e.toString();
+        });
+      }
+    }
   }
 
   @override
@@ -248,9 +275,11 @@ class _OffersViewState extends State<OffersView> {
                               alignment: Alignment.center,
                               child: const Text(
                                 'Merchant Portal & Ad Plans',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   color: Colors.white,
-                                  fontSize: 12,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
@@ -391,6 +420,22 @@ class _OffersViewState extends State<OffersView> {
                   const SizedBox(height: 14),
 
                   // Offers Cards
+                  if (filtered.isEmpty)
+                    Container(
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: AppTheme.slate200),
+                      ),
+                      child: const Text(
+                        'No offers match your filter right now.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                            fontSize: 12, color: AppTheme.slate500),
+                      ),
+                    )
+                  else
                   ListView.separated(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
@@ -413,26 +458,32 @@ class _OffersViewState extends State<OffersView> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Row(
-                                  children: [
-                                    Text(
-                                      off.businessName,
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w900,
-                                        color: AppTheme.primaryBlue,
+                                Expanded(
+                                  child: Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          off.businessName,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w900,
+                                            color: AppTheme.primaryBlue,
+                                          ),
+                                        ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      '· ${off.city}',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        color: AppTheme.slate500,
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        '· ${off.city}',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          color: AppTheme.slate500,
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
+                                const SizedBox(width: 8),
                                 Container(
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 8, vertical: 2.5),
@@ -472,26 +523,31 @@ class _OffersViewState extends State<OffersView> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 10, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: AppTheme.slate100,
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                        color: AppTheme.slate300,
-                                        style: BorderStyle.solid),
-                                  ),
-                                  child: Text(
-                                    'Code: ${off.promoCode}',
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w800,
-                                      fontFamily: 'monospace',
-                                      color: AppTheme.slate900,
+                                Flexible(
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.slate100,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                          color: AppTheme.slate300,
+                                          style: BorderStyle.solid),
+                                    ),
+                                    child: Text(
+                                      'Code: ${off.promoCode}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        fontFamily: 'monospace',
+                                        color: AppTheme.slate900,
+                                      ),
                                     ),
                                   ),
                                 ),
+                                const SizedBox(width: 8),
                                 ElevatedButton(
                                   onPressed: () => widget.onClaimOffer(off),
                                   style: ElevatedButton.styleFrom(
@@ -577,14 +633,18 @@ class _OffersViewState extends State<OffersView> {
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Text(
-                                    plan.name,
-                                    style: const TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w900,
-                                      color: AppTheme.slate900,
+                                  Expanded(
+                                    child: Text(
+                                      plan.name,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w900,
+                                        color: AppTheme.slate900,
+                                      ),
                                     ),
                                   ),
+                                  const SizedBox(width: 8),
                                   Text(
                                     'LKR ${formatLKR(plan.monthlyPriceLKR)}/mo',
                                     style: const TextStyle(
@@ -649,7 +709,7 @@ class _OffersViewState extends State<OffersView> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         const Text(
-                          'Publish a Demo Promo Offer',
+                          'Publish a Promotional Offer',
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w900,
@@ -657,6 +717,58 @@ class _OffersViewState extends State<OffersView> {
                           ),
                         ),
                         const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: DropdownButtonFormField<String>(
+                                initialValue: _offerCategory,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Category',
+                                  isDense: true,
+                                  border: OutlineInputBorder(),
+                                ),
+                                items: _categories
+                                    .where((c) => c != 'All')
+                                    .map((c) => DropdownMenuItem(
+                                          value: c,
+                                          child: Text(c,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(fontSize: 11)),
+                                        ))
+                                    .toList(),
+                                onChanged: (v) {
+                                  if (v != null) setState(() => _offerCategory = v);
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: DropdownButtonFormField<String>(
+                                initialValue: _offerCity,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'City',
+                                  isDense: true,
+                                  border: OutlineInputBorder(),
+                                ),
+                                items: _cities
+                                    .where((c) => c != 'All')
+                                    .map((c) => DropdownMenuItem(
+                                          value: c,
+                                          child: Text(c,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(fontSize: 11)),
+                                        ))
+                                    .toList(),
+                                onChanged: (v) {
+                                  if (v != null) setState(() => _offerCity = v);
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
                         TextField(
                           controller: _businessNameController,
                           style: const TextStyle(fontSize: 12),

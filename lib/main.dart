@@ -1,94 +1,335 @@
 import 'package:flutter/material.dart';
-import 'types/godude.dart';
-import 'data/sri_lanka_data.dart';
-import 'theme/app_theme.dart';
-import 'utils/calculations.dart';
 import 'components/visual_assets.dart';
-import 'screens/home_view.dart';
-import 'screens/foods_view.dart';
-import 'screens/pick_drop_view.dart';
-import 'screens/savings_view.dart';
+import 'data/sri_lanka_data.dart';
 import 'screens/activity_view.dart';
+import 'screens/auth_view.dart';
+import 'screens/driver_mode_view.dart';
+import 'screens/foods_view.dart';
+import 'screens/home_view.dart';
 import 'screens/offers_view.dart';
+import 'screens/pick_drop_view.dart';
 import 'screens/profile_view.dart';
+import 'screens/savings_view.dart';
+import 'services/api_client.dart';
+import 'services/location_service.dart';
+import 'services/socket_service.dart';
+import 'theme/app_theme.dart';
+import 'types/godude.dart';
+import 'utils/calculations.dart';
 
 void main() {
   runApp(const GoDudeApp());
 }
 
 class GoDudeApp extends StatelessWidget {
-  const GoDudeApp({super.key});
+  final ApiClient? apiClient;
+  final bool bypassAuthForTest;
+
+  const GoDudeApp({
+    super.key,
+    this.apiClient,
+    this.bypassAuthForTest = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'GO DUDE – Sri Lanka Super App',
+      title: 'GO dUDe – Sri Lanka Super App',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
-      home: const GoDudeMainScreen(),
+      home: GoDudeRootShell(
+        apiClient: apiClient,
+        bypassAuthForTest: bypassAuthForTest,
+      ),
     );
   }
 }
 
-class GoDudeMainScreen extends StatefulWidget {
-  const GoDudeMainScreen({super.key});
+class GoDudeRootShell extends StatefulWidget {
+  final ApiClient? apiClient;
+  final bool bypassAuthForTest;
+
+  const GoDudeRootShell({
+    super.key,
+    this.apiClient,
+    this.bypassAuthForTest = false,
+  });
 
   @override
-  State<GoDudeMainScreen> createState() => _GoDudeMainScreenState();
+  State<GoDudeRootShell> createState() => _GoDudeRootShellState();
 }
 
-class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
+class _GoDudeRootShellState extends State<GoDudeRootShell> {
+  late final ApiClient _apiClient;
+  final SocketService _socketService = SocketService();
+  final LocationService _locationService = LocationService();
+
+  bool _initializing = true;
+  bool _authenticated = false;
+  bool _socketConnected = false;
+  String? _loadError;
+
+  // Catalog loaded from PostgreSQL /api/bootstrap
+  List<SriLankaLocation> _locations = List.from(SRI_LANKA_LOCATIONS);
+  List<VehicleOption> _vehicles = List.from(VEHICLE_OPTIONS);
+  List<Restaurant> _restaurants = List.from(RESTAURANTS);
+  List<FoodItem> _foodItems = List.from(FOOD_ITEMS);
+  List<CharityOrganization> _charities = List.from(CHARITY_ORGANIZATIONS);
+  List<PromotionalOffer> _offers = List.from(INITIAL_OFFERS);
+  List<BusinessMembershipPlan> _membershipPlans =
+      List.from(BUSINESS_MEMBERSHIP_PLANS);
+
+  // User State loaded from PostgreSQL
+  CustomerProfile? _profile;
+  List<ActivityBooking> _bookings = [];
+  List<SavingsTransaction> _savingsTransactions = [];
+
+  // Navigation & UI state
   MainTab _activeTab = MainTab.home;
   ActiveServiceView _activeService = ActiveServiceView.none;
-
-  // Contextual parameters
   String _foodSearchSeed = '';
   String? _foodRestaurantSeed;
   String _pickDropModeSeed = 'p2p';
   bool _pickDropParcelSeed = false;
 
   final List<CartItem> _cart = [];
-  late List<ActivityBooking> _bookings;
-  late List<SavingsTransaction> _savingsTransactions;
-  late List<PromotionalOffer> _offers;
-  late CustomerProfile _profile;
-  List<String> _bookmarkedIds = ['rest-pilawoos', 'rest-upalis'];
+  final List<String> _bookmarkedIds = [];
   PromotionalOffer? _appliedOffer;
   String? _toastMessage;
 
   @override
   void initState() {
     super.initState();
-    _bookings = List.from(INITIAL_ACTIVITIES);
-    _savingsTransactions = List.from(INITIAL_SAVINGS_LEDGER);
-    _offers = List.from(INITIAL_OFFERS);
-    _profile = INITIAL_CUSTOMER_PROFILE;
-    _appliedOffer = INITIAL_OFFERS.isNotEmpty ? INITIAL_OFFERS[0] : null;
+    _apiClient = widget.apiClient ?? ApiClient();
+    _bootstrap();
+  }
+
+  @override
+  void dispose() {
+    _socketService.disconnect();
+    _locationService.stopLiveStream();
+    super.dispose();
+  }
+
+  Future<void> _bootstrap() async {
+    if (widget.bypassAuthForTest) {
+      setState(() {
+        _authenticated = true;
+        _initializing = false;
+        _profile = CustomerProfile(
+          accountId: 'TEST-SESSION',
+          fullName: 'Test Passenger',
+          phone: '+94770000000',
+          email: 'passenger@godude.lk',
+          memberSince: '2026',
+          monthsActive: 1,
+          rating: 5.0,
+          selectedLocationId: _locations.first.id,
+          savedAddresses: [],
+          bankAccounts: [],
+        );
+      });
+      return;
+    }
+
+    await _apiClient.restoreSession();
+
+    try {
+      final boot = await _apiClient.fetchBootstrap();
+      if (mounted) {
+        setState(() {
+          if (boot.locations.isNotEmpty) _locations = boot.locations;
+          if (boot.vehicles.isNotEmpty) _vehicles = boot.vehicles;
+          if (boot.restaurants.isNotEmpty) _restaurants = boot.restaurants;
+          if (boot.foodItems.isNotEmpty) _foodItems = boot.foodItems;
+          if (boot.charities.isNotEmpty) _charities = boot.charities;
+          _offers = boot.offers;
+          _membershipPlans = boot.membershipPlans;
+          _appliedOffer = _offers.isNotEmpty ? _offers.first : null;
+        });
+      }
+    } catch (e) {
+      _loadError = 'Unable to reach GO dUDe API: $e';
+    }
+
+    if (_apiClient.hasSession) {
+      await _loadAuthenticatedWorkspace();
+    }
+
+    if (mounted) {
+      setState(() => _initializing = false);
+    }
+  }
+
+  Future<void> _loadAuthenticatedWorkspace() async {
+    try {
+      final bootFuture = _apiClient.fetchBootstrap();
+      final results = await Future.wait([
+        _apiClient.fetchProfile(),
+        _apiClient.fetchBookings(),
+        _apiClient.fetchSavingsSummary(),
+      ]);
+
+      final boot = await bootFuture.catchError((_) => BootstrapPayload(
+            locations: _locations,
+            vehicles: _vehicles,
+            restaurants: _restaurants,
+            foodItems: _foodItems,
+            charities: _charities,
+            offers: _offers,
+            membershipPlans: _membershipPlans,
+          ));
+
+      final profile = results[0] as CustomerProfile;
+      final bookings = results[1] as List<ActivityBooking>;
+      final savings = results[2] as SavingsSummaryResponse;
+
+      if (!mounted) return;
+      setState(() {
+        if (boot.locations.isNotEmpty) _locations = boot.locations;
+        if (boot.vehicles.isNotEmpty) _vehicles = boot.vehicles;
+        if (boot.restaurants.isNotEmpty) _restaurants = boot.restaurants;
+        if (boot.foodItems.isNotEmpty) _foodItems = boot.foodItems;
+        if (boot.charities.isNotEmpty) _charities = boot.charities;
+        if (boot.offers.isNotEmpty) {
+          _offers = boot.offers;
+          _appliedOffer ??= _offers.first;
+        }
+        if (boot.membershipPlans.isNotEmpty) {
+          _membershipPlans = boot.membershipPlans;
+        }
+        _profile = profile;
+        _bookings = bookings;
+        _savingsTransactions = savings.transactions;
+        _authenticated = true;
+        _loadError = null;
+      });
+
+      _connectSocket();
+    } catch (e) {
+      await _apiClient.clearSession();
+      if (mounted) {
+        setState(() {
+          _authenticated = false;
+          _loadError = e.toString();
+        });
+      }
+    }
+  }
+
+  void _connectSocket() {
+    final token = _apiClient.accessToken;
+    if (token == null) return;
+
+    _socketService.connect(
+      token,
+      onConnectionChanged: (connected) {
+        if (mounted) setState(() => _socketConnected = connected);
+      },
+      onBookingStatusUpdated: (raw) {
+        final updated = ActivityBooking.fromJson(raw);
+        if (!mounted) return;
+        setState(() {
+          final idx = _bookings.indexWhere((b) => b.id == updated.id);
+          if (idx >= 0) {
+            _bookings[idx] = updated;
+          } else {
+            _bookings.insert(0, updated);
+          }
+        });
+        if (updated.status == 'Completed' || updated.status == 'Delivered') {
+          _refreshSavingsAndProfile();
+        }
+        _showToast('${updated.id}: ${updated.status}');
+      },
+      onBookingLocationUpdated: (telemetry) {
+        final bookingId = telemetry['bookingId'] as String?;
+        if (bookingId == null || !mounted) return;
+        setState(() {
+          final idx = _bookings.indexWhere((b) => b.id == bookingId);
+          if (idx >= 0) {
+            final b = _bookings[idx];
+            b.actualDistanceKm =
+                (telemetry['actualDistanceKm'] as num?)?.toDouble() ??
+                    b.actualDistanceKm;
+            b.distanceKm = b.actualDistanceKm > 0
+                ? double.parse(b.actualDistanceKm.toStringAsFixed(2))
+                : b.distanceKm;
+            b.elapsedSeconds =
+                (telemetry['elapsedSeconds'] as num?)?.toInt() ??
+                    b.elapsedSeconds;
+            b.totalPaidLKR =
+                (telemetry['runningTotalLKR'] as num?)?.toInt() ??
+                    b.totalPaidLKR;
+            b.savingsEarnedLKR =
+                (telemetry['estimatedSavingsLKR'] as num?)?.toInt() ??
+                    b.savingsEarnedLKR;
+            b.etaMins =
+                (telemetry['etaMins'] as num?)?.toInt() ?? b.etaMins;
+
+            final dLat = (telemetry['lat'] as num?)?.toDouble();
+            final dLng = (telemetry['lng'] as num?)?.toDouble();
+            if (b.driverOrRider != null && dLat != null && dLng != null) {
+              b.driverOrRider = DriverOrRider(
+                id: b.driverOrRider!.id,
+                name: b.driverOrRider!.name,
+                phone: b.driverOrRider!.phone,
+                vehicleName: b.driverOrRider!.vehicleName,
+                plateNumber: b.driverOrRider!.plateNumber,
+                rating: b.driverOrRider!.rating,
+                lat: dLat,
+                lng: dLng,
+                heading: (telemetry['heading'] as num?)?.toDouble() ?? 0,
+              );
+            }
+          }
+        });
+      },
+      onDriverRideOffer: (offer) {
+        _showToast(
+            'New ride request ${offer['bookingId']} (${offer['distanceToPickupKm']} km away)');
+      },
+    );
+
+    for (final b in _activeBookings) {
+      _socketService.subscribeToBooking(b.id);
+    }
+  }
+
+  Future<void> _refreshSavingsAndProfile() async {
+    try {
+      final results = await Future.wait([
+        _apiClient.fetchProfile(),
+        _apiClient.fetchSavingsSummary(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _profile = results[0] as CustomerProfile;
+        _savingsTransactions =
+            (results[1] as SavingsSummaryResponse).transactions;
+      });
+    } catch (_) {}
   }
 
   void _showToast(String msg) {
-    setState(() {
-      _toastMessage = msg;
-    });
-    Future.delayed(const Duration(milliseconds: 3800), () {
+    setState(() => _toastMessage = msg);
+    Future.delayed(const Duration(seconds: 4), () {
       if (mounted && _toastMessage == msg) {
-        setState(() {
-          _toastMessage = null;
-        });
+        setState(() => _toastMessage = null);
       }
     });
   }
 
   SriLankaLocation get _currentLocation {
-    return SRI_LANKA_LOCATIONS.firstWhere(
-      (l) => l.id == _profile.selectedLocationId,
-      orElse: () => SRI_LANKA_LOCATIONS[0],
+    final selectedId = _profile?.selectedLocationId;
+    return _locations.firstWhere(
+      (l) => l.id == selectedId,
+      orElse: () => _locations.first,
     );
   }
 
-  SavingsLedgerSummary get _savingsSummary {
-    return summarizeSavingsLedger(_savingsTransactions, '2026-10');
-  }
+  SavingsLedgerSummary get _savingsSummary =>
+      summarizeSavingsLedger(_savingsTransactions);
 
   List<ActivityBooking> get _activeBookings {
     return _bookings
@@ -151,148 +392,84 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
     });
   }
 
-  void _handleCompleteFoodOrder(
-    ActivityBooking newOrder,
-    int savingsCreditLKR,
-    int eligibleBaseLKR,
-  ) {
-    setState(() {
-      _bookings.insert(0, newOrder);
-      _cart.clear();
-
-      if (savingsCreditLKR > 0) {
-        final creditTx = SavingsTransaction(
-          id: 'SAV-${1000 + (savingsCreditLKR % 8999)}',
-          type: 'credit_order',
-          title: '10% Savings · ${newOrder.title}',
-          referenceId: newOrder.id,
-          date: '2026-10-21',
-          eligibleBaseAmountLKR: eligibleBaseLKR,
-          amountLKR: savingsCreditLKR,
-          status: 'Completed',
-        );
-        _savingsTransactions.insert(0, creditTx);
-      }
-    });
-    _showToast(
-      'Order ${newOrder.id} confirmed! +LKR $savingsCreditLKR credited to your 10% Savings Wallet.',
+  Future<ActivityBooking> _handlePlaceFoodOrder({
+    required String restaurantId,
+    required String deliveryAddress,
+    required String paymentMethod,
+    required List<CartItem> cartItems,
+    String? promoCode,
+  }) async {
+    final order = await _apiClient.placeFoodOrder(
+      restaurantId: restaurantId,
+      deliveryAddress: deliveryAddress,
+      deliveryLat: _currentLocation.lat,
+      deliveryLng: _currentLocation.lng,
+      paymentMethod: paymentMethod,
+      promoCode: promoCode,
+      cartItems: cartItems,
     );
-  }
-
-  void _handleCompleteRideBooking(
-    ActivityBooking newBooking,
-    int savingsCreditLKR,
-    int eligibleBaseLKR,
-  ) {
     setState(() {
-      _bookings.insert(0, newBooking);
-
-      if (savingsCreditLKR > 0) {
-        final creditTx = SavingsTransaction(
-          id: 'SAV-${1000 + (savingsCreditLKR % 8999)}',
-          type: 'credit_ride',
-          title: '10% Savings · ${newBooking.serviceType}',
-          referenceId: newBooking.id,
-          date: '2026-10-21',
-          eligibleBaseAmountLKR: eligibleBaseLKR,
-          amountLKR: savingsCreditLKR,
-          status: 'Completed',
-        );
-        _savingsTransactions.insert(0, creditTx);
-      }
-    });
-    _showToast(
-      '${newBooking.serviceType} ${newBooking.id} booked! +LKR $savingsCreditLKR added to Savings.',
-    );
-  }
-
-  void _handleWithdrawToBank(int amountLKR, BankAccount bankAccount) {
-    setState(() {
-      final withdrawTx = SavingsTransaction(
-        id: 'SAV-${1000 + (amountLKR % 8999)}',
-        type: 'withdrawal_bank',
-        title: 'Monthly Bank Transfer · ${bankAccount.bankName}',
-        referenceId: 'WDR-GD-${100 + (amountLKR % 800)}',
-        date: '2026-10-21',
-        amountLKR: -amountLKR.abs(),
-        status: 'Completed',
-        recipientDetails:
-            '${bankAccount.bankName} (${bankAccount.accountNumberMasked})',
-      );
-      _savingsTransactions.insert(0, withdrawTx);
-      _profile.lastWithdrawalMonth = '2026-10';
-    });
-    _showToast('Transferred LKR ${formatLKR(amountLKR)} to ${bankAccount.bankName}');
-  }
-
-  void _handleDonateToCharity(int amountLKR, CharityOrganization charity) {
-    setState(() {
-      final donateTx = SavingsTransaction(
-        id: 'SAV-${1000 + (amountLKR % 8999)}',
-        type: 'donation_charity',
-        title: 'Social Cause Donation · ${charity.name}',
-        referenceId: 'DON-GD-${100 + (amountLKR % 800)}',
-        date: '2026-10-21',
-        amountLKR: -amountLKR.abs(),
-        status: 'Completed',
-        recipientDetails: '${charity.name} (${charity.registrationNo})',
-      );
-      _savingsTransactions.insert(0, donateTx);
-    });
-    _showToast('Donated LKR ${formatLKR(amountLKR)} to ${charity.name}!');
-  }
-
-  void _handleAdvanceBookingStatus(String bookingId) {
-    setState(() {
-      for (final b in _bookings) {
-        if (b.id == bookingId) {
-          final nextStep = (b.progressStep + 1).clamp(1, 5);
-          final statusMap = {
-            1: 'Confirmed',
-            2: 'Preparing',
-            3: 'Rider Assigned',
-            4: 'On the Way',
-            5: b.serviceType == 'Food Delivery' ? 'Delivered' : 'Completed',
-          };
-          b.progressStep = nextStep;
-          b.status = statusMap[nextStep] ?? 'Completed';
-          b.etaMins = nextStep == 5 ? 0 : (b.etaMins - 4).clamp(2, 99);
-          break;
-        }
-      }
-    });
-    _showToast('Updated live status for booking $bookingId');
-  }
-
-  void _handleCancelBooking(String bookingId) {
-    setState(() {
-      for (final b in _bookings) {
-        if (b.id == bookingId) {
-          b.status = 'Cancelled';
-          b.paymentStatus = 'Refunded';
-          b.etaMins = 0;
-          break;
-        }
-      }
-    });
-    _showToast('Booking $bookingId cancelled & marked for full refund.');
-  }
-
-  void _handleResetDemoData() {
-    setState(() {
+      _bookings.insert(0, order);
       _cart.clear();
-      _bookings = List.from(INITIAL_ACTIVITIES);
-      _savingsTransactions = List.from(INITIAL_SAVINGS_LEDGER);
-      _offers = List.from(INITIAL_OFFERS);
-      _profile = INITIAL_CUSTOMER_PROFILE;
-      _bookmarkedIds = ['rest-pilawoos', 'rest-upalis'];
-      _appliedOffer = INITIAL_OFFERS.isNotEmpty ? INITIAL_OFFERS[0] : null;
     });
-    _showToast('All GO DUDE Customer App demo data reset to initial state.');
+    await _refreshSavingsAndProfile();
+    _showToast(
+      'Order ${order.id} confirmed! +LKR ${order.savingsEarnedLKR} credited to Savings.',
+    );
+    return order;
+  }
+
+  Future<void> _handleCancelBooking(String bookingId) async {
+    try {
+      final cancelled = await _apiClient.cancelBooking(bookingId);
+      setState(() {
+        final idx = _bookings.indexWhere((b) => b.id == bookingId);
+        if (idx >= 0) _bookings[idx] = cancelled;
+      });
+      _showToast('Booking $bookingId cancelled & marked for refund.');
+    } catch (e) {
+      _showToast(e.toString());
+    }
+  }
+
+  Future<void> _handleRateBooking(String bookingId, int rating) async {
+    try {
+      final rated = await _apiClient.rateBooking(bookingId, rating);
+      setState(() {
+        final idx = _bookings.indexWhere((b) => b.id == bookingId);
+        if (idx >= 0) _bookings[idx] = rated;
+      });
+      _showToast('Thank you for rating $rating ★!');
+    } catch (e) {
+      _showToast(e.toString());
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_initializing) {
+      return const Scaffold(
+        backgroundColor: AppTheme.darkNavy,
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              GoDudeBrandLogo(size: 'lg'),
+              SizedBox(height: 16),
+              CircularProgressIndicator(color: AppTheme.skyBlue),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (!_authenticated || _profile == null) {
+      return AuthView(
+        apiClient: _apiClient,
+        onAuthenticated: _loadAuthenticatedWorkspace,
+      );
+    }
+
     final screenWidth = MediaQuery.of(context).size.width;
     final isDesktop = screenWidth >= 1024;
 
@@ -300,9 +477,7 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
       backgroundColor: isDesktop ? AppTheme.pageBg : AppTheme.mobilePhoneBg,
       body: Stack(
         children: [
-          if (isDesktop) _buildDesktopLayout() else _buildMobileLayout(),
-
-          // GLOBAL TOAST NOTIFICATION
+          if (isDesktop) _buildDesktopLayout() else _buildPhoneAppInner(),
           if (_toastMessage != null)
             Positioned(
               top: 14,
@@ -337,11 +512,7 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
                           ),
                         ),
                         InkWell(
-                          onTap: () {
-                            setState(() {
-                              _toastMessage = null;
-                            });
-                          },
+                          onTap: () => setState(() => _toastMessage = null),
                           child: const Text(
                             'OK',
                             style: TextStyle(
@@ -365,7 +536,6 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
   Widget _buildDesktopLayout() {
     return Column(
       children: [
-        // DESKTOP HEADER BAR (Zone 1 Brand, Zone 2 Nav, Zone 3 CTA)
         Container(
           height: 60,
           padding: const EdgeInsets.symmetric(horizontal: 32),
@@ -374,9 +544,7 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               InkWell(
-                onTap: () {
-                  _handleNavigateMainTab(MainTab.home);
-                },
+                onTap: () => _handleNavigateMainTab(MainTab.home),
                 child: const GoDudeBrandLogo(size: 'md'),
               ),
               Row(
@@ -396,8 +564,8 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
                   ),
                   const SizedBox(width: 24),
                   _navLink(
-                    'Savings Wallet',
-                    () => _handleOpenService(ActiveServiceView.savings),
+                    'Driver Mode',
+                    () => _handleOpenService(ActiveServiceView.driver),
                   ),
                   const SizedBox(width: 24),
                   _navLink(
@@ -407,8 +575,8 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
                 ],
               ),
               ElevatedButton(
-                onPressed: () => _handleOpenService(ActiveServiceView.foods,
-                    foodQuery: 'Chicken Kottu'),
+                onPressed: () => _handleOpenService(ActiveServiceView.pickdrop,
+                    pickDropMode: 'p2p'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.skyBlue,
                   foregroundColor: AppTheme.darkNavy,
@@ -419,15 +587,13 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
                   ),
                 ),
                 child: const Text(
-                  'Order Chicken Kottu',
+                  'Book Ride',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                 ),
               ),
             ],
           ),
         ),
-
-        // DESKTOP BODY: Dual Column (Mobile Showcase on left, Companion Deck on right)
         Expanded(
           child: Center(
             child: Container(
@@ -436,7 +602,6 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // LEFT: Mobile Application Phone Frame
                   Expanded(
                     flex: 7,
                     child: Center(
@@ -464,8 +629,6 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
                     ),
                   ),
                   const SizedBox(width: 32),
-
-                  // RIGHT: Desktop Companion Deck
                   Expanded(
                     flex: 5,
                     child: SingleChildScrollView(
@@ -481,59 +644,48 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
     );
   }
 
-  Widget _buildMobileLayout() {
-    return _buildPhoneAppInner();
-  }
-
   Widget _buildPhoneAppInner() {
     return Column(
       children: [
-        // Current Screen Content (Takes all available space above bottom nav)
-        Expanded(
-          child: _renderActiveScreen(),
-        ),
-
-        // BOTTOM NAVIGATION BAR (Fixed at bottom without obscuring content)
+        Expanded(child: _renderActiveScreen()),
         Container(
           height: 64,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.96),
-              border: const Border(
-                top: BorderSide(color: AppTheme.slate200),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.96),
+            border: const Border(top: BorderSide(color: AppTheme.slate200)),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x0A000000),
+                blurRadius: 10,
+                offset: Offset(0, -3),
               ),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x0A000000),
-                  blurRadius: 10,
-                  offset: Offset(0, -3),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                _buildBottomNavBtn(
-                  tab: MainTab.home,
-                  label: 'Home',
-                  icon: Icons.home,
-                ),
-                _buildBottomNavBtn(
-                  tab: MainTab.activity,
-                  label: 'Activity (${_activeBookings.length})',
-                  icon: Icons.assignment,
-                ),
-                _buildBottomNavBtn(
-                  tab: MainTab.offers,
-                  label: 'Offers',
-                  icon: Icons.local_offer,
-                ),
-                _buildBottomNavBtn(
-                  tab: MainTab.profile,
-                  label: 'Profile',
-                  icon: Icons.person,
-                ),
-              ],
-            ),
+            ],
           ),
+          child: Row(
+            children: [
+              _buildBottomNavBtn(
+                tab: MainTab.home,
+                label: 'Home',
+                icon: Icons.home,
+              ),
+              _buildBottomNavBtn(
+                tab: MainTab.activity,
+                label: 'Activity (${_activeBookings.length})',
+                icon: Icons.assignment,
+              ),
+              _buildBottomNavBtn(
+                tab: MainTab.offers,
+                label: 'Offers',
+                icon: Icons.local_offer,
+              ),
+              _buildBottomNavBtn(
+                tab: MainTab.profile,
+                label: 'Profile',
+                icon: Icons.person,
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -574,22 +726,24 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
   }
 
   Widget _renderActiveScreen() {
+    final profile = _profile!;
+
     if (_activeService == ActiveServiceView.foods) {
       return FoodsView(
         initialQuery: _foodSearchSeed,
         initialRestaurantId: _foodRestaurantSeed,
-        restaurants: RESTAURANTS,
-        foodItems: FOOD_ITEMS,
+        restaurants: _restaurants,
+        foodItems: _foodItems,
         cart: _cart,
         appliedOffer: _appliedOffer,
         offers: _offers,
         currentLocation: _currentLocation,
-        profile: _profile,
+        profile: profile,
         onAddToCart: _handleAddToCart,
         onUpdateCartQuantity: _handleUpdateCartQuantity,
         onClearCart: () => setState(() => _cart.clear()),
         onApplyOffer: (off) => setState(() => _appliedOffer = off),
-        onCompleteFoodOrder: _handleCompleteFoodOrder,
+        onPlaceFoodOrder: _handlePlaceFoodOrder,
         onBackHome: () =>
             setState(() => _activeService = ActiveServiceView.none),
         onGoToActivity: () => _handleNavigateMainTab(MainTab.activity),
@@ -597,13 +751,23 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
     }
 
     if (_activeService == ActiveServiceView.pickdrop) {
+      final activeRide = _activeBookings
+          .where((b) => b.serviceType != 'Food Delivery')
+          .firstOrNull;
       return PickDropView(
         initialMode: _pickDropModeSeed,
         initialIsParcel: _pickDropParcelSeed,
-        locations: SRI_LANKA_LOCATIONS,
+        locations: _locations,
         currentLocation: _currentLocation,
-        vehicles: VEHICLE_OPTIONS,
-        onCompleteRideBooking: _handleCompleteRideBooking,
+        vehicles: _vehicles,
+        apiClient: _apiClient,
+        socketService: _socketService,
+        locationService: _locationService,
+        activeRide: activeRide,
+        onBookingCreated: (booking) {
+          setState(() => _bookings.insert(0, booking));
+          _showToast('${booking.serviceType} ${booking.id} dispatched!');
+        },
         onBackHome: () =>
             setState(() => _activeService = ActiveServiceView.none),
         onGoToActivity: () => _handleNavigateMainTab(MainTab.activity),
@@ -613,10 +777,40 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
     if (_activeService == ActiveServiceView.savings) {
       return SavingsView(
         transactions: _savingsTransactions,
-        charities: CHARITY_ORGANIZATIONS,
-        profile: _profile,
-        onWithdrawToBank: _handleWithdrawToBank,
-        onDonateToCharity: _handleDonateToCharity,
+        charities: _charities,
+        profile: profile,
+        onWithdrawToBank: (amountLKR, bankAccount) async {
+          final res = await _apiClient.withdrawSavings(
+            amountLKR: amountLKR,
+            bankAccountId: bankAccount.id,
+          );
+          await _refreshSavingsAndProfile();
+          _showToast(
+              'Transferred LKR ${formatLKR(amountLKR)} to ${bankAccount.bankName}');
+          return res;
+        },
+        onDonateToCharity: (amountLKR, charity) async {
+          final res = await _apiClient.donateToCharity(
+            amountLKR: amountLKR,
+            charityId: charity.id,
+          );
+          await _refreshSavingsAndProfile();
+          _showToast('Donated LKR ${formatLKR(amountLKR)} to ${charity.name}!');
+          return res;
+        },
+        onBackHome: () =>
+            setState(() => _activeService = ActiveServiceView.none),
+      );
+    }
+
+    if (_activeService == ActiveServiceView.driver) {
+      return DriverModeView(
+        apiClient: _apiClient,
+        socketService: _socketService,
+        locationService: _locationService,
+        profile: profile,
+        locations: _locations,
+        onProfileUpdated: _refreshSavingsAndProfile,
         onBackHome: () =>
             setState(() => _activeService = ActiveServiceView.none),
       );
@@ -626,13 +820,16 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
       case MainTab.home:
         return HomeView(
           currentLocation: _currentLocation,
-          locations: SRI_LANKA_LOCATIONS,
-          onSelectLocation: (locId) {
-            setState(() {
-              _profile.selectedLocationId = locId;
-            });
+          locations: _locations,
+          onSelectLocation: (locId) async {
+            setState(() => _profile!.selectedLocationId = locId);
+            if (!widget.bypassAuthForTest) {
+              await _apiClient
+                  .updateProfile(selectedLocationId: locId)
+                  .catchError((_) => _profile!);
+            }
           },
-          restaurants: RESTAURANTS,
+          restaurants: _restaurants,
           activeBookings: _activeBookings,
           totalBalanceLKR: _savingsSummary.totalBalanceLKR,
           currentMonthSavedLKR: _savingsSummary.currentMonthSavedLKR,
@@ -650,9 +847,7 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
           onOpenService: _handleOpenService,
           onNavigateTab: _handleNavigateMainTab,
           onApplyOfferCode: (off) {
-            setState(() {
-              _appliedOffer = off;
-            });
+            setState(() => _appliedOffer = off);
             _showToast(
                 'Promo voucher ${off.promoCode} (${off.discountLabel}) applied!');
           },
@@ -661,53 +856,99 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
         return ActivityView(
           bookings: _bookings,
           currentLocation: _currentLocation,
-          onAdvanceBookingStatus: _handleAdvanceBookingStatus,
           onCancelBooking: _handleCancelBooking,
+          onRateBooking: _handleRateBooking,
           onBookNewService: (srv) => _handleOpenService(srv),
         );
       case MainTab.offers:
         return OffersView(
           offers: _offers,
-          membershipPlans: BUSINESS_MEMBERSHIP_PLANS,
+          membershipPlans: _membershipPlans,
           appliedOffer: _appliedOffer,
           onClaimOffer: (off) {
-            setState(() {
-              _appliedOffer = off;
-            });
+            setState(() => _appliedOffer = off);
             _showToast(
-                'Applied ${off.promoCode} (${off.discountLabel}) to your checkout!');
+                'Applied ${off.promoCode} (${off.discountLabel}) to checkout!');
           },
-          onPublishDemoOffer: (newOffer, plan) {
-            setState(() {
-              _offers.insert(0, newOffer);
-            });
-            _showToast(
-                'Published demo offer "${newOffer.title}" under ${plan.name} plan.');
+          onPublishOffer: ({
+            required String title,
+            required String businessName,
+            required String category,
+            required String city,
+            required String discountLabel,
+            required String promoCode,
+            required String description,
+          }) async {
+            final created = await _apiClient.publishOffer(
+              title: title,
+              businessName: businessName,
+              category: category,
+              city: city,
+              discountLabel: discountLabel,
+              promoCode: promoCode,
+              description: description,
+            );
+            setState(() => _offers.insert(0, created));
+            _showToast('Published offer "${created.title}" live.');
+            return created;
           },
         );
       case MainTab.profile:
         return ProfileView(
-          profile: _profile,
+          profile: profile,
           bookings: _bookings,
           transactions: _savingsTransactions,
-          onUpdateProfile: (up) {
-            setState(() {
-              _profile = up;
-            });
+          onUpdateProfile: (fullName, email) async {
+            final updated = await _apiClient.updateProfile(
+              fullName: fullName,
+              email: email,
+            );
+            setState(() => _profile = updated);
+            _showToast('Profile saved to PostgreSQL');
           },
-          onResetDemoData: _handleResetDemoData,
+          onAddAddress: (label, addressLine, city, landmark) async {
+            final added = await _apiClient.addSavedAddress(
+              label: label,
+              addressLine: addressLine,
+              city: city,
+              landmark: landmark,
+            );
+            setState(() => _profile!.savedAddresses.insert(0, added));
+          },
+          onAddBankAccount:
+              (bankName, branchName, accountHolder, accountNumber) async {
+            final added = await _apiClient.addBankAccount(
+              bankName: bankName,
+              branchName: branchName,
+              accountHolder: accountHolder,
+              accountNumber: accountNumber,
+            );
+            setState(() => _profile!.bankAccounts.insert(0, added));
+          },
+          onOpenDriverMode: () => _handleOpenService(ActiveServiceView.driver),
+          onSignOut: () async {
+            _socketService.disconnect();
+            await _apiClient.clearSession();
+            if (mounted) {
+              setState(() {
+                _authenticated = false;
+                _profile = null;
+                _bookings = [];
+                _savingsTransactions = [];
+                _activeService = ActiveServiceView.none;
+              });
+            }
+          },
         );
     }
   }
 
   Widget _buildDesktopCompanionDeck() {
-    final totalCartItems =
-        _cart.fold<int>(0, (sum, i) => sum + i.quantity);
+    final totalCartItems = _cart.fold<int>(0, (sum, i) => sum + i.quantity);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Quick Service Launcher Card
         Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
@@ -726,17 +967,18 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'GO DUDE Sri Lanka · Quick Service Deck',
+                          'GO dUDe Sri Lanka · Production Command Deck',
                           style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w900,
                               color: AppTheme.slate900),
                         ),
                         Text(
-                          'Switch between the 3 core services & 4 bottom navigation tabs',
+                          'PostgreSQL + PostGIS + Redis + Socket.IO Real-Time Telemetry',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 11, color: AppTheme.slate500),
+                          style:
+                              TextStyle(fontSize: 11, color: AppTheme.slate500),
                         ),
                       ],
                     ),
@@ -746,50 +988,44 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
                 ],
               ),
               const SizedBox(height: 14),
-
               Row(
                 children: [
                   Expanded(
                     child: _companionServiceBtn(
                       title: 'Foods',
-                      sub: 'Green & Yellow',
+                      sub: 'GoDude Eats',
                       icon: Icons.restaurant,
                       isActive: _activeService == ActiveServiceView.foods,
                       activeColor: AppTheme.foodGreen,
-                      onTap: () => _handleOpenService(ActiveServiceView.foods,
-                          foodQuery: 'Chicken Kottu'),
+                      onTap: () => _handleOpenService(ActiveServiceView.foods),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: _companionServiceBtn(
                       title: 'Pick & Drop',
-                      sub: 'P2P & Flexible',
+                      sub: 'Rides & Parcels',
                       icon: Icons.navigation,
                       isActive: _activeService == ActiveServiceView.pickdrop,
                       activeColor: AppTheme.primaryBlue,
-                      onTap: () => _handleOpenService(ActiveServiceView.pickdrop,
-                          pickDropMode: 'p2p'),
+                      onTap: () =>
+                          _handleOpenService(ActiveServiceView.pickdrop),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: _companionServiceBtn(
-                      title: '10% Savings',
-                      sub: 'Bank & Charity',
-                      icon: Icons.savings,
-                      isActive: _activeService == ActiveServiceView.savings,
-                      activeColor: AppTheme.savingsOrange,
-                      onTap: () =>
-                          _handleOpenService(ActiveServiceView.savings),
+                      title: 'Driver Mode',
+                      sub: 'GPS Telemetry',
+                      icon: Icons.local_taxi,
+                      isActive: _activeService == ActiveServiceView.driver,
+                      activeColor: AppTheme.darkNavy,
+                      onTap: () => _handleOpenService(ActiveServiceView.driver),
                     ),
                   ),
                 ],
               ),
-
               const SizedBox(height: 14),
-
-              // Active Cart Status Box
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
@@ -815,7 +1051,8 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                      fontSize: 12, fontWeight: FontWeight.bold),
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold),
                                 ),
                                 Text(
                                   'Active Voucher: ${_appliedOffer != null ? _appliedOffer!.promoCode : 'None'}',
@@ -852,10 +1089,7 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
             ],
           ),
         ),
-
         const SizedBox(height: 16),
-
-        // LIVE COMPANION SAVINGS & ACTIVE BOOKINGS CARD
         Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
@@ -881,7 +1115,7 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
                 children: [
                   const GoDudeBrandLogo(size: 'sm'),
                   Text(
-                    'Account ${_profile.accountId}',
+                    'Account ${_profile?.accountId ?? ""}',
                     style: const TextStyle(
                       color: AppTheme.skyBlue,
                       fontSize: 11,
@@ -891,7 +1125,6 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
                 ],
               ),
               const SizedBox(height: 14),
-
               Row(
                 children: [
                   Expanded(
@@ -949,7 +1182,7 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
                             ),
                           ),
                           Text(
-                            '${CHARITY_ORGANIZATIONS.length} Verified SL Charities',
+                            '${_charities.length} Verified SL Charities',
                             style: const TextStyle(
                                 color: Colors.white60, fontSize: 9),
                           ),
@@ -959,15 +1192,13 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
                   ),
                 ],
               ),
-
               const SizedBox(height: 16),
-
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Flexible(
                     child: Text(
-                      'Simultaneous Active Bookings (${_activeBookings.length})',
+                      'Active Bookings (${_activeBookings.length})',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -977,7 +1208,6 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
                   InkWell(
                     onTap: () => _handleNavigateMainTab(MainTab.activity),
                     child: const Text(
@@ -992,95 +1222,75 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
                 ],
               ),
               const SizedBox(height: 8),
-
-              Column(
-                children: _activeBookings.take(3).map((b) {
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 6),
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: AppTheme.darkNavy.withValues(alpha: 0.8),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.white12),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                b.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                ),
+              ..._activeBookings.take(3).map((b) {
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppTheme.darkNavy.withValues(alpha: 0.8),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.white12),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              b.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
                               ),
-                              Text(
-                                '${b.id} · ${b.status}',
-                                style: const TextStyle(
-                                  color: Color(0xFFBAE6FD),
-                                  fontSize: 10,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        ElevatedButton(
-                          onPressed: () => _handleAdvanceBookingStatus(b.id),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor:
-                                AppTheme.skyBlue.withValues(alpha: 0.2),
-                            foregroundColor: AppTheme.skyBlue,
-                            elevation: 0,
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
                             ),
-                          ),
-                          child: const Text('Step +1',
-                              style: TextStyle(fontSize: 10)),
+                            Text(
+                              '${b.id} · ${b.status}',
+                              style: const TextStyle(
+                                color: Color(0xFFBAE6FD),
+                                fontSize: 10,
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                  );
-                }).toList(),
-              ),
-
+                      ),
+                      Text(
+                        '${b.distanceKm.toStringAsFixed(1)} km',
+                        style: const TextStyle(
+                            color: AppTheme.skyBlue,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                );
+              }),
               const SizedBox(height: 12),
               const Divider(color: Colors.white12),
               const SizedBox(height: 6),
-
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Flexible(
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.auto_awesome,
-                            size: 14, color: AppTheme.foodYellow),
-                        SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            'Local Prototype Active',
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: Colors.white70, fontSize: 11),
-                          ),
-                        ),
-                      ],
-                    ),
+                  Icon(
+                    _socketConnected ? Icons.wifi : Icons.wifi_off,
+                    size: 14,
+                    color: _socketConnected
+                        ? const Color(0xFF4ADE80)
+                        : AppTheme.foodYellow,
                   ),
-                  TextButton(
-                    onPressed: _handleResetDemoData,
-                    child: const Text(
-                      'Reset Demo State',
-                      style: TextStyle(color: Color(0xFFFDA4AF), fontSize: 11),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      _loadError ??
+                          (_socketConnected
+                              ? 'WebSocket Real-Time Connected'
+                              : 'Connecting Real-Time Stream...'),
+                      overflow: TextOverflow.ellipsis,
+                      style:
+                          const TextStyle(color: Colors.white70, fontSize: 11),
                     ),
                   ),
                 ],
@@ -1116,7 +1326,8 @@ class _GoDudeMainScreenState extends State<GoDudeMainScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, size: 18, color: isActive ? activeColor : AppTheme.slate600),
+            Icon(icon,
+                size: 18, color: isActive ? activeColor : AppTheme.slate600),
             const SizedBox(height: 6),
             Text(
               title,

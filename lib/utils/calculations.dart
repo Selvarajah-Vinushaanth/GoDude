@@ -345,11 +345,17 @@ FlexibleRideFareResult calculateFlexibleRideRunningFare(
   );
 }
 
+String _defaultYearMonth() {
+  final now = DateTime.now();
+  return '${now.year}-${now.month.toString().padLeft(2, '0')}';
+}
+
 /// Summarizes the customer's savings ledger
 SavingsLedgerSummary summarizeSavingsLedger(
   List<SavingsTransaction> transactions, [
-  String currentYearMonth = '2026-10',
+  String? currentYearMonth,
 ]) {
+  final monthKey = currentYearMonth ?? _defaultYearMonth();
   int totalBalanceLKR = 0;
   int currentMonthSavedLKR = 0;
   int totalWithdrawnLKR = 0;
@@ -359,7 +365,7 @@ SavingsLedgerSummary summarizeSavingsLedger(
     totalBalanceLKR += tx.amountLKR;
 
     if (tx.type == 'credit_order' || tx.type == 'credit_ride') {
-      if (tx.date.startsWith(currentYearMonth)) {
+      if (tx.date.startsWith(monthKey)) {
         currentMonthSavedLKR += tx.amountLKR;
       }
     } else if (tx.type == 'withdrawal_bank') {
@@ -382,9 +388,10 @@ WithdrawalValidationResult validateMonthlyWithdrawal(
   num requestedAmountLKR,
   int availableBalanceLKR,
   String? lastWithdrawalMonth, [
-  String currentYearMonth = '2026-10',
+  String? currentYearMonth,
 ]) {
-  if (lastWithdrawalMonth == currentYearMonth) {
+  final monthKey = currentYearMonth ?? _defaultYearMonth();
+  if (lastWithdrawalMonth == monthKey) {
     return const WithdrawalValidationResult(
       valid: false,
       error:

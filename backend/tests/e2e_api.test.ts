@@ -1,0 +1,311 @@
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import test from 'node:test';
+import { Server as SocketIOServer } from 'socket.io';
+import { io as ioClient } from 'socket.io-client';
+import { createApp } from '../src/app.js';
+import { closeRedis, initRedis } from '../src/config/redis.js';
+import { runMigrations } from '../src/db/migrate.js';
+import { pool } from '../src/db/pool.js';
+import { runCatalogSeed } from '../src/db/seed.js';
+import { createSocketServer } from '../src/websocket/socket.js';
+
+let server: http.Server;
+let ioServer: SocketIOServer;
+let baseUrl: string;
+
+test.before(async () => {
+  await runMigrations();
+  await runCatalogSeed();
+  await initRedis();
+
+  const app = createApp();
+  server = http.createServer(app);
+  ioServer = await createSocketServer(server);
+
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address() as { port: number };
+      baseUrl = `http://127.0.0.1:${addr.port}`;
+      resolve();
+    });
+  });
+});
+
+test.after(async () => {
+  await ioServer?.close();
+  server?.closeAllConnections?.();
+  server?.close();
+  await closeRedis();
+  await pool.end();
+});
+
+async function api(
+  path: string,
+  options: { method?: string; token?: string; body?: unknown } = {}
+) {
+  const res = await fetch(`${baseUrl}${path}`, {
+    method: options.method ?? 'GET',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
+    },
+    body: options.body ? JSON.stringify(options.body) : undefined,
+  });
+  const json = (await res.json()) as Record<string, unknown>;
+  return { status: res.status, json };
+}
+
+test('Full end-to-end ride hailing + GPS tracking + Eats + 10% Savings flow', async () => {
+  // 1. Health check
+  const health = await api('/health');
+  assert.equal(health.status, 200);
+  assert.equal(health.json.postgres, 'connected');
+
+  // 2. Bootstrap catalog
+  const boot = await api('/api/bootstrap');
+  assert.equal(boot.status, 200);
+  assert.ok((boot.json.locations as unknown[]).length >= 9);
+  assert.ok((boot.json.vehicles as unknown[]).length === 3);
+  assert.ok((boot.json.restaurants as unknown[]).length >= 8);
+
+  // 3. Authenticate Customer & Driver via OTP
+  const custPhone = `+9477${Math.floor(1000000 + Math.random() * 8999999)}`;
+  const drvPhone = `+9471${Math.floor(1000000 + Math.random() * 8999999)}`;
+
+  const custOtpReq = await api('/api/auth/request-otp', {
+    method: 'POST',
+    body: { phone: custPhone },
+  });
+  assert.equal(custOtpReq.status, 200);
+  const custAuth = await api('/api/auth/verify-otp', {
+    method: 'POST',
+    body: {
+      phone: custPhone,
+      otp: custOtpReq.json.devOtp,
+      fullName: 'Kasun Perera',
+      email: 'kasun@godude.lk',
+    },
+  });
+  assert.equal(custAuth.status, 200);
+  const custToken = custAuth.json.accessToken as string;
+
+  const drvOtpReq = await api('/api/auth/request-otp', {
+    method: 'POST',
+    body: { phone: drvPhone },
+  });
+  const drvAuth = await api('/api/auth/verify-otp', {
+    method: 'POST',
+    body: {
+      phone: drvPhone,
+      otp: drvOtpReq.json.devOtp,
+      fullName: 'Nuwan Kumara',
+      role: 'driver',
+    },
+  });
+  assert.equal(drvAuth.status, 200);
+  const drvToken = drvAuth.json.accessToken as string;
+
+  // 4. Register Driver & go online at Kollupitiya
+  const drvReg = await api('/api/driver/register', {
+    method: 'POST',
+    token: drvToken,
+    body: {
+      vehicleType: 'tuktuk',
+      vehicleName: 'Bajaj RE 4S Tuk-Tuk',
+      plateNumber: `WP-TEST-${Math.floor(1000 + Math.random() * 8999)}`,
+      licenseNumber: 'B1234567',
+    },
+  });
+  assert.equal(drvReg.status, 201);
+
+  const onlineRes = await api('/api/driver/availability', {
+    method: 'PATCH',
+    token: drvToken,
+    body: { isOnline: true, lat: 6.915, lng: 79.8505 },
+  });
+  assert.equal(onlineRes.status, 200);
+
+  // 5. Connect WebSockets for both Customer and Driver
+  const drvSocket = ioClient(baseUrl, { auth: { token: drvToken } });
+  const custSocket = ioClient(baseUrl, { auth: { token: custToken } });
+
+  await Promise.all([
+    new Promise<void>((resolve) => drvSocket.on('connect', () => resolve())),
+    new Promise<void>((resolve) => custSocket.on('connect', () => resolve())),
+  ]);
+
+  // 6. Nearby drivers query returns the online Tuk-Tuk
+  const nearby = await api('/api/drivers/nearby?lat=6.9147&lng=79.8501&radiusKm=5&vehicleType=tuktuk', {
+    token: custToken,
+  });
+  assert.equal(nearby.status, 200);
+  assert.ok((nearby.json.drivers as unknown[]).length >= 1);
+
+  // 7. Ride estimate
+  const est = await api('/api/rides/estimate', {
+    method: 'POST',
+    token: custToken,
+    body: {
+      originLat: 6.9147,
+      originLng: 79.8501,
+      destLat: 6.9328,
+      destLng: 79.8438,
+      isParcel: false,
+    },
+  });
+  assert.equal(est.status, 200);
+  assert.ok((est.json.distanceKm as number) > 1.5);
+  assert.ok((est.json.polyline as unknown[]).length >= 2);
+
+  // 8. Customer books Flexible Ride -> Driver receives offer via Socket.IO
+  const offerPromise = new Promise<Record<string, unknown>>((resolve) => {
+    drvSocket.once('driver:ride:offer', (payload) => resolve(payload));
+  });
+
+  const bookRes = await api('/api/rides', {
+    method: 'POST',
+    token: custToken,
+    body: {
+      bookingMode: 'flexible',
+      isParcel: false,
+      vehicleType: 'tuktuk',
+      pickupAddress: '42 Galle Road, Kollupitiya, Colombo 03',
+      pickupLat: 6.9147,
+      pickupLng: 79.8501,
+      paymentMethod: 'LankaPay QR',
+    },
+  });
+  assert.equal(bookRes.status, 201);
+  const bookingId = (bookRes.json.booking as { id: string }).id;
+
+  const offer = await offerPromise;
+  assert.equal(offer.bookingId, bookingId);
+
+  // Customer subscribes to live booking updates and waits for room join ack
+  await new Promise<void>((resolve) => {
+    custSocket.once('booking:subscribed', () => resolve());
+    custSocket.emit('booking:subscribe', { bookingId });
+  });
+
+  // 9. Driver accepts, arrives, starts trip
+  const acceptRes = await api(`/api/driver/rides/${bookingId}/accept`, {
+    method: 'POST',
+    token: drvToken,
+  });
+  assert.equal(acceptRes.status, 200);
+  assert.equal((acceptRes.json.booking as { status: string }).status, 'Rider Assigned');
+
+  const arriveRes = await api(`/api/driver/rides/${bookingId}/arrive`, {
+    method: 'POST',
+    token: drvToken,
+  });
+  assert.equal(arriveRes.status, 200);
+
+  const startRes = await api(`/api/driver/rides/${bookingId}/start`, {
+    method: 'POST',
+    token: drvToken,
+  });
+  assert.equal(startRes.status, 200);
+  assert.equal((startRes.json.booking as { status: string }).status, 'On the Way');
+
+  // 10. Driver emits real GPS breadcrumbs via WebSocket; Customer receives live distance + fare!
+  const locUpdatePromise = new Promise<Record<string, unknown>>((resolve) => {
+    custSocket.on('booking:location:updated', (p) => {
+      if ((p.actualDistanceKm as number) > 0.02) resolve(p);
+    });
+  });
+
+  await new Promise<void>((resolve) => setTimeout(resolve, 1200));
+
+  await new Promise<void>((resolve) => {
+    drvSocket.emit(
+      'driver:location:update',
+      { lat: 6.9153, lng: 79.8505, speedKmh: 32, heading: 0, accuracyM: 6, bookingId },
+      () => resolve()
+    );
+  });
+
+  const liveTelemetry = await locUpdatePromise;
+  assert.ok((liveTelemetry.actualDistanceKm as number) > 0.02);
+  assert.ok((liveTelemetry.runningTotalLKR as number) >= 160);
+
+  // 11. Complete trip -> 10% Savings Wallet credited
+  const completeRes = await api(`/api/driver/rides/${bookingId}/complete`, {
+    method: 'POST',
+    token: drvToken,
+  });
+  assert.equal(completeRes.status, 200);
+  const completedBooking = completeRes.json.booking as {
+    status: string;
+    savingsEarnedLKR: number;
+  };
+  assert.equal(completedBooking.status, 'Completed');
+  assert.ok(completedBooking.savingsEarnedLKR > 0);
+
+  // 12. Place GoDude Eats order -> credits another 10% Savings
+  const foodOrderRes = await api('/api/foods/orders', {
+    method: 'POST',
+    token: custToken,
+    body: {
+      restaurantId: 'rest-pilawoos',
+      deliveryAddress: '42 Galle Road, Kollupitiya, Colombo 03',
+      paymentMethod: 'Visa •••• 4242',
+      items: [
+        {
+          foodItemId: 'food-pil-2',
+          quantity: 2,
+          portion: 'Large',
+          spiceLevel: 'Medium Spicy',
+          addonIds: ['add-dbl-cheese'],
+        },
+      ],
+    },
+  });
+  assert.equal(foodOrderRes.status, 201);
+
+  // 13. Verify Savings Wallet balance & monthly withdrawal enforcement
+  const savRes = await api('/api/savings/summary', { token: custToken });
+  assert.equal(savRes.status, 200);
+  const balance = (savRes.json.summary as { totalBalanceLKR: number }).totalBalanceLKR;
+  assert.ok(balance >= 400, `Expected savings balance >= 400, got ${balance}`);
+
+  const bankRes = await api('/api/me/bank-accounts', {
+    method: 'POST',
+    token: custToken,
+    body: {
+      bankName: 'Commercial Bank of Ceylon PLC',
+      branchName: 'Kollupitiya',
+      accountHolder: 'Kasun Perera',
+      accountNumber: '800412347821',
+    },
+  });
+  assert.equal(bankRes.status, 201);
+  const bankId = bankRes.json.id as string;
+
+  const w1 = await api('/api/savings/withdraw', {
+    method: 'POST',
+    token: custToken,
+    body: { amountLKR: 200, bankAccountId: bankId },
+  });
+  assert.equal(w1.status, 201);
+
+  // Second withdrawal in same month must fail
+  const w2 = await api('/api/savings/withdraw', {
+    method: 'POST',
+    token: custToken,
+    body: { amountLKR: 200, bankAccountId: bankId },
+  });
+  assert.equal(w2.status, 400);
+
+  // Donate remaining savings to 1990 Suwa Seriya
+  const don = await api('/api/savings/donate', {
+    method: 'POST',
+    token: custToken,
+    body: { amountLKR: 100, charityId: 'char-suwaseriya' },
+  });
+  assert.equal(don.status, 201);
+
+  drvSocket.disconnect();
+  custSocket.disconnect();
+});

@@ -10,6 +10,15 @@ import { findNearbyDrivers } from '../services/geo.service.js';
 export const merchantRouter = Router();
 merchantRouter.use(requireAuth, requireRole('merchant', 'partner', 'admin'));
 
+function formatMerchantError(err: unknown, fallback: string): string {
+  if (err instanceof z.ZodError) {
+    return err.issues
+      .map((i) => `${i.path.join('.') || 'field'}: ${i.message}`)
+      .join('; ');
+  }
+  return err instanceof Error ? err.message : fallback;
+}
+
 function mapRestaurantRow(r: Record<string, unknown>) {
   return {
     id: r.id,
@@ -54,10 +63,10 @@ merchantRouter.get('/restaurant', async (req: AuthenticatedRequest, res) => {
 
 const registerRestaurantSchema = z.object({
   claimRestaurantId: z.string().optional(),
-  name: z.string().min(2).max(120).optional(),
-  tagline: z.string().min(2).max(200).optional(),
-  city: z.string().min(2).max(80).optional(),
-  address: z.string().min(4).max(250).optional(),
+  name: z.string().trim().min(2, 'Restaurant name must be at least 2 characters').max(120).optional(),
+  tagline: z.string().trim().max(200).optional().default(''),
+  city: z.string().trim().max(80).optional().default('Colombo'),
+  address: z.string().trim().min(2, 'Enter restaurant address').max(250).optional(),
   lat: z.number().min(-90).max(90).optional(),
   lng: z.number().min(-180).max(180).optional(),
   deliveryTimeMins: z.number().int().min(10).max(90).optional(),
@@ -89,16 +98,17 @@ merchantRouter.post('/restaurant', async (req: AuthenticatedRequest, res) => {
         return claimed.rows[0];
       }
 
-      if (!data.name || !data.city || !data.address) {
-        throw new Error('name, city, and address are required to register a new restaurant.');
+      if (!data.name || !data.address) {
+        throw new Error('Restaurant name and address are required.');
       }
+      const resolvedCity = data.city?.trim() || 'Colombo';
 
       let restLat = data.lat ?? 6.9147;
       let restLng = data.lng ?? 79.8501;
       if (data.lat === undefined || data.lng === undefined) {
         const cityCoords = await client.query<{ lat: number; lng: number }>(
-          'SELECT lat, lng FROM locations_catalog WHERE LOWER(city) = LOWER($1) LIMIT 1',
-          [data.city.trim()]
+          'SELECT lat, lng FROM locations_catalog WHERE LOWER(city) = LOWER($1) OR LOWER(name) LIKE LOWER($2) LIMIT 1',
+          [resolvedCity, `%${resolvedCity}%`]
         );
         if (cityCoords.rows[0]) {
           restLat = Number(cityCoords.rows[0].lat);
@@ -117,7 +127,7 @@ merchantRouter.post('/restaurant', async (req: AuthenticatedRequest, res) => {
           id,
           data.name.trim(),
           data.tagline?.trim() || 'Authentic Sri Lankan Kitchen on GO dUDe Eats',
-          data.city.trim(),
+          resolvedCity,
           data.address.trim(),
           restLat,
           restLng,
@@ -137,7 +147,7 @@ merchantRouter.post('/restaurant', async (req: AuthenticatedRequest, res) => {
     res.status(201).json({ restaurant: mapRestaurantRow(restaurant) });
   } catch (err) {
     res.status(400).json({
-      error: err instanceof Error ? err.message : 'Failed to register restaurant',
+      error: formatMerchantError(err, 'Failed to register restaurant'),
     });
   }
 });
@@ -147,7 +157,7 @@ const updateRestaurantSchema = z.object({
   deliveryTimeMins: z.number().int().min(10).max(120).optional(),
   deliveryFeeLKR: z.number().int().min(0).max(2000).optional(),
   featuredPromo: z.string().max(120).nullable().optional(),
-  tagline: z.string().min(2).max(200).optional(),
+  tagline: z.string().max(200).optional(),
 });
 
 merchantRouter.patch('/restaurant', async (req: AuthenticatedRequest, res) => {
@@ -225,9 +235,9 @@ merchantRouter.get('/menu', async (req: AuthenticatedRequest, res) => {
 });
 
 const createMenuItemSchema = z.object({
-  name: z.string().min(2).max(120),
-  category: z.string().min(2).max(60),
-  description: z.string().min(4).max(300),
+  name: z.string().trim().min(2, 'Dish name must be at least 2 characters').max(120),
+  category: z.string().trim().max(60).optional().default('Main Dishes'),
+  description: z.string().trim().max(300).optional().default('Freshly prepared Sri Lankan dish'),
   priceLKR: z.number().int().min(50).max(50000),
   largePriceDeltaLKR: z.number().int().min(0).max(20000).optional().default(350),
   isPopular: z.boolean().optional().default(false),
@@ -261,8 +271,8 @@ merchantRouter.post('/menu', async (req: AuthenticatedRequest, res) => {
         id,
         rest.id,
         data.name.trim(),
-        data.category.trim(),
-        data.description.trim(),
+        data.category.trim() || 'Main Dishes',
+        data.description.trim() || 'Freshly prepared Sri Lankan dish',
         data.priceLKR,
         data.largePriceDeltaLKR,
         data.isPopular,
@@ -298,7 +308,7 @@ merchantRouter.post('/menu', async (req: AuthenticatedRequest, res) => {
     });
   } catch (err) {
     res.status(400).json({
-      error: err instanceof Error ? err.message : 'Failed to create menu item',
+      error: formatMerchantError(err, 'Failed to create menu item'),
     });
   }
 });

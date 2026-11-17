@@ -648,7 +648,6 @@ export async function findNearbyDrivers(params: {
      WHERE d.is_online = TRUE
        AND d.is_available = TRUE
        AND d.current_geom IS NOT NULL
-       AND d.last_location_at > NOW() - INTERVAL '15 minutes'
        AND ST_DWithin(
          d.current_geom,
          ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography,

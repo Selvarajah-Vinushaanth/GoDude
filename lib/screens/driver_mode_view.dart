@@ -14,6 +14,7 @@ class DriverModeView extends StatefulWidget {
   final LocationService locationService;
   final CustomerProfile profile;
   final List<SriLankaLocation> locations;
+  final int liveOfferSignal;
   final VoidCallback onProfileUpdated;
   final VoidCallback onBackHome;
 
@@ -24,6 +25,7 @@ class DriverModeView extends StatefulWidget {
     required this.locationService,
     required this.profile,
     required this.locations,
+    this.liveOfferSignal = 0,
     required this.onProfileUpdated,
     required this.onBackHome,
   });
@@ -55,13 +57,79 @@ class _DriverModeViewState extends State<DriverModeView> {
       _vehicleNameController.text = d.vehicleName;
       _plateController.text = d.plateNumber;
       _isOnline = d.isOnline;
+      if (_isOnline) {
+        unawaited(_startLiveGpsStream());
+      }
     }
     _refreshDriverRequests();
-    _pollTimer = Timer.periodic(const Duration(seconds: 6), (_) {
+    _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       if (_isOnline && mounted) {
         _refreshDriverRequests();
       }
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant DriverModeView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final newDriver = widget.profile.driverProfile;
+    if (newDriver != null &&
+        oldWidget.profile.driverProfile?.isOnline != newDriver.isOnline) {
+      _isOnline = newDriver.isOnline;
+    }
+    if (widget.liveOfferSignal != oldWidget.liveOfferSignal) {
+      _refreshDriverRequests();
+    }
+  }
+
+  GpsFix? _resolveFallbackFix() {
+    if (widget.locations.isEmpty) return null;
+    final selectedId = widget.profile.selectedLocationId;
+    final match = widget.locations.firstWhere(
+      (l) => l.id == selectedId,
+      orElse: () => widget.locations.firstWhere(
+        (l) => l.city.toLowerCase() == 'jaffna',
+        orElse: () => widget.locations.first,
+      ),
+    );
+    return GpsFix(lat: match.lat, lng: match.lng);
+  }
+
+  Future<void> _startLiveGpsStream() async {
+    await widget.locationService.startLiveStream(
+      distanceFilterMeters: 8,
+      onFix: (liveFix) {
+        if (!mounted) return;
+        setState(() => _lastFix = liveFix);
+        widget.socketService.emitDriverLocation(
+          lat: liveFix.lat,
+          lng: liveFix.lng,
+          heading: liveFix.heading,
+          speedKmh: liveFix.speedKmh,
+          accuracyM: liveFix.accuracyM,
+          bookingId:
+              _activeTrip?.status == 'On the Way' ? _activeTrip!.id : null,
+          onAck: (ack) {
+            if (ack is Map && ack['tripTelemetry'] is Map && mounted) {
+              final t = Map<String, dynamic>.from(ack['tripTelemetry'] as Map);
+              if (_activeTrip != null) {
+                setState(() {
+                  _activeTrip!.actualDistanceKm =
+                      (t['actualDistanceKm'] as num?)?.toDouble() ??
+                          _activeTrip!.actualDistanceKm;
+                  _activeTrip!.elapsedSeconds =
+                      (t['elapsedSeconds'] as num?)?.toInt() ??
+                          _activeTrip!.elapsedSeconds;
+                  _activeTrip!.totalPaidLKR =
+                      (t['runningTotalLKR'] as num?)?.toInt() ??
+                          _activeTrip!.totalPaidLKR;
+                });
+              }
+            }
+          },
+        );
+      },
+    );
   }
 
   @override
@@ -111,12 +179,7 @@ class _DriverModeViewState extends State<DriverModeView> {
     });
     try {
       GpsFix? fix = await widget.locationService.getCurrentFix();
-      if (fix == null && widget.locations.isNotEmpty) {
-        fix = GpsFix(
-          lat: widget.locations.first.lat,
-          lng: widget.locations.first.lng,
-        );
-      }
+      fix ??= _resolveFallbackFix();
       if (fix == null) {
         setState(() {
           _statusMessage =
@@ -132,54 +195,24 @@ class _DriverModeViewState extends State<DriverModeView> {
       );
 
       if (value) {
-        await widget.locationService.startLiveStream(
-          distanceFilterMeters: 8,
-          onFix: (liveFix) {
-            if (!mounted) return;
-            setState(() => _lastFix = liveFix);
-            widget.socketService.emitDriverLocation(
-              lat: liveFix.lat,
-              lng: liveFix.lng,
-              heading: liveFix.heading,
-              speedKmh: liveFix.speedKmh,
-              accuracyM: liveFix.accuracyM,
-              bookingId: _activeTrip?.status == 'On the Way'
-                  ? _activeTrip!.id
-                  : null,
-              onAck: (ack) {
-                if (ack is Map && ack['tripTelemetry'] is Map && mounted) {
-                  final t = Map<String, dynamic>.from(ack['tripTelemetry'] as Map);
-                  if (_activeTrip != null) {
-                    setState(() {
-                      _activeTrip!.actualDistanceKm =
-                          (t['actualDistanceKm'] as num?)?.toDouble() ??
-                              _activeTrip!.actualDistanceKm;
-                      _activeTrip!.elapsedSeconds =
-                          (t['elapsedSeconds'] as num?)?.toInt() ??
-                              _activeTrip!.elapsedSeconds;
-                      _activeTrip!.totalPaidLKR =
-                          (t['runningTotalLKR'] as num?)?.toInt() ??
-                              _activeTrip!.totalPaidLKR;
-                    });
-                  }
-                }
-              },
-            );
-          },
-        );
+        await _startLiveGpsStream();
         await _refreshDriverRequests();
       } else {
         await widget.locationService.stopLiveStream();
       }
 
-      setState(() {
-        _isOnline = value;
-        _lastFix = fix;
-        _statusMessage =
-            value ? 'You are ONLINE and broadcasting GPS.' : 'You are OFFLINE.';
-      });
+      if (mounted) {
+        setState(() {
+          _isOnline = value;
+          _lastFix = fix;
+          _statusMessage = value
+              ? 'You are ONLINE and broadcasting GPS.'
+              : 'You are OFFLINE.';
+        });
+      }
+      widget.onProfileUpdated();
     } catch (e) {
-      setState(() => _statusMessage = e.toString());
+      if (mounted) setState(() => _statusMessage = e.toString());
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }

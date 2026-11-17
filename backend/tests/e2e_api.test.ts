@@ -677,7 +677,7 @@ test('Driver registration without licenseNumber, location search/reverse geocode
     body: {
       vehicleType: 'tuktuk',
       vehicleName: 'Blue Bajaj RE Tuk-Tuk',
-      plateNumber: 'WP ABG-9234',
+      plateNumber: `WP ABG-${Math.floor(1000 + Math.random() * 8999)}`,
       licenseNumber: '',
     },
   });
@@ -873,4 +873,70 @@ test('Driver registration without licenseNumber, location search/reverse geocode
     token: drvToken,
   });
   assert.equal(delOffer.status, 200);
+
+  // 6. Restaurant menu item with short description (< 4 chars) & empty category succeeds
+  const shortMenuRes = await api('/api/merchant/menu', {
+    method: 'POST',
+    token: merchToken,
+    body: {
+      name: 'Tea',
+      category: '',
+      description: 'Hot',
+      priceLKR: 120,
+    },
+  });
+  assert.equal(shortMenuRes.status, 201);
+
+  // 7. Jaffna Customer books a ride while only 1 Driver (with 'car' tier) is online -> matched & accepted
+  await api('/api/driver/register', {
+    method: 'POST',
+    token: drvToken,
+    body: {
+      vehicleType: 'car',
+      vehicleName: 'Blue Sedan',
+      plateNumber: `NP CAA-${Math.floor(1000 + Math.random() * 8999)}`,
+      licenseNumber: '',
+    },
+  });
+  await api('/api/driver/availability', {
+    method: 'PATCH',
+    token: drvToken,
+    body: { isOnline: true, lat: 9.6615, lng: 80.0255 },
+  });
+
+  const jaffnaRide = await api('/api/rides', {
+    method: 'POST',
+    token: custToken,
+    body: {
+      bookingMode: 'p2p',
+      isParcel: false,
+      vehicleType: 'bike',
+      pickupAddress: 'Jaffna Town · Hospital St',
+      pickupLat: 9.6615,
+      pickupLng: 80.0255,
+      destinationAddress: 'Nallur Kandaswamy Kovil, Jaffna',
+      destLat: 9.6744,
+      destLng: 80.0294,
+      paymentMethod: 'Cash',
+    },
+  });
+  assert.equal(jaffnaRide.status, 201);
+  const jaffnaRideId = (jaffnaRide.json.booking as { id: string }).id;
+
+  const drvReqs = await api('/api/driver/requests', { token: drvToken });
+  assert.equal(drvReqs.status, 200);
+  assert.ok(
+    (drvReqs.json.offers as Array<{ id: string }>).some((o) => o.id === jaffnaRideId)
+  );
+
+  const jaffnaAccept = await api(`/api/driver/rides/${jaffnaRideId}/accept`, {
+    method: 'POST',
+    token: drvToken,
+  });
+  assert.equal(jaffnaAccept.status, 200);
+  assert.equal((jaffnaAccept.json.booking as { status: string }).status, 'Rider Assigned');
+  await api(`/api/driver/rides/${jaffnaRideId}/complete`, {
+    method: 'POST',
+    token: drvToken,
+  });
 });

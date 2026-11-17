@@ -39,6 +39,18 @@ driverRouter.post('/register', async (req: AuthenticatedRequest, res) => {
   try {
     const data = registerDriverSchema.parse(req.body);
     const driver = await withTransaction(async (client) => {
+      const normalizedPlate = data.plateNumber.trim().toUpperCase();
+      // If another inactive account had this plate from earlier testing/login, release its plate constraint
+      await client.query(
+        `DELETE FROM drivers
+         WHERE plate_number = $1
+           AND user_id != $2
+           AND NOT EXISTS (
+             SELECT 1 FROM bookings b WHERE b.driver_id = drivers.id
+           )`,
+        [normalizedPlate, req.user!.sub]
+      );
+
       const existing = await client.query<{ id: string }>(
         'SELECT id FROM drivers WHERE user_id = $1',
         [req.user!.sub]
@@ -104,23 +116,55 @@ const availabilitySchema = z.object({
 driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
   try {
     const data = availabilitySchema.parse(req.body);
+    let resolvedLat = data.lat ?? null;
+    let resolvedLng = data.lng ?? null;
+
+    if (data.isOnline && (resolvedLat === null || resolvedLng === null)) {
+      const userLocRes = await query<{ lat: number; lng: number }>(
+        `SELECT lc.lat, lc.lng
+         FROM users u
+         JOIN locations_catalog lc ON lc.id = u.selected_location_id
+         WHERE u.id = $1
+         LIMIT 1`,
+        [req.user!.sub]
+      );
+      if (userLocRes.rows[0]) {
+        resolvedLat = Number(userLocRes.rows[0].lat);
+        resolvedLng = Number(userLocRes.rows[0].lng);
+      } else {
+        resolvedLat = 9.6615;
+        resolvedLng = 80.0255;
+      }
+    }
+
     const dRes = await query<{
       id: string;
       vehicle_type: string;
       is_available: boolean;
+      current_lat: number | null;
+      current_lng: number | null;
     }>(
       `UPDATE drivers
        SET is_online = $2,
-           current_lat = COALESCE($3, current_lat),
-           current_lng = COALESCE($4, current_lng),
-           current_geom = CASE WHEN $3::double precision IS NOT NULL AND $4::double precision IS NOT NULL
-                               THEN ST_SetSRID(ST_MakePoint($4, $3), 4326)::geography
+           is_available = CASE WHEN $2 = TRUE AND NOT EXISTS (
+             SELECT 1 FROM bookings b
+             WHERE b.driver_id = drivers.id
+               AND b.status IN ('Rider Assigned', 'Arrived', 'On the Way')
+           ) THEN TRUE ELSE is_available END,
+           current_lat = COALESCE($3, current_lat, 9.6615),
+           current_lng = COALESCE($4, current_lng, 80.0255),
+           current_geom = CASE WHEN COALESCE($3::double precision, current_lat) IS NOT NULL
+                                AND COALESCE($4::double precision, current_lng) IS NOT NULL
+                               THEN ST_SetSRID(ST_MakePoint(
+                                 COALESCE($4::double precision, current_lng),
+                                 COALESCE($3::double precision, current_lat)
+                               ), 4326)::geography
                                ELSE current_geom END,
            last_location_at = CASE WHEN $2 THEN NOW() ELSE last_location_at END,
            updated_at = NOW()
        WHERE user_id = $1
-       RETURNING id, vehicle_type, is_available`,
-      [req.user!.sub, data.isOnline, data.lat ?? null, data.lng ?? null]
+       RETURNING id, vehicle_type, is_available, current_lat, current_lng`,
+      [req.user!.sub, data.isOnline, resolvedLat, resolvedLng]
     );
 
     const driver = dRes.rows[0];
@@ -129,12 +173,15 @@ driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
       return;
     }
 
-    if (data.isOnline && data.lat !== undefined && data.lng !== undefined) {
+    const finalLat = resolvedLat ?? (driver.current_lat !== null ? Number(driver.current_lat) : null);
+    const finalLng = resolvedLng ?? (driver.current_lng !== null ? Number(driver.current_lng) : null);
+
+    if (data.isOnline && finalLat !== null && finalLng !== null) {
       await updateDriverGeoLocation({
         driverId: driver.id,
         vehicleType: driver.vehicle_type,
-        lat: data.lat,
-        lng: data.lng,
+        lat: finalLat,
+        lng: finalLng,
         heading: 0,
         speedKmh: 0,
         isOnline: true,
@@ -212,14 +259,52 @@ driverRouter.post('/location', async (req: AuthenticatedRequest, res) => {
 });
 
 driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
-  const dRes = await query<{ id: string; vehicle_type: string }>(
-    'SELECT id, vehicle_type FROM drivers WHERE user_id = $1',
+  const dRes = await query<{
+    id: string;
+    vehicle_type: string;
+    is_online: boolean;
+    current_lat: number | null;
+    current_lng: number | null;
+  }>(
+    'SELECT id, vehicle_type, is_online, current_lat, current_lng FROM drivers WHERE user_id = $1',
     [req.user!.sub]
   );
   const driver = dRes.rows[0];
   if (!driver) {
     res.status(404).json({ error: 'Driver profile not found' });
     return;
+  }
+
+  // If driver is online, automatically attach any unassigned Searching rides/parcels or active Food Deliveries
+  // that were created before the driver went online or had a vehicle/radius fallback
+  if (driver.is_online) {
+    await query(
+      `INSERT INTO ride_dispatches (booking_id, driver_id, distance_to_pickup_km, status)
+       SELECT b.id,
+              $1,
+              CASE
+                WHEN b.pickup_lat IS NOT NULL AND b.pickup_lng IS NOT NULL AND $2::double precision IS NOT NULL AND $3::double precision IS NOT NULL
+                THEN ROUND((ST_Distance(
+                  ST_SetSRID(ST_MakePoint(b.pickup_lng, b.pickup_lat), 4326)::geography,
+                  ST_SetSRID(ST_MakePoint($3::double precision, $2::double precision), 4326)::geography
+                ) / 1000.0)::numeric, 2)
+                ELSE 1.5
+              END,
+              'offered'
+       FROM bookings b
+       WHERE b.driver_id IS NULL
+         AND b.created_at > NOW() - INTERVAL '4 hours'
+         AND (
+           b.status = 'Searching'
+           OR (b.service_type = 'Food Delivery' AND b.status IN ('Confirmed', 'Preparing', 'Ready for Pickup', 'Rider Assigned'))
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM ride_dispatches rd2
+           WHERE rd2.booking_id = b.id AND rd2.driver_id = $1
+         )
+       ON CONFLICT (booking_id, driver_id) DO NOTHING`,
+      [driver.id, driver.current_lat, driver.current_lng]
+    );
   }
 
   const [offersRes, activeRes] = await Promise.all([

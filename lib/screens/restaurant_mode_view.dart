@@ -124,18 +124,27 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
   }
 
   Future<void> _registerNewRestaurant() async {
-    if (_nameController.text.trim().isEmpty ||
-        _addressController.text.trim().isEmpty) {
-      setState(() => _statusMessage = 'Enter restaurant name and address.');
+    final name = _nameController.text.trim();
+    final address = _addressController.text.trim();
+    final city = _cityController.text.trim().isEmpty
+        ? 'Colombo'
+        : _cityController.text.trim();
+    final tagline = _taglineController.text.trim().isEmpty
+        ? 'Authentic Sri Lankan Kitchen on GO dUDe Eats'
+        : _taglineController.text.trim();
+
+    if (name.length < 2 || address.length < 2) {
+      setState(() => _statusMessage =
+          'Enter restaurant name and address (at least 2 characters).');
       return;
     }
     setState(() => _isBusy = true);
     try {
       await widget.apiClient.registerOrClaimRestaurant(
-        name: _nameController.text.trim(),
-        city: _cityController.text.trim(),
-        address: _addressController.text.trim(),
-        tagline: _taglineController.text.trim(),
+        name: name,
+        city: city,
+        address: address,
+        tagline: tagline,
       );
       await _loadMerchantData();
     } catch (e) {
@@ -198,18 +207,27 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
   Future<void> _addMenuItem() async {
     final name = _dishNameController.text.trim();
     final price = int.tryParse(_dishPriceController.text.trim()) ?? 0;
-    if (name.isEmpty || price < 50) {
-      setState(() => _statusMessage = 'Enter dish name and valid LKR price.');
+    if (name.length < 2 || price < 50) {
+      setState(() => _statusMessage =
+          'Enter dish name (min 2 letters) and valid LKR price (min LKR 50).');
       return;
     }
+    final category = _dishCategoryController.text.trim().length < 2
+        ? 'Main Dishes'
+        : _dishCategoryController.text.trim();
+    final rawDesc = _dishDescController.text.trim();
+    final description = rawDesc.length < 4
+        ? (rawDesc.isEmpty
+            ? 'Freshly cooked Sri Lankan dish'
+            : '$rawDesc · Freshly prepared')
+        : rawDesc;
+
     setState(() => _isBusy = true);
     try {
       final item = await widget.apiClient.createMerchantMenuItem(
         name: name,
-        category: _dishCategoryController.text.trim(),
-        description: _dishDescController.text.trim().isEmpty
-            ? 'Freshly cooked Sri Lankan dish'
-            : _dishDescController.text.trim(),
+        category: category,
+        description: description,
         priceLKR: price,
       );
       if (!mounted) return;

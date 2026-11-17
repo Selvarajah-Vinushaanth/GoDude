@@ -203,11 +203,11 @@ export async function createRideBooking(params: {
     }
   });
 
-  // Find nearby drivers (5km first, widen to 15km) and dispatch
+  // Find nearby drivers (10km exact -> 30km exact -> 50km any vehicle -> islandwide online fallback)
   let candidates = await findNearbyDrivers({
     lat: params.pickupLat,
     lng: params.pickupLng,
-    radiusKm: 5,
+    radiusKm: 10,
     vehicleType: params.vehicleType,
     limit: 10,
   });
@@ -216,8 +216,26 @@ export async function createRideBooking(params: {
     candidates = await findNearbyDrivers({
       lat: params.pickupLat,
       lng: params.pickupLng,
-      radiusKm: 15,
+      radiusKm: 30,
       vehicleType: params.vehicleType,
+      limit: 10,
+    });
+  }
+
+  if (candidates.length === 0) {
+    candidates = await findNearbyDrivers({
+      lat: params.pickupLat,
+      lng: params.pickupLng,
+      radiusKm: 50,
+      limit: 10,
+    });
+  }
+
+  if (candidates.length === 0) {
+    candidates = await findNearbyDrivers({
+      lat: params.pickupLat,
+      lng: params.pickupLng,
+      radiusKm: 500,
       limit: 10,
     });
   }

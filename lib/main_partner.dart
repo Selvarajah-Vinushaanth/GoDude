@@ -101,6 +101,7 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
   CustomerProfile? _profile;
   List<ActivityBooking> _bookings = [];
   final List<ActivityBooking> _incomingRestaurantOrders = [];
+  int _driverOfferSignal = 0;
   String? _toastMessage;
 
   @override
@@ -147,26 +148,31 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
       final boot = results[2] as BootstrapPayload?;
       final effectiveRole = profile.role;
 
+      final wasAlreadyAuthed = _authenticated;
       if (!mounted) return;
       setState(() {
         if (boot != null) _locations = boot.locations;
         _profile = profile;
         _bookings = bookings;
         _authenticated = true;
-        if (effectiveRole == 'merchant') {
-          _activeTab = PartnerTab.restaurant;
-        } else if (effectiveRole == 'driver') {
-          _activeTab = PartnerTab.driver;
-        } else if (preferredRole == 'merchant') {
-          _activeTab = PartnerTab.restaurant;
-        } else if (effectiveRole == 'partner' || effectiveRole == 'admin') {
-          _activeTab = PartnerTab.driver;
-        } else {
-          _activeTab = PartnerTab.account;
+        if (!wasAlreadyAuthed || preferredRole != null) {
+          if (effectiveRole == 'merchant') {
+            _activeTab = PartnerTab.restaurant;
+          } else if (effectiveRole == 'driver') {
+            _activeTab = PartnerTab.driver;
+          } else if (preferredRole == 'merchant') {
+            _activeTab = PartnerTab.restaurant;
+          } else if (effectiveRole == 'partner' || effectiveRole == 'admin') {
+            _activeTab = PartnerTab.driver;
+          } else {
+            _activeTab = PartnerTab.account;
+          }
         }
       });
 
-      _connectSocket();
+      if (!_socketService.isConnected) {
+        _connectSocket();
+      }
     } catch (e) {
       if (e is ApiException && (e.statusCode == 401 || e.statusCode == 403)) {
         await _apiClient.clearSession();
@@ -189,6 +195,9 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
         if (mounted) setState(() => _socketConnected = c);
       },
       onDriverRideOffer: (offer) {
+        if (mounted) {
+          setState(() => _driverOfferSignal++);
+        }
         _showToast(
             'New Ride/Courier Offer ${offer['bookingId']} (${offer['distanceToPickupKm']} km)');
       },
@@ -436,24 +445,37 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
             ? (_canAccessDriver ? PartnerTab.driver : PartnerTab.account)
             : _activeTab;
 
-    switch (resolvedTab) {
-      case PartnerTab.driver:
-        return DriverModeView(
-          apiClient: _apiClient,
-          socketService: _socketService,
-          locationService: _locationService,
-          profile: profile,
-          locations: _locations,
-          onProfileUpdated: _loadPartnerWorkspace,
-          onBackHome: () => setState(() => _activeTab = PartnerTab.account),
-        );
-      case PartnerTab.restaurant:
-        return RestaurantModeView(
-          apiClient: _apiClient,
-          liveIncomingOrders: _incomingRestaurantOrders,
-        );
-      case PartnerTab.history:
-        return ActivityView(
+    final tabIndex = switch (resolvedTab) {
+      PartnerTab.driver => 0,
+      PartnerTab.restaurant => 1,
+      PartnerTab.history => 2,
+      PartnerTab.account => 3,
+    };
+    final l10n = LocaleController.instance;
+
+    return IndexedStack(
+      index: tabIndex,
+      children: [
+        _canAccessDriver
+            ? DriverModeView(
+                apiClient: _apiClient,
+                socketService: _socketService,
+                locationService: _locationService,
+                profile: profile,
+                locations: _locations,
+                liveOfferSignal: _driverOfferSignal,
+                onProfileUpdated: _loadPartnerWorkspace,
+                onBackHome: () =>
+                    setState(() => _activeTab = PartnerTab.account),
+              )
+            : const SizedBox.shrink(),
+        _canAccessRestaurant
+            ? RestaurantModeView(
+                apiClient: _apiClient,
+                liveIncomingOrders: _incomingRestaurantOrders,
+              )
+            : const SizedBox.shrink(),
+        ActivityView(
           bookings: _bookings,
           currentLocation: _locations.isNotEmpty ? _locations.first : null,
           onCancelBooking: (id) async {
@@ -464,10 +486,8 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
             _activeTab =
                 _canAccessDriver ? PartnerTab.driver : PartnerTab.restaurant;
           }),
-        );
-      case PartnerTab.account:
-        final l10n = LocaleController.instance;
-        return SafeArea(
+        ),
+        SafeArea(
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
@@ -652,8 +672,9 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
               ),
             ],
           ),
-        );
-    }
+        ),
+      ],
+    );
   }
 
   Widget _buildBottomNav() {

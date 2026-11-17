@@ -565,4 +565,88 @@ void main() {
     expect(find.textContaining('Driver Assigned · Heading to pickup'), findsOneWidget);
     expect(find.textContaining('Suresh Kumar'), findsOneWidget);
   });
+
+  testWidgets('Partner History (isPartnerMode) hides Active customer Cancel & Refund card and hides Order Food / Book Ride buttons',
+      (WidgetTester tester) async {
+    final activeRide = ActivityBooking(
+      id: 'RID-GD-ACTIVE1',
+      serviceType: 'Ride Booking',
+      bookingMode: 'p2p',
+      title: 'Ride · Scooter / Bike',
+      subtitle: 'Jaffna → Nallur',
+      createdAt: 'Nov 17, 7:30 PM',
+      status: 'On the Way',
+      paymentMethod: 'Cash',
+      paymentStatus: 'Paid (Verified)',
+      pickupAddress: 'Jaffna Town',
+      pickupLat: 9.6615,
+      pickupLng: 80.0255,
+      destinationAddress: 'Nallur Kovil',
+      destLat: 9.6744,
+      destLng: 80.0294,
+      vehicleType: 'bike',
+      subtotalLKR: 320,
+      deliveryOrServiceFeeLKR: 0,
+      discountLKR: 0,
+      totalPaidLKR: 320,
+      savingsEarnedLKR: 32,
+      etaMins: 4,
+      distanceKm: 2.2,
+      itemsSummary: const ['Mode: Point-to-Point'],
+      progressStep: 4,
+    );
+
+    final completedRide = ActivityBooking(
+      id: 'RID-GD-DONE1',
+      serviceType: 'Ride Booking',
+      bookingMode: 'p2p',
+      title: 'Ride · Tuk-Tuk',
+      subtitle: 'Jaffna → Manipay',
+      createdAt: 'Nov 17, 6:00 PM',
+      status: 'Completed',
+      paymentMethod: 'Cash',
+      paymentStatus: 'Paid (Verified)',
+      pickupAddress: 'Jaffna Town',
+      destinationAddress: 'Manipay',
+      vehicleType: 'tuktuk',
+      subtotalLKR: 642,
+      deliveryOrServiceFeeLKR: 0,
+      discountLKR: 0,
+      totalPaidLKR: 642,
+      savingsEarnedLKR: 64,
+      etaMins: 0,
+      distanceKm: 9.2,
+      itemsSummary: const ['Mode: Point-to-Point'],
+      progressStep: 5,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ActivityView(
+            bookings: [activeRide, completedRide],
+            currentLocation: _testLocations.first,
+            isPartnerMode: true,
+            onCancelBooking: (_) {},
+            onBookNewService: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Active ride card and Cancel & Refund must NOT appear in Partner History
+    expect(find.text('RID-GD-ACTIVE1'), findsNothing);
+    expect(find.text('Cancel & Refund'), findsNothing);
+    expect(find.text('Active (0)'), findsNothing);
+    expect(find.text('Partner Trip History'), findsOneWidget);
+    expect(find.text('RID-GD-DONE1'), findsOneWidget);
+
+    // Switch to Cancelled (empty) -> Order Food & Book Ride must NOT appear
+    await tester.tap(find.text('Cancelled'));
+    await tester.pumpAndSettle();
+    expect(find.text('No bookings found under this filter'), findsOneWidget);
+    expect(find.text('Order Food'), findsNothing);
+    expect(find.text('Book Ride'), findsNothing);
+  });
 }

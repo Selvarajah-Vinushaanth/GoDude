@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'components/visual_assets.dart';
 import 'l10n/app_localizations.dart';
@@ -493,6 +494,7 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
         ActivityView(
           bookings: _bookings,
           currentLocation: _locations.isNotEmpty ? _locations.first : null,
+          isPartnerMode: true,
           onCancelBooking: (id) async {
             await _apiClient.cancelBooking(id);
             await _loadPartnerWorkspace();
@@ -720,7 +722,12 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
     final sel = _activeTab == tab;
     return Expanded(
       child: InkWell(
-        onTap: () => setState(() => _activeTab = tab),
+        onTap: () {
+          setState(() => _activeTab = tab);
+          if (tab == PartnerTab.history) {
+            unawaited(_loadPartnerWorkspace());
+          }
+        },
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [

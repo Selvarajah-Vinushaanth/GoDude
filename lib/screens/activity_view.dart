@@ -12,6 +12,7 @@ class ActivityView extends StatefulWidget {
   final void Function(String bookingId, int rating)? onRateBooking;
   final Future<void> Function()? onRefreshBookings;
   final Function(ActiveServiceView service) onBookNewService;
+  final bool isPartnerMode;
 
   const ActivityView({
     super.key,
@@ -21,6 +22,7 @@ class ActivityView extends StatefulWidget {
     this.onRateBooking,
     this.onRefreshBookings,
     required this.onBookNewService,
+    this.isPartnerMode = false,
   });
 
   @override
@@ -84,19 +86,25 @@ class _ActivityViewState extends State<ActivityView> {
     final seenIds = <String>{};
     final uniqueBookings = <ActivityBooking>[];
     for (final b in widget.bookings) {
+      if (widget.isPartnerMode && _isBookingActive(b)) {
+        // Active trips are managed in Driver / Restaurant Console; History shows finished trips only
+        continue;
+      }
       if (seenIds.add(b.id)) {
         uniqueBookings.add(b);
       }
     }
 
     final activeCount = uniqueBookings.where(_isBookingActive).length;
+    final effectiveFilter =
+        (widget.isPartnerMode && _filter == 'active') ? 'all' : _filter;
 
     final filtered = uniqueBookings.where((b) {
-      if (_filter == 'active') return _isBookingActive(b);
-      if (_filter == 'completed') {
+      if (effectiveFilter == 'active') return _isBookingActive(b);
+      if (effectiveFilter == 'completed') {
         return b.status == 'Delivered' || b.status == 'Completed';
       }
-      if (_filter == 'cancelled') return b.status == 'Cancelled';
+      if (effectiveFilter == 'cancelled') return b.status == 'Cancelled';
       return true;
     }).toList();
 
@@ -126,20 +134,24 @@ class _ActivityViewState extends State<ActivityView> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Column(
+                      Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Activity Hub',
-                            style: TextStyle(
+                            widget.isPartnerMode
+                                ? 'Partner Trip History'
+                                : 'Activity Hub',
+                            style: const TextStyle(
                               color: Colors.white,
                               fontSize: 18,
                               fontWeight: FontWeight.w900,
                             ),
                           ),
                           Text(
-                            'Live food deliveries, passenger rides & courier parcels',
-                            style: TextStyle(
+                            widget.isPartnerMode
+                                ? 'Completed & cancelled rides, parcels & deliveries'
+                                : 'Live food deliveries, passenger rides & courier parcels',
+                            style: const TextStyle(
                               color: AppTheme.skyBlue,
                               fontSize: 11,
                             ),
@@ -170,7 +182,9 @@ class _ActivityViewState extends State<ActivityView> {
                                       .withValues(alpha: 0.4)),
                             ),
                             child: Text(
-                              '$activeCount Active',
+                              widget.isPartnerMode
+                                  ? '${uniqueBookings.length} Trips'
+                                  : '$activeCount Active',
                               style: const TextStyle(
                                 color: AppTheme.foodYellow,
                                 fontSize: 11,
@@ -192,7 +206,8 @@ class _ActivityViewState extends State<ActivityView> {
                     child: Row(
                       children: [
                         _buildFilterTab('all', 'All (${uniqueBookings.length})'),
-                        _buildFilterTab('active', 'Active ($activeCount)'),
+                        if (!widget.isPartnerMode)
+                          _buildFilterTab('active', 'Active ($activeCount)'),
                         _buildFilterTab('completed', 'Done'),
                         _buildFilterTab('cancelled', 'Cancelled'),
                       ],
@@ -261,37 +276,41 @@ class _ActivityViewState extends State<ActivityView> {
                           ),
                         ),
                         const SizedBox(height: 6),
-                        const Text(
-                          'Your live ride and food delivery history will appear here.',
+                        Text(
+                          widget.isPartnerMode
+                              ? 'Your completed and cancelled partner trips will appear here.'
+                              : 'Your live ride and food delivery history will appear here.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(
+                          style: const TextStyle(
                               fontSize: 11, color: AppTheme.slate500),
                         ),
-                        const SizedBox(height: 16),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            ElevatedButton(
-                              onPressed: () => widget
-                                  .onBookNewService(ActiveServiceView.foods),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.foodGreen,
-                                foregroundColor: Colors.white,
+                        if (!widget.isPartnerMode) ...[
+                          const SizedBox(height: 16),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              ElevatedButton(
+                                onPressed: () => widget
+                                    .onBookNewService(ActiveServiceView.foods),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppTheme.foodGreen,
+                                  foregroundColor: Colors.white,
+                                ),
+                                child: const Text('Order Food'),
                               ),
-                              child: const Text('Order Food'),
-                            ),
-                            const SizedBox(width: 10),
-                            ElevatedButton(
-                              onPressed: () => widget
-                                  .onBookNewService(ActiveServiceView.pickdrop),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.primaryBlue,
-                                foregroundColor: Colors.white,
+                              const SizedBox(width: 10),
+                              ElevatedButton(
+                                onPressed: () => widget
+                                    .onBookNewService(ActiveServiceView.pickdrop),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppTheme.primaryBlue,
+                                  foregroundColor: Colors.white,
+                                ),
+                                child: const Text('Book Ride'),
                               ),
-                              child: const Text('Book Ride'),
-                            ),
-                          ],
-                        ),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -444,7 +463,7 @@ class _ActivityViewState extends State<ActivityView> {
                               ),
                             ),
 
-                            if (isActive) ...[
+                            if (isActive && !widget.isPartnerMode) ...[
                               if (originPin != null) ...[
                                 const SizedBox(height: 12),
                                 LiveRouteMap(
@@ -589,6 +608,7 @@ class _ActivityViewState extends State<ActivityView> {
 
                             if ((b.status == 'Completed' ||
                                     b.status == 'Delivered') &&
+                                !widget.isPartnerMode &&
                                 b.customerRating == null &&
                                 widget.onRateBooking != null) ...[
                               const SizedBox(height: 10),
@@ -625,29 +645,49 @@ class _ActivityViewState extends State<ActivityView> {
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Text(
-                                  'Total Paid: LKR ${formatLKR(b.totalPaidLKR)}',
+                                  widget.isPartnerMode
+                                      ? 'Trip Fare: LKR ${formatLKR(b.totalPaidLKR)}'
+                                      : 'Total Paid: LKR ${formatLKR(b.totalPaidLKR)}',
                                   style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w900,
                                     color: AppTheme.slate900,
                                   ),
                                 ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFFFF7ED),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    '+LKR ${b.savingsEarnedLKR} Saved',
-                                    style: const TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                      color: AppTheme.savingsOrange,
+                                if (widget.isPartnerMode)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.slate100,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      '${b.distanceKm.toStringAsFixed(1)} km · ${b.paymentMethod}',
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                        color: AppTheme.slate600,
+                                      ),
+                                    ),
+                                  )
+                                else
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFFF7ED),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      '+LKR ${b.savingsEarnedLKR} Saved',
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                        color: AppTheme.savingsOrange,
+                                      ),
                                     ),
                                   ),
-                                ),
                               ],
                             ),
                           ],

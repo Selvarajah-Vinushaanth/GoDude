@@ -429,3 +429,50 @@ test('Islandwide bootstrap includes Jaffna and /api/auth/google validates ID tok
   });
   assert.equal(badGoogle.status, 401);
 });
+
+test('IDOR protection blocks unauthorized users from viewing other users bookings or GPS breadcrumbs', async () => {
+  const victimPhone = `+9477${Math.floor(1000000 + Math.random() * 8999999)}`;
+  const attackerPhone = `+9477${Math.floor(1000000 + Math.random() * 8999999)}`;
+
+  const otp1 = await api('/api/auth/request-otp', {
+    method: 'POST',
+    body: { phone: victimPhone },
+  });
+  const auth1 = await api('/api/auth/verify-otp', {
+    method: 'POST',
+    body: { phone: victimPhone, otp: otp1.json.devOtp, role: 'customer' },
+  });
+  const victimToken = auth1.json.accessToken as string;
+
+  const otp2 = await api('/api/auth/request-otp', {
+    method: 'POST',
+    body: { phone: attackerPhone },
+  });
+  const auth2 = await api('/api/auth/verify-otp', {
+    method: 'POST',
+    body: { phone: attackerPhone, otp: otp2.json.devOtp, role: 'customer' },
+  });
+  const attackerToken = auth2.json.accessToken as string;
+
+  const ride = await api('/api/rides', {
+    method: 'POST',
+    token: victimToken,
+    body: {
+      bookingMode: 'flexible',
+      isParcel: false,
+      vehicleType: 'tuktuk',
+      pickupAddress: 'Jaffna Town',
+      pickupLat: 9.6615,
+      pickupLng: 80.0255,
+      paymentMethod: 'Cash',
+    },
+  });
+  assert.equal(ride.status, 201);
+  const bookingId = (ride.json.booking as { id: string }).id;
+
+  const stolenBooking = await api(`/api/bookings/${bookingId}`, { token: attackerToken });
+  assert.equal(stolenBooking.status, 403);
+
+  const stolenCrumbs = await api(`/api/rides/${bookingId}/breadcrumbs`, { token: attackerToken });
+  assert.equal(stolenCrumbs.status, 403);
+});

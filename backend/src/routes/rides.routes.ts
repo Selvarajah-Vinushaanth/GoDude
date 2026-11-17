@@ -126,16 +126,41 @@ ridesRouter.get('/bookings', async (req: AuthenticatedRequest, res) => {
   res.json({ bookings });
 });
 
+async function canAccessBooking(bookingId: string, userId: string): Promise<boolean> {
+  const res = await query<{ ok: number }>(
+    `SELECT 1 AS ok
+     FROM bookings b
+     LEFT JOIN drivers d ON d.id = b.driver_id
+     LEFT JOIN restaurants r ON r.id = b.restaurant_id
+     WHERE b.id = $1
+       AND (b.customer_id = $2 OR d.user_id = $2 OR r.owner_user_id = $2)
+     LIMIT 1`,
+    [bookingId, userId]
+  );
+  return (res.rowCount ?? 0) > 0;
+}
+
 ridesRouter.get('/bookings/:id', async (req: AuthenticatedRequest, res) => {
-  const booking = await getBookingByIdForApi(String(req.params.id));
+  const bookingId = String(req.params.id);
+  const booking = await getBookingByIdForApi(bookingId);
   if (!booking) {
     res.status(404).json({ error: 'Booking not found' });
+    return;
+  }
+  if (!(await canAccessBooking(bookingId, req.user!.sub))) {
+    res.status(403).json({ error: 'Forbidden: booking access denied' });
     return;
   }
   res.json({ booking });
 });
 
 ridesRouter.get('/rides/:id/breadcrumbs', async (req: AuthenticatedRequest, res) => {
+  const bookingId = String(req.params.id);
+  if (!(await canAccessBooking(bookingId, req.user!.sub))) {
+    res.status(403).json({ error: 'Forbidden: ride breadcrumbs access denied' });
+    return;
+  }
+
   const rows = await query<{
     lat: number;
     lng: number;
@@ -148,7 +173,7 @@ ridesRouter.get('/rides/:id/breadcrumbs', async (req: AuthenticatedRequest, res)
      FROM ride_gps_breadcrumbs
      WHERE booking_id = $1
      ORDER BY id ASC`,
-    [String(req.params.id)]
+    [bookingId]
   );
 
   res.json({

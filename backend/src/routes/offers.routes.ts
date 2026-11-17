@@ -33,7 +33,7 @@ const createOfferSchema = z.object({
   title: z.string().min(3).max(120),
   businessName: z.string().min(2).max(100),
   category: z.enum(['Restaurants', 'Hotels & Stays', 'Local Businesses', 'Ride Deals']),
-  city: z.enum(['All Sri Lanka', 'Colombo', 'Kandy', 'Galle', 'Negombo']),
+  city: z.string().min(2).max(60),
   discountLabel: z.string().min(2).max(30),
   promoCode: z.string().min(3).max(24),
   description: z.string().max(300).optional().default('Exclusive deal on GO dUDe.'),

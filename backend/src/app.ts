@@ -37,7 +37,14 @@ export function createApp() {
 
   const authLimiter = rateLimit({
     windowMs: 60_000,
-    max: 30,
+    max: 15,
+    standardHeaders: true,
+    legacyHeaders: false,
+  });
+
+  const apiLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 300,
     standardHeaders: true,
     legacyHeaders: false,
   });
@@ -67,6 +74,7 @@ export function createApp() {
   });
 
   app.use('/api/auth', authLimiter, authRouter);
+  app.use('/api', apiLimiter);
   app.use('/api', bootstrapRouter);
   app.use('/api', profileRouter);
   app.use('/api', ridesRouter);

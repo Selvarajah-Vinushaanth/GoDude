@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:godude_app/services/location_service.dart';
 import 'package:godude_app/types/godude.dart';
 import 'package:godude_app/utils/calculations.dart';
 
@@ -195,5 +196,23 @@ void main() {
     expect(summary.totalBalanceLKR, 300);
     expect(summary.currentMonthSavedLKR, 500);
     expect(summary.totalDonatedLKR, 200);
+  });
+
+  test('parseVehicleTypeId normalizes aliases consistently', () {
+    expect(parseVehicleTypeId('motorbike'), VehicleTypeId.bike);
+    expect(parseVehicleTypeId('scooter'), VehicleTypeId.bike);
+    expect(parseVehicleTypeId('bicycle'), VehicleTypeId.bike);
+    expect(parseVehicleTypeId('Three-Wheeler'), VehicleTypeId.tuktuk);
+    expect(parseVehicleTypeId('auto'), VehicleTypeId.tuktuk);
+    expect(parseVehicleTypeId('tuk-tuk'), VehicleTypeId.tuktuk);
+    expect(parseVehicleTypeId('AC Sedan'), VehicleTypeId.car);
+    expect(parseVehicleTypeId('car'), VehicleTypeId.car);
+  });
+
+  test('GpsFix validates real Earth coordinates and rejects (0,0)', () {
+    expect(const GpsFix(lat: 9.6615, lng: 80.0255).isValidCoordinate, true);
+    expect(const GpsFix(lat: 6.9147, lng: 79.8501).isValidCoordinate, true);
+    expect(const GpsFix(lat: 0.0, lng: 0.0).isValidCoordinate, false);
+    expect(const GpsFix(lat: 95.0, lng: 80.0).isValidCoordinate, false);
   });
 }

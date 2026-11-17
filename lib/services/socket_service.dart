@@ -12,6 +12,8 @@ class SocketService {
     String accessToken, {
     void Function(Map<String, dynamic> booking)? onBookingStatusUpdated,
     void Function(Map<String, dynamic> telemetry)? onBookingLocationUpdated,
+    void Function(Map<String, dynamic> requested)? onBookingDriverRequested,
+    void Function(Map<String, dynamic> unavailable)? onDriverUnavailable,
     void Function(Map<String, dynamic> offer)? onDriverRideOffer,
     void Function(Map<String, dynamic> closed)? onDriverRideOfferClosed,
     void Function(Map<String, dynamic> order)? onMerchantOrderNew,
@@ -49,6 +51,18 @@ class SocketService {
     socket.on('booking:location:updated', (data) {
       if (data is Map) {
         onBookingLocationUpdated?.call(Map<String, dynamic>.from(data));
+      }
+    });
+
+    socket.on('booking:driver:requested', (data) {
+      if (data is Map) {
+        onBookingDriverRequested?.call(Map<String, dynamic>.from(data));
+      }
+    });
+
+    socket.on('driver:unavailable', (data) {
+      if (data is Map) {
+        onDriverUnavailable?.call(Map<String, dynamic>.from(data));
       }
     });
 

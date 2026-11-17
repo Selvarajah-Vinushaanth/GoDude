@@ -2,6 +2,17 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
+function parseRadiiKm(raw: string | undefined): number[] {
+  const parsed = (raw ?? '2,5,10,20')
+    .split(',')
+    .map((s) => Number(s.trim()))
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .sort((a, b) => a - b);
+  return parsed.length > 0 ? parsed : [2, 5, 10, 20];
+}
+
+const dispatchRadiiKm = parseRadiiKm(process.env.DISPATCH_RADII_KM);
+
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: Number(process.env.PORT ?? 4000),
@@ -27,4 +38,11 @@ export const env = {
   googleClientId: process.env.GOOGLE_CLIENT_ID ?? '',
   runMigrationsOnStart: (process.env.RUN_MIGRATIONS_ON_START ?? 'true') === 'true',
   runSeedOnStart: (process.env.RUN_SEED_ON_START ?? 'true') === 'true',
+  dispatchRadiiKm,
+  dispatchMaxRadiusKm: Number(
+    process.env.DISPATCH_MAX_RADIUS_KM ?? dispatchRadiiKm[dispatchRadiiKm.length - 1]
+  ),
+  driverOfferTimeoutSeconds: Number(process.env.DRIVER_OFFER_TIMEOUT_SECONDS ?? 20),
+  driverLocationMaxAgeSeconds: Number(process.env.DRIVER_LOCATION_MAX_AGE_SECONDS ?? 180),
+  dispatchSweepIntervalMs: Number(process.env.DISPATCH_SWEEP_INTERVAL_MS ?? 4000),
 };

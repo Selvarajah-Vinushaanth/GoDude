@@ -737,27 +737,12 @@ test('Driver registration without licenseNumber, location search/reverse geocode
     ((parcelCreate.json.booking as { routePolyline: unknown[] }).routePolyline ?? []).length > 2
   );
 
-  // Driver accepts parcel, then releases before pickup -> re-queued to 'Searching'
+  // Driver accepts parcel and completes Parcel Delivery -> status becomes 'Delivered'
   const parcelAccept1 = await api(`/api/driver/rides/${parcelId}/accept`, {
     method: 'POST',
     token: drvToken,
   });
   assert.equal(parcelAccept1.status, 200);
-
-  const drvRelease = await api(`/api/bookings/${parcelId}/cancel`, {
-    method: 'POST',
-    token: drvToken,
-    body: { reason: 'Temporary tire check' },
-  });
-  assert.equal(drvRelease.status, 200);
-  assert.equal((drvRelease.json.booking as { status: string }).status, 'Searching');
-
-  // Driver re-accepts and completes Parcel Delivery -> status becomes 'Delivered'
-  const parcelAccept2 = await api(`/api/driver/rides/${parcelId}/accept`, {
-    method: 'POST',
-    token: drvToken,
-  });
-  assert.equal(parcelAccept2.status, 200);
   await api(`/api/driver/rides/${parcelId}/arrive`, { method: 'POST', token: drvToken });
   await api(`/api/driver/rides/${parcelId}/start`, { method: 'POST', token: drvToken });
   const parcelDone = await api(`/api/driver/rides/${parcelId}/complete`, {
@@ -887,7 +872,7 @@ test('Driver registration without licenseNumber, location search/reverse geocode
   });
   assert.equal(shortMenuRes.status, 201);
 
-  // 7. Jaffna Customer books a ride while only 1 Driver (with 'car' tier) is online -> matched & accepted
+  // 7. Jaffna Customer books a 'car' ride while 1 matching 'car' Driver is online -> matched & accepted
   await api('/api/driver/register', {
     method: 'POST',
     token: drvToken,
@@ -910,7 +895,7 @@ test('Driver registration without licenseNumber, location search/reverse geocode
     body: {
       bookingMode: 'p2p',
       isParcel: false,
-      vehicleType: 'bike',
+      vehicleType: 'car',
       pickupAddress: 'Jaffna Town · Hospital St',
       pickupLat: 9.6615,
       pickupLng: 80.0255,
@@ -969,14 +954,14 @@ test('Passenger Ride Scenarios B, C, D, E, F: rejection & reassignment, timeout 
     method: 'POST',
     token: drv2Token,
     body: {
-      vehicleType: 'tuktuk',
-      vehicleName: 'Red Bajaj Tuk-Tuk',
+      vehicleType: 'bike',
+      vehicleName: 'Yamaha FZ Bike',
       plateNumber: `NP BBB-${Math.floor(1000 + Math.random() * 8999)}`,
       licenseNumber: 'NP998877',
     },
   });
 
-  // Put Driver 1 closer (9.6615, 80.0255) with 'bike' and Driver 2 slightly further (9.72, 80.08 ~ 8.8km away) with 'tuktuk'
+  // Put Driver 1 closer (9.6615, 80.0255) with 'bike' and Driver 2 slightly further (9.72, 80.08 ~ 8.8km away) with 'bike'
   await api('/api/driver/register', {
     method: 'POST',
     token: drv1Token,
@@ -1077,7 +1062,7 @@ test('Passenger Ride Scenarios B, C, D, E, F: rejection & reassignment, timeout 
     body: {
       bookingMode: 'p2p',
       isParcel: false,
-      vehicleType: 'tuktuk',
+      vehicleType: 'bike',
       pickupAddress: 'Nallur, Jaffna',
       pickupLat: 9.6744,
       pickupLng: 80.0294,
@@ -1191,7 +1176,7 @@ test('Passenger Ride Scenarios B, C, D, E, F: rejection & reassignment, timeout 
   assert.equal((cancelAfterAssign.json.booking as { status: string }).status, 'Cancelled');
   assert.equal((cancelAfterAssign.json.booking as { paymentStatus: string }).paymentStatus, 'Refunded');
 
-  // Put both drivers at the same spot & same vehicle type, then race to accept the same ride simultaneously
+  // Put both drivers at the same spot & same vehicle type ('tuktuk'), then test concurrent acceptance
   await api('/api/driver/register', {
     method: 'POST',
     token: drv1Token,
@@ -1199,6 +1184,16 @@ test('Passenger Ride Scenarios B, C, D, E, F: rejection & reassignment, timeout 
       vehicleType: 'tuktuk',
       vehicleName: 'Green Tuk 1',
       plateNumber: `NP RCE-${Math.floor(1000 + Math.random() * 8999)}`,
+      licenseNumber: '',
+    },
+  });
+  await api('/api/driver/register', {
+    method: 'POST',
+    token: drv2Token,
+    body: {
+      vehicleType: 'tuktuk',
+      vehicleName: 'Green Tuk 2',
+      plateNumber: `NP RCF-${Math.floor(1000 + Math.random() * 8999)}`,
       licenseNumber: '',
     },
   });

@@ -27,11 +27,19 @@ adminRouter.get('/overview', async (_req: AuthenticatedRequest, res) => {
       query<{ role: string; count: string }>(
         `SELECT role, COUNT(*)::text AS count FROM users GROUP BY role`
       ),
-      query<{ total: string; online: string; available: string }>(
+      query<{
+        total: string;
+        online: string;
+        available: string;
+        reserved: string;
+        on_trip: string;
+      }>(
         `SELECT
            COUNT(*)::text AS total,
            COUNT(*) FILTER (WHERE is_online = TRUE)::text AS online,
-           COUNT(*) FILTER (WHERE is_online = TRUE AND is_available = TRUE)::text AS available
+           COUNT(*) FILTER (WHERE is_online = TRUE AND is_available = TRUE AND driver_state = 'AVAILABLE')::text AS available,
+           COUNT(*) FILTER (WHERE driver_state = 'RESERVED')::text AS reserved,
+           COUNT(*) FILTER (WHERE driver_state = 'ON_TRIP')::text AS on_trip
          FROM drivers`
       ),
       query<{ total: string; open_count: string }>(
@@ -67,7 +75,8 @@ adminRouter.get('/overview', async (_req: AuthenticatedRequest, res) => {
       ),
       query(
         `SELECT d.id, d.user_id, u.full_name, u.phone, d.vehicle_type, d.vehicle_name,
-                d.plate_number, d.is_online, d.is_available, d.rating, d.total_trips,
+                d.plate_number, d.is_online, d.is_available, d.driver_state,
+                d.vehicle_approved, d.operating_city, d.rating, d.total_trips,
                 d.current_lat, d.current_lng, d.last_location_at
          FROM drivers d
          JOIN users u ON u.id = d.user_id
@@ -85,6 +94,7 @@ adminRouter.get('/overview', async (_req: AuthenticatedRequest, res) => {
         `SELECT id, customer_id, driver_id, restaurant_id, service_type, booking_mode,
                 title, status, payment_method, payment_status, pickup_address,
                 destination_address, total_paid_lkr, savings_earned_lkr,
+                search_radius_km, no_driver_reason,
                 cancelled_reason, created_at
          FROM bookings
          ORDER BY created_at DESC

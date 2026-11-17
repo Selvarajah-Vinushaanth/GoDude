@@ -498,6 +498,7 @@ class ApiClient {
     String? parcelNote,
     required String paymentMethod,
     String? promoCode,
+    String? idempotencyKey,
   }) async {
     final res = await _request(
       'POST',
@@ -516,7 +517,17 @@ class ApiClient {
           'parcelNote': parcelNote,
         'paymentMethod': paymentMethod,
         if (promoCode != null && promoCode.isNotEmpty) 'promoCode': promoCode,
+        if (idempotencyKey != null && idempotencyKey.isNotEmpty)
+          'idempotencyKey': idempotencyKey,
       },
+    );
+    return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
+  }
+
+  Future<ActivityBooking> retryRideDispatch(String bookingId) async {
+    final res = await _request(
+      'POST',
+      '/api/rides/$bookingId/retry-dispatch',
     );
     return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
   }
@@ -583,11 +594,39 @@ class ApiClient {
     required bool isOnline,
     double? lat,
     double? lng,
+    double? accuracyM,
   }) async {
     await _request(
       'PATCH',
       '/api/driver/availability',
-      body: {'isOnline': isOnline, 'lat': ?lat, 'lng': ?lng},
+      body: {
+        'isOnline': isOnline,
+        'lat': ?lat,
+        'lng': ?lng,
+        'accuracyM': ?accuracyM,
+      },
+    );
+  }
+
+  Future<void> sendDriverLocation({
+    required double lat,
+    required double lng,
+    double heading = 0,
+    double speedKmh = 0,
+    double accuracyM = 10,
+    String? bookingId,
+  }) async {
+    await _request(
+      'POST',
+      '/api/driver/location',
+      body: {
+        'lat': lat,
+        'lng': lng,
+        'heading': heading,
+        'speedKmh': speedKmh,
+        'accuracyM': accuracyM,
+        'bookingId': ?bookingId,
+      },
     );
   }
 

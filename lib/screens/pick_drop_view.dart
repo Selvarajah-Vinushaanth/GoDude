@@ -63,6 +63,7 @@ class _PickDropViewState extends State<PickDropView> {
   bool _isConfirmingPayment = false;
   String? _errorMsg;
   ActivityBooking? _completedBookingReceipt;
+  String? _activeBookingIdempotencyKey;
 
   @override
   void initState() {
@@ -446,6 +447,8 @@ class _PickDropViewState extends State<PickDropView> {
     setState(() {
       _isConfirmingPayment = true;
       _errorMsg = null;
+      _activeBookingIdempotencyKey ??=
+          'ride-${DateTime.now().microsecondsSinceEpoch}-${_selectedVehicle.id.name}';
     });
 
     try {
@@ -461,6 +464,7 @@ class _PickDropViewState extends State<PickDropView> {
         destLng: _bookingMode == 'p2p' ? _destLoc.lng : null,
         parcelNote: _isParcel ? _parcelNoteController.text.trim() : null,
         paymentMethod: _paymentMethod,
+        idempotencyKey: _activeBookingIdempotencyKey,
       );
 
       widget.socketService?.subscribeToBooking(booking.id);
@@ -469,6 +473,7 @@ class _PickDropViewState extends State<PickDropView> {
       if (!mounted) return;
       setState(() {
         _isConfirmingPayment = false;
+        _activeBookingIdempotencyKey = null;
         _completedBookingReceipt = booking;
       });
     } catch (e) {

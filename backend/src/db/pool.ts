@@ -1,6 +1,8 @@
 import { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
 import { env } from '../config/env.js';
 
+export type { PoolClient };
+
 export const pool = new Pool({
   connectionString: env.databaseUrl,
   max: 20,

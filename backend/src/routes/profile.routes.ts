@@ -52,6 +52,9 @@ async function buildFullProfile(userId: string) {
       plate_number: string;
       is_online: boolean;
       is_available: boolean;
+      driver_state: string;
+      vehicle_approved: boolean;
+      operating_city: string | null;
       rating: string;
       total_trips: number;
     }>('SELECT * FROM drivers WHERE user_id = $1', [userId]),
@@ -108,6 +111,9 @@ async function buildFullProfile(userId: string) {
           plateNumber: d.plate_number,
           isOnline: d.is_online,
           isAvailable: d.is_available,
+          driverState: d.driver_state,
+          vehicleApproved: d.vehicle_approved,
+          operatingCity: d.operating_city,
           rating: Number(d.rating),
           totalTrips: Number(d.total_trips),
         }

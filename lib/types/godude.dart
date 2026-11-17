@@ -5,11 +5,31 @@ enum ActiveServiceView { none, foods, pickdrop, savings, driver }
 enum VehicleTypeId { bike, tuktuk, car }
 
 VehicleTypeId parseVehicleTypeId(String raw) {
-  switch (raw) {
+  final normalized = raw.trim().toLowerCase().replaceAll(RegExp(r'[\s-]+'), '_');
+  switch (normalized) {
     case 'tuktuk':
+    case 'tuk_tuk':
+    case 'tuk':
+    case 'three_wheeler':
+    case 'threewheeler':
+    case 'auto':
+    case 'auto_rickshaw':
+    case 'rickshaw':
       return VehicleTypeId.tuktuk;
     case 'car':
+    case 'sedan':
+    case 'ac_car':
+    case 'ac_sedan':
+    case 'mini':
+    case 'cab':
       return VehicleTypeId.car;
+    case 'bike':
+    case 'motorbike':
+    case 'motorcycle':
+    case 'scooter':
+    case 'two_wheeler':
+    case '2w':
+    case 'bicycle':
     default:
       return VehicleTypeId.bike;
   }
@@ -81,6 +101,9 @@ class DriverProfileInfo {
   final String plateNumber;
   bool isOnline;
   bool isAvailable;
+  final String driverState;
+  final bool vehicleApproved;
+  final String? operatingCity;
   final double rating;
   final int totalTrips;
 
@@ -91,6 +114,9 @@ class DriverProfileInfo {
     required this.plateNumber,
     required this.isOnline,
     required this.isAvailable,
+    this.driverState = 'OFFLINE',
+    this.vehicleApproved = true,
+    this.operatingCity,
     required this.rating,
     required this.totalTrips,
   });
@@ -103,6 +129,9 @@ class DriverProfileInfo {
         plateNumber: json['plateNumber'] as String,
         isOnline: json['isOnline'] as bool? ?? false,
         isAvailable: json['isAvailable'] as bool? ?? true,
+        driverState: json['driverState'] as String? ?? 'OFFLINE',
+        vehicleApproved: json['vehicleApproved'] as bool? ?? true,
+        operatingCity: json['operatingCity'] as String?,
         rating: (json['rating'] as num?)?.toDouble() ?? 4.9,
         totalTrips: (json['totalTrips'] as num?)?.toInt() ?? 0,
       );
@@ -490,6 +519,8 @@ class ActivityBooking {
   final List<String>? itemsSummary;
   int progressStep;
   int? customerRating;
+  double? searchRadiusKm;
+  String? noDriverReason;
 
   ActivityBooking({
     required this.id,
@@ -522,6 +553,8 @@ class ActivityBooking {
     this.itemsSummary,
     required this.progressStep,
     this.customerRating,
+    this.searchRadiusKm,
+    this.noDriverReason,
   });
 
   Map<String, dynamic> toJson() => {
@@ -555,6 +588,8 @@ class ActivityBooking {
         'itemsSummary': itemsSummary,
         'progressStep': progressStep,
         'customerRating': customerRating,
+        'searchRadiusKm': searchRadiusKm,
+        'noDriverReason': noDriverReason,
       };
 
   factory ActivityBooking.fromJson(Map<String, dynamic> json) => ActivityBooking(
@@ -596,6 +631,8 @@ class ActivityBooking {
             .toList(),
         progressStep: (json['progressStep'] as num?)?.toInt() ?? 1,
         customerRating: (json['customerRating'] as num?)?.toInt(),
+        searchRadiusKm: (json['searchRadiusKm'] as num?)?.toDouble(),
+        noDriverReason: json['noDriverReason'] as String?,
       );
 }
 

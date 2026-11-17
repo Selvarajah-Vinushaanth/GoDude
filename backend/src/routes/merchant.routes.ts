@@ -461,7 +461,7 @@ merchantRouter.post('/orders/:bookingId/status', async (req: AuthenticatedReques
         await query(
           `INSERT INTO ride_dispatches (booking_id, driver_id, distance_to_pickup_km, status)
            VALUES ($1, $2, $3, 'offered')
-           ON CONFLICT (booking_id, driver_id) DO NOTHING`,
+           ON CONFLICT DO NOTHING`,
           [row.id, d.driverId, d.distanceKm]
         );
         io?.to(`driver:${d.driverId}`).emit('driver:ride:offer', {

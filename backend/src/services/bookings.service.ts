@@ -45,6 +45,8 @@ export interface BookingApiRecord {
   itemsSummary: string[];
   progressStep: number;
   customerRating: number | null;
+  searchRadiusKm: number | null;
+  noDriverReason: string | null;
 }
 
 function formatColomboTimestamp(date: Date): string {
@@ -93,6 +95,8 @@ export async function getBookingByIdForApi(
     items_summary: string[] | null;
     progress_step: number;
     customer_rating: number | null;
+    search_radius_km?: string | number | null;
+    no_driver_reason?: string | null;
     driver_full_name: string | null;
     driver_phone: string | null;
     driver_vehicle_name: string | null;
@@ -172,6 +176,11 @@ export async function getBookingByIdForApi(
     itemsSummary: Array.isArray(row.items_summary) ? row.items_summary : [],
     progressStep: Number(row.progress_step),
     customerRating: row.customer_rating,
+    searchRadiusKm:
+      row.search_radius_km !== undefined && row.search_radius_km !== null
+        ? Number(row.search_radius_km)
+        : null,
+    noDriverReason: row.no_driver_reason ?? null,
   };
 }
 

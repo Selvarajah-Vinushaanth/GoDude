@@ -9,6 +9,7 @@ class ActivityView extends StatefulWidget {
   final List<ActivityBooking> bookings;
   final SriLankaLocation? currentLocation;
   final ValueChanged<String> onCancelBooking;
+  final Future<void> Function(String bookingId)? onRetryDispatch;
   final void Function(String bookingId, int rating)? onRateBooking;
   final Future<void> Function()? onRefreshBookings;
   final Function(ActiveServiceView service) onBookNewService;
@@ -19,6 +20,7 @@ class ActivityView extends StatefulWidget {
     required this.bookings,
     this.currentLocation,
     required this.onCancelBooking,
+    this.onRetryDispatch,
     this.onRateBooking,
     this.onRefreshBookings,
     required this.onBookNewService,
@@ -574,21 +576,65 @@ class _ActivityViewState extends State<ActivityView> {
                                     ],
                                   ),
                                 ),
-                              ] else
+                              ] else ...[
                                 Container(
                                   padding: const EdgeInsets.all(10),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFFFEF3C7),
+                                    color: b.noDriverReason != null
+                                        ? const Color(0xFFFFEDD5)
+                                        : const Color(0xFFFEF3C7),
                                     borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: b.noDriverReason != null
+                                          ? const Color(0xFFFDBA74)
+                                          : const Color(0xFFFDE68A),
+                                    ),
                                   ),
-                                  child: const Text(
-                                    'Dispatching via WebSocket to nearby online drivers...',
-                                    style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.bold,
-                                        color: Color(0xFF92400E)),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Text(
+                                        b.noDriverReason ??
+                                            (b.searchRadiusKm != null &&
+                                                    b.searchRadiusKm! > 0
+                                                ? 'Searching eligible drivers within ${b.searchRadiusKm!.toStringAsFixed(0)} km via WebSocket...'
+                                                : 'Dispatching via WebSocket to nearby eligible drivers...'),
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: b.noDriverReason != null
+                                              ? const Color(0xFF9A3412)
+                                              : const Color(0xFF92400E),
+                                        ),
+                                      ),
+                                      if (b.noDriverReason != null &&
+                                          widget.onRetryDispatch != null) ...[
+                                        const SizedBox(height: 8),
+                                        ElevatedButton.icon(
+                                          onPressed: () =>
+                                              widget.onRetryDispatch!(b.id),
+                                          icon: const Icon(Icons.refresh,
+                                              size: 14),
+                                          label: const Text(
+                                            'Retry Driver Search',
+                                            style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.bold),
+                                          ),
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor:
+                                                AppTheme.primaryBlue,
+                                            foregroundColor: Colors.white,
+                                            padding: const EdgeInsets.symmetric(
+                                                vertical: 8),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ),
+                              ],
                               const SizedBox(height: 10),
                               OutlinedButton(
                                 onPressed: () => widget.onCancelBooking(b.id),

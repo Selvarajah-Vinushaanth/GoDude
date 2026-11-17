@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { normalizeVehicleCategory } from '../config/vehicles.js';
 import { query, withTransaction } from '../db/pool.js';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth.js';
 import {
@@ -9,9 +10,11 @@ import {
 import {
   cancelBooking,
   createRideBooking,
+  dispatchNextDriverForBooking,
   expireTimedOutDispatchOffers,
 } from '../services/dispatch.service.js';
 import {
+  assertValidGpsCoordinates,
   computeRoute,
   findNearbyDrivers,
 } from '../services/geo.service.js';
@@ -34,6 +37,8 @@ const estimateSchema = z.object({
 ridesRouter.post('/rides/estimate', async (req, res) => {
   try {
     const data = estimateSchema.parse(req.body);
+    assertValidGpsCoordinates(data.originLat, data.originLng, 'origin');
+    assertValidGpsCoordinates(data.destLat, data.destLng, 'destination');
     const [route, vehiclesRes, nearby] = await Promise.all([
       computeRoute(data.originLat, data.originLng, data.destLat, data.destLng),
       query<VehicleTierRow>('SELECT * FROM vehicle_types ORDER BY base_fare_lkr ASC'),
@@ -71,30 +76,41 @@ ridesRouter.post('/rides/estimate', async (req, res) => {
 });
 
 ridesRouter.get('/drivers/nearby', async (req, res) => {
-  const lat = Number(req.query.lat);
-  const lng = Number(req.query.lng);
-  const radiusKm = Number(req.query.radiusKm ?? 8);
-  const vehicleType = req.query.vehicleType as string | undefined;
+  try {
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+    const radiusKm = Number(req.query.radiusKm ?? 8);
+    const rawVehicleType = req.query.vehicleType as string | undefined;
 
-  if (Number.isNaN(lat) || Number.isNaN(lng)) {
-    res.status(400).json({ error: 'lat and lng query parameters are required' });
-    return;
+    if (Number.isNaN(lat) || Number.isNaN(lng)) {
+      res.status(400).json({ error: 'lat and lng query parameters are required' });
+      return;
+    }
+
+    assertValidGpsCoordinates(lat, lng, 'query location');
+    const vehicleType = rawVehicleType
+      ? normalizeVehicleCategory(rawVehicleType)
+      : undefined;
+
+    const drivers = await findNearbyDrivers({
+      lat,
+      lng,
+      radiusKm: Number.isNaN(radiusKm) ? 8 : radiusKm,
+      vehicleType,
+    });
+
+    res.json({ drivers });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Invalid nearby driver query',
+    });
   }
-
-  const drivers = await findNearbyDrivers({
-    lat,
-    lng,
-    radiusKm: Number.isNaN(radiusKm) ? 8 : radiusKm,
-    vehicleType: vehicleType || undefined,
-  });
-
-  res.json({ drivers });
 });
 
 const createRideSchema = z.object({
   bookingMode: z.enum(['p2p', 'flexible']),
   isParcel: z.boolean().optional().default(false),
-  vehicleType: z.enum(['bike', 'tuktuk', 'car']),
+  vehicleType: z.string().min(1).max(32),
   pickupAddress: z.string().min(3).max(250),
   pickupLat: z.number().min(-90).max(90),
   pickupLng: z.number().min(-180).max(180),
@@ -104,16 +120,23 @@ const createRideSchema = z.object({
   parcelNote: z.string().max(300).optional(),
   paymentMethod: z.string().min(2).max(60),
   promoCode: z.string().max(40).optional(),
+  idempotencyKey: z.string().min(8).max(120).optional(),
 });
 
 ridesRouter.post('/rides', async (req: AuthenticatedRequest, res) => {
   try {
     const data = createRideSchema.parse(req.body);
+    const canonicalVehicleType = normalizeVehicleCategory(data.vehicleType);
+    const headerIdempotencyKey = req.header('idempotency-key')?.trim();
+    const idempotencyKey = data.idempotencyKey ?? (headerIdempotencyKey || undefined);
+
     const result = await createRideBooking({
       customerId: req.user!.sub,
       ...data,
+      vehicleType: canonicalVehicleType,
+      idempotencyKey,
     });
-    res.status(201).json(result);
+    res.status(result.deduplicated ? 200 : 201).json(result);
   } catch (err) {
     res.status(400).json({
       error: err instanceof Error ? err.message : 'Failed to create ride booking',
@@ -206,6 +229,46 @@ ridesRouter.post('/rides/:id/expire-offers', async (req: AuthenticatedRequest, r
   } catch (err) {
     res.status(400).json({
       error: err instanceof Error ? err.message : 'Failed to expire dispatch offers',
+    });
+  }
+});
+
+ridesRouter.post('/rides/:id/retry-dispatch', async (req: AuthenticatedRequest, res) => {
+  try {
+    const bookingId = String(req.params.id);
+    const existing = await query<{ customer_id: string; status: string }>(
+      'SELECT customer_id, status FROM bookings WHERE id = $1',
+      [bookingId]
+    );
+    if (!existing.rows[0]) {
+      res.status(404).json({ error: 'Booking not found' });
+      return;
+    }
+    if (existing.rows[0].customer_id !== req.user!.sub) {
+      res.status(403).json({ error: 'Forbidden' });
+      return;
+    }
+    if (existing.rows[0].status !== 'Searching') {
+      res.status(409).json({
+        error: `Cannot retry dispatch when booking status is ${existing.rows[0].status}`,
+      });
+      return;
+    }
+
+    await query(
+      `UPDATE bookings
+       SET no_driver_reason = NULL, updated_at = NOW()
+       WHERE id = $1`,
+      [bookingId]
+    );
+    const dispatch = await dispatchNextDriverForBooking(bookingId, {
+      excludePreviousRejections: false,
+    });
+    const booking = await getBookingByIdForApi(bookingId);
+    res.json({ booking, dispatch });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to retry dispatch',
     });
   }
 });

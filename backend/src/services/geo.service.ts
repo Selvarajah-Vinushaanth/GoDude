@@ -1,6 +1,7 @@
 import dns from 'node:dns';
 import net from 'node:net';
 import { env } from '../config/env.js';
+import { normalizeVehicleCategory } from '../config/vehicles.js';
 import { getRedis } from '../config/redis.js';
 import { query } from '../db/pool.js';
 
@@ -49,8 +50,40 @@ export interface NearbyDriverResult {
   lat: number;
   lng: number;
   heading: number;
+  straightLineKm?: number;
   distanceKm: number;
   etaMins: number;
+}
+
+export function isValidGpsCoordinates(lat: number, lng: number): boolean {
+  if (
+    typeof lat !== 'number' ||
+    typeof lng !== 'number' ||
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng)
+  ) {
+    return false;
+  }
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+    return false;
+  }
+  // Reject Null Island (0, 0) uninitialized GPS coordinates
+  if (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001) {
+    return false;
+  }
+  return true;
+}
+
+export function assertValidGpsCoordinates(
+  lat: number,
+  lng: number,
+  label = 'GPS'
+): void {
+  if (!isValidGpsCoordinates(lat, lng)) {
+    throw new Error(
+      `Invalid ${label} coordinates (${lat}, ${lng}). Valid non-zero latitude/longitude required.`
+    );
+  }
 }
 
 const EARTH_RADIUS_KM = 6371.0;
@@ -555,26 +588,46 @@ export async function updateDriverGeoLocation(params: {
   lng: number;
   heading: number;
   speedKmh: number;
+  accuracyM?: number;
+  operatingCity?: string;
   isOnline: boolean;
   isAvailable: boolean;
+  driverState?: 'OFFLINE' | 'AVAILABLE' | 'RESERVED' | 'ON_TRIP' | 'UNAVAILABLE';
 }): Promise<void> {
+  assertValidGpsCoordinates(params.lat, params.lng, 'driver GPS');
+
   await query(
     `UPDATE drivers
      SET current_lat = $2,
          current_lng = $3,
          current_heading = $4,
          current_speed_kmh = $5,
+         last_location_accuracy_m = COALESCE($6, last_location_accuracy_m),
+         operating_city = COALESCE(NULLIF($7, ''), operating_city),
          current_geom = ST_SetSRID(ST_MakePoint($3, $2), 4326)::geography,
          last_location_at = NOW(),
          updated_at = NOW()
      WHERE id = $1`,
-    [params.driverId, params.lat, params.lng, params.heading, params.speedKmh]
+    [
+      params.driverId,
+      params.lat,
+      params.lng,
+      params.heading,
+      params.speedKmh,
+      params.accuracyM ?? null,
+      params.operatingCity?.trim() ?? null,
+    ]
   );
 
   const redis = getRedis();
   if (!redis) return;
 
-  if (params.isOnline && params.isAvailable) {
+  const effectivelyAvailable =
+    params.isOnline &&
+    params.isAvailable &&
+    (params.driverState === undefined || params.driverState === 'AVAILABLE');
+
+  if (effectivelyAvailable) {
     await redis
       .pipeline()
       .geoadd(REDIS_GEO_KEY(params.vehicleType), params.lng, params.lat, params.driverId)
@@ -583,10 +636,11 @@ export async function updateDriverGeoLocation(params: {
         lng: String(params.lng),
         heading: String(params.heading),
         speedKmh: String(params.speedKmh),
+        accuracyM: String(params.accuracyM ?? 10),
         vehicleType: params.vehicleType,
         updatedAt: String(Date.now()),
       })
-      .expire(REDIS_META_KEY(params.driverId), 120)
+      .expire(REDIS_META_KEY(params.driverId), env.driverLocationMaxAgeSeconds)
       .exec();
   } else {
     await redis.zrem(REDIS_GEO_KEY(params.vehicleType), params.driverId);
@@ -607,7 +661,10 @@ export async function removeDriverFromGeoIndex(
 }
 
 /**
- * Finds nearby online & available drivers using PostGIS spatial index (and Redis GEO when warm).
+ * Two-stage driver discovery & ETA ranking:
+ * Stage 1: PostgreSQL + PostGIS ST_DWithin spatial filter enforcing ONLINE, AVAILABLE,
+ *          vehicle_approved, exact vehicle_type match, GPS freshness, and zero active trip/reservation.
+ * Stage 2: OSRM road distance & pickup ETA calculation and sorting by ETA/road distance.
  */
 export async function findNearbyDrivers(params: {
   lat: number;
@@ -615,14 +672,40 @@ export async function findNearbyDrivers(params: {
   radiusKm?: number;
   vehicleType?: string;
   limit?: number;
+  excludeBookingId?: string;
+  maxLocationAgeSeconds?: number;
 }): Promise<NearbyDriverResult[]> {
+  assertValidGpsCoordinates(params.lat, params.lng, 'pickup');
+
   const radiusMeters = (params.radiusKm ?? 10) * 1000;
   const limit = params.limit ?? 15;
+  const maxAgeSec = Math.max(
+    1,
+    params.maxLocationAgeSeconds ?? env.driverLocationMaxAgeSeconds
+  );
+  const canonicalVehicle = params.vehicleType
+    ? normalizeVehicleCategory(params.vehicleType)
+    : undefined;
 
-  const values: unknown[] = [params.lng, params.lat, radiusMeters, limit];
-  const vehicleFilter = params.vehicleType ? `AND d.vehicle_type = $5` : '';
-  if (params.vehicleType) {
-    values.push(params.vehicleType);
+  const values: unknown[] = [
+    params.lng,
+    params.lat,
+    radiusMeters,
+    limit,
+    String(maxAgeSec),
+  ];
+
+  let extraSql = '';
+  if (canonicalVehicle) {
+    values.push(canonicalVehicle);
+    extraSql += ` AND d.vehicle_type = $${values.length}`;
+  }
+  if (params.excludeBookingId) {
+    values.push(params.excludeBookingId);
+    extraSql += ` AND NOT EXISTS (
+      SELECT 1 FROM ride_dispatches rd_prev
+      WHERE rd_prev.booking_id = $${values.length} AND rd_prev.driver_id = d.id
+    )`;
   }
 
   const res = await query<{
@@ -658,20 +741,39 @@ export async function findNearbyDrivers(params: {
      JOIN users u ON u.id = d.user_id
      WHERE d.is_online = TRUE
        AND d.is_available = TRUE
+       AND d.driver_state = 'AVAILABLE'
+       AND d.vehicle_approved = TRUE
        AND d.current_geom IS NOT NULL
+       AND d.current_lat IS NOT NULL
+       AND d.current_lng IS NOT NULL
+       AND NOT (ABS(d.current_lat) < 0.001 AND ABS(d.current_lng) < 0.001)
+       AND d.last_location_at IS NOT NULL
+       AND d.last_location_at >= NOW() - ($5 || ' seconds')::interval
+       AND NOT EXISTS (
+         SELECT 1 FROM bookings b
+         WHERE b.driver_id = d.id
+           AND b.status IN ('Rider Assigned', 'Arrived', 'On the Way')
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM ride_dispatches rd
+         WHERE rd.driver_id = d.id
+           AND rd.status = 'offered'
+           AND rd.reserved_until IS NOT NULL
+           AND (rd.expires_at IS NULL OR rd.expires_at > NOW())
+       )
        AND ST_DWithin(
          d.current_geom,
          ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography,
          $3
        )
-       ${vehicleFilter}
+       ${extraSql}
      ORDER BY distance_meters ASC
      LIMIT $4`,
     values
   );
 
-  const initialCandidates = res.rows.map((r) => {
-    const distanceKm = Number((r.distance_meters / 1000).toFixed(2));
+  const initialCandidates: NearbyDriverResult[] = res.rows.map((r) => {
+    const straightKm = Number((r.distance_meters / 1000).toFixed(2));
     return {
       driverId: r.driver_id,
       userId: r.user_id,
@@ -684,26 +786,34 @@ export async function findNearbyDrivers(params: {
       lat: Number(r.current_lat),
       lng: Number(r.current_lng),
       heading: Number(r.current_heading),
-      distanceKm,
-      etaMins: Math.max(2, Math.round((distanceKm / 24) * 60) + 1),
+      straightLineKm: straightKm,
+      distanceKm: straightKm,
+      etaMins: Math.max(2, Math.round((straightKm / 24) * 60) + 1),
     };
   });
 
-  // Refine top candidates using actual road driving distance (accounting for bridges, lagoons, one-way roads)
-  const topSlice = initialCandidates.slice(0, 5);
+  // Stage 2: Calculate actual road driving distance & pickup ETA for top candidates
+  const topSlice = initialCandidates.slice(0, 8);
   await Promise.all(
     topSlice.map(async (cand) => {
-      if (cand.distanceKm < 0.05) return;
+      if (cand.distanceKm < 0.05) {
+        cand.etaMins = 1;
+        return;
+      }
       try {
         const road = await computeRoute(cand.lat, cand.lng, params.lat, params.lng);
         cand.distanceKm = road.distanceKm;
         cand.etaMins = road.estimatedMinutes;
       } catch {
-        // Keep PostGIS distance fallback
+        // Keep PostGIS fallback ETA if routing service temporarily unreachable
       }
     })
   );
 
-  initialCandidates.sort((a, b) => a.distanceKm - b.distanceKm);
+  initialCandidates.sort((a, b) => {
+    if (a.etaMins !== b.etaMins) return a.etaMins - b.etaMins;
+    if (a.distanceKm !== b.distanceKm) return a.distanceKm - b.distanceKm;
+    return b.rating - a.rating;
+  });
   return initialCandidates;
 }

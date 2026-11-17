@@ -7,8 +7,11 @@ import 'package:godude_app/main.dart';
 import 'package:godude_app/main_partner.dart';
 import 'package:godude_app/screens/activity_view.dart';
 import 'package:godude_app/screens/auth_view.dart';
+import 'package:godude_app/screens/driver_mode_view.dart';
 import 'package:godude_app/services/api_client.dart';
 import 'package:godude_app/services/app_config.dart';
+import 'package:godude_app/services/location_service.dart';
+import 'package:godude_app/services/socket_service.dart';
 import 'package:godude_app/types/godude.dart';
 import 'package:godude_app/components/visual_assets.dart';
 
@@ -648,5 +651,98 @@ void main() {
     expect(find.text('No bookings found under this filter'), findsOneWidget);
     expect(find.text('Order Food'), findsNothing);
     expect(find.text('Book Ride'), findsNothing);
+  });
+
+  testWidgets('DriverModeView uses automatic GPS status without manual Operating City dropdown',
+      (WidgetTester tester) async {
+    final profile = CustomerProfile(
+      id: 'u-drv',
+      accountId: 'GD-DRV-01',
+      fullName: 'Kugan Jaffna',
+      phone: '+94771234567',
+      email: 'kugan@godude.lk',
+      memberSince: '2026-11',
+      monthsActive: 1,
+      rating: 4.9,
+      ridesAndCourierCount: 5,
+      selectedLocationId: 'loc-kollupitiya',
+      savedAddresses: const [],
+      bankAccounts: const [],
+      notificationsEnabled: true,
+      locationConsentEnabled: true,
+      role: 'driver',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DriverModeView(
+            apiClient: ApiClient(),
+            socketService: SocketService(),
+            locationService: LocationService(),
+            profile: profile,
+            locations: _testLocations,
+            onProfileUpdated: () {},
+            onBackHome: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('Operating City / GPS Hub'), findsNothing);
+    expect(find.text('Vehicle Category'), findsOneWidget);
+  });
+
+  testWidgets('ActivityView shows noDriverReason banner and Retry Driver Search button',
+      (WidgetTester tester) async {
+    final searchingRide = ActivityBooking(
+      id: 'RID-GD-NODRV',
+      serviceType: 'Ride Booking',
+      bookingMode: 'p2p',
+      title: 'Ride · Scooter / Bike',
+      subtitle: 'Jaffna → Nallur',
+      createdAt: 'Nov 17, 8:00 PM',
+      status: 'Searching',
+      paymentMethod: 'Cash',
+      paymentStatus: 'Pending Collection',
+      pickupAddress: 'Jaffna Town',
+      destinationAddress: 'Nallur',
+      vehicleType: 'bike',
+      subtotalLKR: 180,
+      deliveryOrServiceFeeLKR: 0,
+      discountLKR: 0,
+      totalPaidLKR: 180,
+      savingsEarnedLKR: 18,
+      etaMins: 4,
+      distanceKm: 2.0,
+      progressStep: 1,
+      searchRadiusKm: 20,
+      noDriverReason: 'No eligible bike drivers found within 20 km.',
+    );
+
+    String? retriedId;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ActivityView(
+            bookings: [searchingRide],
+            currentLocation: _testLocations.first,
+            onCancelBooking: (_) {},
+            onRetryDispatch: (id) async => retriedId = id,
+            onBookNewService: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('No eligible bike drivers found within 20 km.'), findsOneWidget);
+    expect(find.text('Retry Driver Search'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Retry Driver Search'));
+    await tester.tap(find.text('Retry Driver Search'));
+    await tester.pump();
+    expect(retriedId, 'RID-GD-NODRV');
   });
 }

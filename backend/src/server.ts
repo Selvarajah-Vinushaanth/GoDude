@@ -11,6 +11,10 @@ import { runMigrations } from './db/migrate.js';
 import { pool } from './db/pool.js';
 import { runCatalogSeed } from './db/seed.js';
 import { createApp } from './app.js';
+import {
+  startDispatchSweepWorker,
+  stopDispatchSweepWorker,
+} from './services/dispatch.service.js';
 import { createSocketServer } from './websocket/socket.js';
 
 async function main() {
@@ -26,6 +30,7 @@ async function main() {
   const app = createApp();
   const server = http.createServer(app);
   await createSocketServer(server);
+  startDispatchSweepWorker();
 
   server.listen(env.port, '0.0.0.0', () => {
     console.log(`[GO dUDe API] Listening on http://0.0.0.0:${env.port} (${env.nodeEnv})`);
@@ -33,6 +38,7 @@ async function main() {
 
   const shutdown = async () => {
     console.log('[GO dUDe API] Shutting down gracefully...');
+    stopDispatchSweepWorker();
     server.close();
     await closeRedis();
     await pool.end();

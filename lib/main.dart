@@ -309,6 +309,33 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
       onCatalogUpdated: (_) {
         unawaited(_refreshCatalog());
       },
+      onBookingDriverRequested: (requested) {
+        final bookingId = requested['bookingId'] as String?;
+        final radiusKm = (requested['radiusKm'] as num?)?.toDouble();
+        if (bookingId == null || !mounted) return;
+        setState(() {
+          final idx = _bookings.indexWhere((b) => b.id == bookingId);
+          if (idx >= 0) {
+            _bookings[idx].searchRadiusKm = radiusKm;
+            _bookings[idx].noDriverReason = null;
+          }
+        });
+      },
+      onDriverUnavailable: (unavailable) {
+        final bookingId = unavailable['bookingId'] as String?;
+        final reason = unavailable['reason'] as String?;
+        if (bookingId == null || !mounted) return;
+        setState(() {
+          final idx = _bookings.indexWhere((b) => b.id == bookingId);
+          if (idx >= 0) {
+            _bookings[idx].noDriverReason =
+                reason ?? 'No eligible drivers available right now.';
+          }
+        });
+        if (reason != null && reason.isNotEmpty) {
+          _showToast(reason);
+        }
+      },
       onBookingStatusUpdated: (raw) {
         final updated = ActivityBooking.fromJson(raw);
         if (!mounted) return;
@@ -1054,6 +1081,20 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
           bookings: _bookings,
           currentLocation: _currentLocation,
           onCancelBooking: _handleCancelBooking,
+          onRetryDispatch: (bookingId) async {
+            try {
+              final updated = await _apiClient.retryRideDispatch(bookingId);
+              if (!mounted) return;
+              setState(() => _upsertBooking(updated));
+              if (updated.noDriverReason != null) {
+                _showToast(updated.noDriverReason!);
+              } else {
+                _showToast('Searching nearby drivers for $bookingId...');
+              }
+            } catch (e) {
+              if (mounted) _showToast(e.toString());
+            }
+          },
           onRateBooking: _handleRateBooking,
           onRefreshBookings: _syncBookingsFromServer,
           onBookNewService: (srv) => _handleOpenService(srv),

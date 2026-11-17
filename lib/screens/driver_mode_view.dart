@@ -36,7 +36,6 @@ class DriverModeView extends StatefulWidget {
 
 class _DriverModeViewState extends State<DriverModeView> {
   VehicleTypeId _vehicleType = VehicleTypeId.tuktuk;
-  String? _selectedHubId;
   final TextEditingController _vehicleNameController = TextEditingController();
   final TextEditingController _plateController = TextEditingController();
   final TextEditingController _licenseController = TextEditingController();
@@ -45,6 +44,10 @@ class _DriverModeViewState extends State<DriverModeView> {
   bool _isBusy = false;
   String? _statusMessage;
   GpsFix? _lastFix;
+  String? _operatingCity;
+  GpsFixStatus? _gpsIssue;
+  String? _gpsErrorMessage;
+  bool _isResolvingGps = false;
   ActivityBooking? _activeTrip;
   List<Map<String, dynamic>> _pendingOffers = [];
   Timer? _pollTimer;
@@ -52,14 +55,14 @@ class _DriverModeViewState extends State<DriverModeView> {
   @override
   void initState() {
     super.initState();
-    _selectedHubId = widget.profile.selectedLocationId;
     final d = widget.profile.driverProfile;
     if (d != null) {
       _vehicleType = d.vehicleType;
       _vehicleNameController.text = d.vehicleName;
       _plateController.text = d.plateNumber;
       _isOnline = d.isOnline;
-      _lastFix = _resolveFallbackFix();
+      _operatingCity = d.operatingCity;
+      unawaited(_acquireAndSyncGps());
       if (_isOnline) {
         unawaited(_startLiveGpsStream());
       }
@@ -77,20 +80,93 @@ class _DriverModeViewState extends State<DriverModeView> {
     });
   }
 
+  Future<void> _acquireAndSyncGps({bool showErrors = false}) async {
+    if (_isResolvingGps) return;
+    if (mounted) setState(() => _isResolvingGps = true);
+    try {
+      final res = await widget.locationService.getCurrentFixDetailed();
+      if (!mounted) return;
+      if (!res.isOk || res.fix == null) {
+        setState(() {
+          _gpsIssue = res.status;
+          _gpsErrorMessage = res.errorMessage;
+          if (showErrors) {
+            _statusMessage = res.errorMessage;
+          }
+        });
+        return;
+      }
+
+      final fix = res.fix!;
+      setState(() {
+        _lastFix = fix;
+        _gpsIssue = null;
+        _gpsErrorMessage = null;
+      });
+
+      try {
+        final geo = await widget.apiClient.reverseGeocode(fix.lat, fix.lng);
+        if (mounted) {
+          setState(() => _operatingCity = geo.city);
+        }
+      } catch (_) {}
+
+      if (_isOnline) {
+        await _broadcastFix(fix);
+      }
+    } finally {
+      if (mounted) setState(() => _isResolvingGps = false);
+    }
+  }
+
+  Future<void> _broadcastFix(GpsFix fix) async {
+    if (!fix.isValidCoordinate) return;
+    if (widget.socketService.isConnected) {
+      widget.socketService.emitDriverLocation(
+        lat: fix.lat,
+        lng: fix.lng,
+        heading: fix.heading,
+        speedKmh: fix.speedKmh,
+        accuracyM: fix.accuracyM,
+        bookingId: _activeTrip?.id,
+      );
+    } else {
+      try {
+        await widget.apiClient.sendDriverLocation(
+          lat: fix.lat,
+          lng: fix.lng,
+          heading: fix.heading,
+          speedKmh: fix.speedKmh,
+          accuracyM: fix.accuracyM,
+          bookingId: _activeTrip?.id,
+        );
+      } catch (_) {}
+    }
+  }
+
   Future<void> _sendPeriodicGpsHeartbeat() async {
-    final fix = await widget.locationService.getCurrentFix() ??
-        _lastFix ??
-        _resolveFallbackFix();
-    if (fix == null || !mounted || !_isOnline) return;
-    setState(() => _lastFix = fix);
-    widget.socketService.emitDriverLocation(
-      lat: fix.lat,
-      lng: fix.lng,
-      heading: fix.heading,
-      speedKmh: fix.speedKmh,
-      accuracyM: fix.accuracyM,
-      bookingId: _activeTrip?.id,
-    );
+    final res = await widget.locationService.getCurrentFixDetailed();
+    if (!mounted || !_isOnline) return;
+    if (!res.isOk || res.fix == null) {
+      setState(() {
+        _gpsIssue = res.status;
+        _gpsErrorMessage = res.errorMessage;
+      });
+      return;
+    }
+    final fix = res.fix!;
+    setState(() {
+      _lastFix = fix;
+      _gpsIssue = null;
+      _gpsErrorMessage = null;
+    });
+    if (_operatingCity == null || _operatingCity!.isEmpty) {
+      try {
+        final geo = await widget.apiClient.reverseGeocode(fix.lat, fix.lng);
+        if (mounted) setState(() => _operatingCity = geo.city);
+      } catch (_) {}
+    }
+    await _broadcastFix(fix);
   }
 
   @override
@@ -101,46 +177,12 @@ class _DriverModeViewState extends State<DriverModeView> {
         oldWidget.profile.driverProfile?.isOnline != newDriver.isOnline) {
       _isOnline = newDriver.isOnline;
     }
+    if (newDriver?.operatingCity != null && _operatingCity == null) {
+      _operatingCity = newDriver!.operatingCity;
+    }
     if (widget.liveOfferSignal != oldWidget.liveOfferSignal) {
       _refreshDriverRequests();
     }
-  }
-
-  GpsFix? _resolveFallbackFix() {
-    if (widget.locations.isEmpty) return null;
-    final selectedId = _selectedHubId ?? widget.profile.selectedLocationId;
-    final match = widget.locations.firstWhere(
-      (l) => l.id == selectedId,
-      orElse: () => widget.locations.firstWhere(
-        (l) => l.city.toLowerCase() == 'jaffna',
-        orElse: () => widget.locations.first,
-      ),
-    );
-    return GpsFix(lat: match.lat, lng: match.lng);
-  }
-
-  Future<void> _selectOperatingHub(String locId) async {
-    final loc = widget.locations.where((l) => l.id == locId).firstOrNull;
-    if (loc == null) return;
-    final newFix = GpsFix(lat: loc.lat, lng: loc.lng);
-    setState(() {
-      _selectedHubId = locId;
-      _lastFix = newFix;
-      _statusMessage =
-          'Operating location set to ${loc.name} (${loc.city}: ${loc.lat.toStringAsFixed(4)}, ${loc.lng.toStringAsFixed(4)})';
-    });
-    try {
-      await widget.apiClient.updateProfile(selectedLocationId: locId);
-      if (_isOnline) {
-        await widget.apiClient.setDriverAvailability(
-          isOnline: true,
-          lat: loc.lat,
-          lng: loc.lng,
-        );
-        await _refreshDriverRequests();
-      }
-      widget.onProfileUpdated();
-    } catch (_) {}
   }
 
   Future<void> _startLiveGpsStream() async {
@@ -225,23 +267,38 @@ class _DriverModeViewState extends State<DriverModeView> {
       _statusMessage = null;
     });
     try {
-      GpsFix? fix = await widget.locationService.getCurrentFix();
-      fix ??= _resolveFallbackFix();
-      if (fix == null) {
-        setState(() {
-          _statusMessage =
-              'Enable device GPS or load locations before going online.';
-        });
+      final res = await widget.locationService.getCurrentFixDetailed();
+      final fix = res.isOk ? res.fix : null;
+
+      if (value && fix == null) {
+        if (mounted) {
+          setState(() {
+            _gpsIssue = res.status;
+            _gpsErrorMessage = res.errorMessage ??
+                'Enable device GPS and grant location permission to go online.';
+            _statusMessage = _gpsErrorMessage;
+          });
+        }
         return;
       }
 
       await widget.apiClient.setDriverAvailability(
         isOnline: value,
-        lat: fix.lat,
-        lng: fix.lng,
+        lat: fix?.lat,
+        lng: fix?.lng,
+        accuracyM: fix?.accuracyM,
       );
 
-      if (value) {
+      if (value && fix != null) {
+        setState(() {
+          _gpsIssue = null;
+          _gpsErrorMessage = null;
+          _lastFix = fix;
+        });
+        try {
+          final geo = await widget.apiClient.reverseGeocode(fix.lat, fix.lng);
+          if (mounted) setState(() => _operatingCity = geo.city);
+        } catch (_) {}
         await _startLiveGpsStream();
         await _refreshDriverRequests();
       } else {
@@ -251,9 +308,8 @@ class _DriverModeViewState extends State<DriverModeView> {
       if (mounted) {
         setState(() {
           _isOnline = value;
-          _lastFix = fix;
           _statusMessage = value
-              ? 'You are ONLINE and broadcasting GPS.'
+              ? 'You are ONLINE and broadcasting live GPS${_operatingCity != null ? ' ($_operatingCity)' : ''}.'
               : 'You are OFFLINE.';
         });
       }
@@ -491,42 +547,116 @@ class _DriverModeViewState extends State<DriverModeView> {
                             ),
                         ],
                       ),
-                      if (hasDriverProfile && _lastFix != null)
-                        Text(
-                          'GPS Lock: ${_lastFix!.lat.toStringAsFixed(5)}, ${_lastFix!.lng.toStringAsFixed(5)}',
-                          style: const TextStyle(
-                              fontSize: 11, color: AppTheme.foodGreen),
-                        ),
-                      if (widget.locations.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        DropdownButtonFormField<String>(
-                          key: ValueKey(_selectedHubId),
-                          initialValue: widget.locations.any(
-                                  (l) => l.id == _selectedHubId)
-                              ? _selectedHubId
-                              : widget.locations.first.id,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Operating City / GPS Hub',
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
-                          items: widget.locations
-                              .map(
-                                (loc) => DropdownMenuItem<String>(
-                                  value: loc.id,
-                                  child: Text(
-                                    '${loc.city} · ${loc.name}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                      if (hasDriverProfile) ...[
+                        const SizedBox(height: 6),
+                        if (_lastFix != null && _gpsIssue == null)
+                          Row(
+                            children: [
+                              const Icon(Icons.gps_fixed,
+                                  size: 14, color: AppTheme.foodGreen),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  'Live GPS${_operatingCity != null ? ' · $_operatingCity' : ''}: ${_lastFix!.lat.toStringAsFixed(5)}, ${_lastFix!.lng.toStringAsFixed(5)}',
+                                  style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppTheme.foodGreen),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: _isResolvingGps
+                                    ? null
+                                    : () => _acquireAndSyncGps(showErrors: true),
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8),
+                                  minimumSize: const Size(0, 28),
+                                ),
+                                child: Text(
+                                  _isResolvingGps ? 'Locating...' : 'Refresh GPS',
+                                  style: const TextStyle(fontSize: 11),
+                                ),
+                              ),
+                            ],
+                          )
+                        else
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFF7ED),
+                              borderRadius: BorderRadius.circular(12),
+                              border:
+                                  Border.all(color: const Color(0xFFFDBA74)),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  _gpsErrorMessage ??
+                                      (_isResolvingGps
+                                          ? 'Acquiring live device GPS coordinates...'
+                                          : 'Live device GPS not locked yet.'),
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF9A3412),
                                   ),
                                 ),
-                              )
-                              .toList(),
-                          onChanged: (v) {
-                            if (v != null) _selectOperatingHub(v);
-                          },
-                        ),
+                                const SizedBox(height: 6),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: OutlinedButton.icon(
+                                        onPressed: _isResolvingGps
+                                            ? null
+                                            : () => _acquireAndSyncGps(
+                                                showErrors: true),
+                                        icon: const Icon(Icons.my_location,
+                                            size: 14),
+                                        label: const Text('Retry GPS',
+                                            style: TextStyle(fontSize: 11)),
+                                      ),
+                                    ),
+                                    if (_gpsIssue ==
+                                            GpsFixStatus.serviceDisabled ||
+                                        _gpsIssue ==
+                                            GpsFixStatus
+                                                .permissionDeniedForever) ...[
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: ElevatedButton(
+                                          onPressed: () {
+                                            if (_gpsIssue ==
+                                                GpsFixStatus.serviceDisabled) {
+                                              widget.locationService
+                                                  .openLocationSettings();
+                                            } else {
+                                              widget.locationService
+                                                  .openAppSettings();
+                                            }
+                                          },
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor:
+                                                AppTheme.primaryBlue,
+                                            foregroundColor: Colors.white,
+                                          ),
+                                          child: Text(
+                                            _gpsIssue ==
+                                                    GpsFixStatus.serviceDisabled
+                                                ? 'Enable GPS'
+                                                : 'App Settings',
+                                            style:
+                                                const TextStyle(fontSize: 11),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
                       ],
                       const SizedBox(height: 10),
                       DropdownButtonFormField<VehicleTypeId>(
@@ -766,6 +896,16 @@ class _DriverModeViewState extends State<DriverModeView> {
                 else
                   ..._pendingOffers.map((o) {
                     final id = o['id'] as String;
+                    final distKm = (o['distanceToPickupKm'] as num?)?.toDouble();
+                    final expiresRaw = o['expiresAt'] as String?;
+                    DateTime? expiresDt;
+                    if (expiresRaw != null) {
+                      expiresDt = DateTime.tryParse(expiresRaw);
+                    }
+                    final remainingSec = expiresDt
+                        ?.difference(DateTime.now())
+                        .inSeconds
+                        .clamp(0, 999);
                     return Container(
                       margin: const EdgeInsets.only(bottom: 10),
                       padding: const EdgeInsets.all(14),
@@ -777,10 +917,38 @@ class _DriverModeViewState extends State<DriverModeView> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Text(
-                            '${o['serviceType']} · $id',
-                            style: const TextStyle(
-                                fontSize: 13, fontWeight: FontWeight.w900),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${o['serviceType']} · $id',
+                                  style: const TextStyle(
+                                      fontSize: 13, fontWeight: FontWeight.w900),
+                                ),
+                              ),
+                              if (distKm != null || remainingSec != null)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFDBEAFE),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    [
+                                      if (distKm != null)
+                                        '${distKm.toStringAsFixed(1)} km',
+                                      if (remainingSec != null) '${remainingSec}s',
+                                    ].join(' · '),
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF1D4ED8),
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                           Text(
                             '${o['pickupAddress']} → ${o['destinationAddress']}',

@@ -11,6 +11,7 @@ import {
   registerSocketIo,
 } from '../services/dispatch.service.js';
 import {
+  assertValidGpsCoordinates,
   findNearbyDrivers,
   updateDriverGeoLocation,
 } from '../services/geo.service.js';
@@ -198,6 +199,8 @@ export async function createSocketServer(httpServer: HttpServer): Promise<Socket
             return;
           }
 
+          assertValidGpsCoordinates(payload.lat, payload.lng, 'socket GPS');
+
           let driverId = socket.data.driverId;
           let vehicleType = socket.data.vehicleType;
           if (!driverId) {
@@ -206,8 +209,9 @@ export async function createSocketServer(httpServer: HttpServer): Promise<Socket
               vehicle_type: string;
               is_online: boolean;
               is_available: boolean;
+              driver_state: 'OFFLINE' | 'AVAILABLE' | 'RESERVED' | 'ON_TRIP' | 'UNAVAILABLE';
             }>(
-              'SELECT id, vehicle_type, is_online, is_available FROM drivers WHERE user_id = $1',
+              'SELECT id, vehicle_type, is_online, is_available, driver_state FROM drivers WHERE user_id = $1',
               [socket.data.userId]
             );
             if (!dRes.rows[0]) {
@@ -221,8 +225,12 @@ export async function createSocketServer(httpServer: HttpServer): Promise<Socket
             socket.join(`driver:${driverId}`);
           }
 
-          const dState = await query<{ is_online: boolean; is_available: boolean }>(
-            'SELECT is_online, is_available FROM drivers WHERE id = $1',
+          const dState = await query<{
+            is_online: boolean;
+            is_available: boolean;
+            driver_state: 'OFFLINE' | 'AVAILABLE' | 'RESERVED' | 'ON_TRIP' | 'UNAVAILABLE';
+          }>(
+            'SELECT is_online, is_available, driver_state FROM drivers WHERE id = $1',
             [driverId]
           );
 
@@ -233,8 +241,10 @@ export async function createSocketServer(httpServer: HttpServer): Promise<Socket
             lng: payload.lng,
             heading: payload.heading ?? 0,
             speedKmh: payload.speedKmh ?? 0,
-            isOnline: dState.rows[0]?.is_online ?? true,
-            isAvailable: dState.rows[0]?.is_available ?? true,
+            accuracyM: payload.accuracyM,
+            isOnline: dState.rows[0]?.is_online ?? false,
+            isAvailable: dState.rows[0]?.is_available ?? false,
+            driverState: dState.rows[0]?.driver_state ?? 'OFFLINE',
           });
 
           let tripTelemetry = null;

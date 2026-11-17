@@ -35,11 +35,20 @@ export function calculateSavingsAllocation(eligibleAmountLKR: number): {
   };
 }
 
+export function isPromoOfferExpired(validUntil: string | null | undefined): boolean {
+  if (!validUntil) return false;
+  const trimmed = validUntil.trim();
+  if (!/^\d{4}-\d{2}-\d{2}/.test(trimmed)) return false;
+  const expiryEnd = new Date(`${trimmed.slice(0, 10)}T23:59:59.999Z`);
+  return !Number.isNaN(expiryEnd.getTime()) && expiryEnd.getTime() < Date.now();
+}
+
 export function calculatePromoDiscount(
   subtotalLKR: number,
   offer: PromoOfferRow | null | undefined
 ): number {
   if (!offer || subtotalLKR < offer.min_spend_lkr) return 0;
+  if (isPromoOfferExpired(offer.valid_until)) return 0;
   const pctMatch = /(\d+)%/.exec(offer.discount_label);
   if (pctMatch) {
     const pct = Number(pctMatch[1]) / 100;

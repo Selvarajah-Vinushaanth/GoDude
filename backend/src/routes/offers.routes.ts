@@ -4,6 +4,11 @@ import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth.js';
 import { getSocketIo } from '../services/dispatch.service.js';
+import {
+  calculatePromoDiscount,
+  isPromoOfferExpired,
+  PromoOfferRow,
+} from '../services/pricing.service.js';
 
 export const offersRouter = Router();
 
@@ -96,6 +101,55 @@ offersRouter.post('/', requireAuth, async (req: AuthenticatedRequest, res) => {
   } catch (err) {
     res.status(400).json({
       error: err instanceof Error ? err.message : 'Failed to publish promotional offer',
+    });
+  }
+});
+
+const validateOfferSchema = z.object({
+  promoCode: z.string().trim().min(2).max(40),
+  subtotalLKR: z.number().min(0),
+});
+
+offersRouter.post('/validate', requireAuth, async (req: AuthenticatedRequest, res) => {
+  try {
+    const data = validateOfferSchema.parse(req.body);
+    const r = await query<PromoOfferRow>(
+      `SELECT id, promo_code, discount_label, min_spend_lkr, max_discount_lkr, valid_until
+       FROM promotional_offers
+       WHERE UPPER(promo_code) = UPPER($1)
+       LIMIT 1`,
+      [data.promoCode]
+    );
+    const offer = r.rows[0];
+    if (!offer) {
+      res.status(404).json({ valid: false, error: 'Promo code not found.' });
+      return;
+    }
+    if (isPromoOfferExpired(offer.valid_until)) {
+      res.status(400).json({ valid: false, error: 'This promo code has expired.' });
+      return;
+    }
+    if (data.subtotalLKR < Number(offer.min_spend_lkr)) {
+      res.status(400).json({
+        valid: false,
+        error: `Minimum spend of LKR ${offer.min_spend_lkr} required for ${offer.promo_code}.`,
+      });
+      return;
+    }
+    const discountLKR = calculatePromoDiscount(data.subtotalLKR, offer);
+    res.json({
+      valid: true,
+      promoCode: offer.promo_code,
+      discountLabel: offer.discount_label,
+      discountLKR,
+      minSpendLKR: Number(offer.min_spend_lkr),
+      maxDiscountLKR: Number(offer.max_discount_lkr),
+      validUntil: offer.valid_until,
+    });
+  } catch (err) {
+    res.status(400).json({
+      valid: false,
+      error: err instanceof Error ? err.message : 'Failed to validate promo code',
     });
   }
 });

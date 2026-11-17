@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../components/visual_assets.dart';
 import '../services/api_client.dart';
 import '../services/location_service.dart';
 import '../services/socket_service.dart';
@@ -74,6 +75,11 @@ class _DriverModeViewState extends State<DriverModeView> {
   }
 
   Future<void> _registerDriver() async {
+    if (_vehicleNameController.text.trim().length < 2) {
+      setState(() => _statusMessage =
+          'Please enter vehicle model & color (min 2 characters).');
+      return;
+    }
     if (_plateController.text.trim().length < 4) {
       setState(() => _statusMessage = 'Please enter a valid plate number.');
       return;
@@ -203,8 +209,45 @@ class _DriverModeViewState extends State<DriverModeView> {
       setState(() {
         _activeTrip = trip;
         _pendingOffers.removeWhere((o) => o['id'] == bookingId);
-        _statusMessage = 'Accepted ride $bookingId! Head to pickup.';
+        _statusMessage = 'Accepted ${trip.serviceType} $bookingId! Head to pickup.';
       });
+    } catch (e) {
+      setState(() => _statusMessage = e.toString());
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _rejectOffer(String bookingId) async {
+    setState(() => _isBusy = true);
+    try {
+      await widget.apiClient.rejectRide(bookingId);
+      setState(() {
+        _pendingOffers.removeWhere((o) => o['id'] == bookingId);
+        _statusMessage = 'Declined request $bookingId.';
+      });
+    } catch (e) {
+      setState(() => _statusMessage = e.toString());
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _cancelAssignedTrip() async {
+    final trip = _activeTrip;
+    if (trip == null) return;
+    setState(() => _isBusy = true);
+    try {
+      await widget.apiClient.cancelBooking(
+        trip.id,
+        reason: 'Driver released assignment for re-dispatch',
+      );
+      setState(() {
+        _activeTrip = null;
+        _statusMessage =
+            'Assignment ${trip.id} released and re-queued for other nearby drivers.';
+      });
+      await _refreshDriverRequests();
     } catch (e) {
       setState(() => _statusMessage = e.toString());
     } finally {
@@ -225,11 +268,13 @@ class _DriverModeViewState extends State<DriverModeView> {
       } else {
         updated = await widget.apiClient.completeRide(trip.id);
       }
+      final isDone =
+          updated.status == 'Completed' || updated.status == 'Delivered';
       setState(() {
-        _activeTrip = updated.status == 'Completed' ? null : updated;
-        _statusMessage = updated.status == 'Completed'
-            ? 'Trip ${updated.id} completed! Fare: LKR ${formatLKR(updated.totalPaidLKR)}'
-            : 'Trip status updated: ${updated.status}';
+        _activeTrip = isDone ? null : updated;
+        _statusMessage = isDone
+            ? '${updated.serviceType} ${updated.id} completed! Fare: LKR ${formatLKR(updated.totalPaidLKR)}'
+            : 'Status updated: ${updated.status}';
       });
     } catch (e) {
       setState(() => _statusMessage = e.toString());
@@ -413,6 +458,15 @@ class _DriverModeViewState extends State<DriverModeView> {
                         ),
                       ),
                       const SizedBox(height: 10),
+                      TextField(
+                        controller: _licenseController,
+                        decoration: const InputDecoration(
+                          labelText: 'Driving License Number (Optional)',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
                       ElevatedButton(
                         onPressed: _isBusy ? null : _registerDriver,
                         style: ElevatedButton.styleFrom(
@@ -441,7 +495,7 @@ class _DriverModeViewState extends State<DriverModeView> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text(
-                          'Active Trip · ${_activeTrip!.id} (${_activeTrip!.status})',
+                          'Active ${_activeTrip!.serviceType} · ${_activeTrip!.id} (${_activeTrip!.status})',
                           style: const TextStyle(
                               color: AppTheme.skyBlue,
                               fontSize: 13,
@@ -455,12 +509,48 @@ class _DriverModeViewState extends State<DriverModeView> {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'Distance: ${_activeTrip!.actualDistanceKm.toStringAsFixed(2)} km · Fare: LKR ${formatLKR(_activeTrip!.totalPaidLKR)}',
+                          'Distance: ${_activeTrip!.distanceKm.toStringAsFixed(2)} km · Fare: LKR ${formatLKR(_activeTrip!.totalPaidLKR)}',
                           style: const TextStyle(
                               color: AppTheme.foodYellow,
                               fontSize: 14,
                               fontWeight: FontWeight.w900),
                         ),
+                        if (_activeTrip!.pickupLat != null &&
+                            _activeTrip!.pickupLng != null) ...[
+                          const SizedBox(height: 10),
+                          LiveRouteMap(
+                            height: 180,
+                            origin: SriLankaLocation(
+                              id: 'drv-pickup-${_activeTrip!.id}',
+                              name: _activeTrip!.pickupAddress,
+                              area: '',
+                              city: 'Sri Lanka',
+                              address: _activeTrip!.pickupAddress,
+                              lat: _activeTrip!.pickupLat!,
+                              lng: _activeTrip!.pickupLng!,
+                            ),
+                            destination: _activeTrip!.destLat != null &&
+                                    _activeTrip!.destLng != null
+                                ? SriLankaLocation(
+                                    id: 'drv-dest-${_activeTrip!.id}',
+                                    name: _activeTrip!.destinationAddress,
+                                    area: '',
+                                    city: 'Sri Lanka',
+                                    address: _activeTrip!.destinationAddress,
+                                    lat: _activeTrip!.destLat!,
+                                    lng: _activeTrip!.destLng!,
+                                  )
+                                : null,
+                            vehicleType: _vehicleType,
+                            distanceKm: _activeTrip!.distanceKm,
+                            etaMins: _activeTrip!.etaMins,
+                            isFlexibleMode:
+                                _activeTrip!.bookingMode == 'flexible',
+                            isTripActive: _activeTrip!.status == 'On the Way',
+                            routePolyline: _activeTrip!.routePolyline,
+                            liveDriverPosition: _lastFix?.toCoord(),
+                          ),
+                        ],
                         const SizedBox(height: 12),
                         if (_activeTrip!.status == 'Rider Assigned')
                           ElevatedButton(
@@ -469,7 +559,11 @@ class _DriverModeViewState extends State<DriverModeView> {
                             style: ElevatedButton.styleFrom(
                                 backgroundColor: AppTheme.primaryBlue,
                                 foregroundColor: Colors.white),
-                            child: const Text('Arrived at Pickup'),
+                            child: Text(
+                              _activeTrip!.serviceType == 'Food Delivery'
+                                  ? 'Arrived at Restaurant'
+                                  : 'Arrived at Pickup',
+                            ),
                           )
                         else if (_activeTrip!.status == 'Arrived')
                           ElevatedButton(
@@ -478,7 +572,14 @@ class _DriverModeViewState extends State<DriverModeView> {
                             style: ElevatedButton.styleFrom(
                                 backgroundColor: AppTheme.foodGreen,
                                 foregroundColor: Colors.white),
-                            child: const Text('Start Trip (Begin GPS Meter)'),
+                            child: Text(
+                              _activeTrip!.serviceType == 'Food Delivery'
+                                  ? 'Confirm Food Collected (Out for Delivery)'
+                                  : _activeTrip!.serviceType ==
+                                          'Parcel Delivery'
+                                      ? 'Confirm Parcel Collected (In Transit)'
+                                      : 'Start Trip (Begin GPS Meter)',
+                            ),
                           )
                         else if (_activeTrip!.status == 'On the Way')
                           ElevatedButton(
@@ -487,8 +588,27 @@ class _DriverModeViewState extends State<DriverModeView> {
                             style: ElevatedButton.styleFrom(
                                 backgroundColor: AppTheme.savingsOrange,
                                 foregroundColor: Colors.white),
-                            child: const Text('Complete Trip & Settle Fare'),
+                            child: Text(
+                              _activeTrip!.serviceType == 'Food Delivery'
+                                  ? 'Confirm Food Delivered'
+                                  : _activeTrip!.serviceType ==
+                                          'Parcel Delivery'
+                                      ? 'Confirm Parcel Delivered'
+                                      : 'Complete Trip & Settle Fare',
+                            ),
                           ),
+                        if (_activeTrip!.status == 'Rider Assigned' ||
+                            _activeTrip!.status == 'Arrived') ...[
+                          const SizedBox(height: 8),
+                          OutlinedButton(
+                            onPressed: _isBusy ? null : _cancelAssignedTrip,
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.redAccent,
+                              side: const BorderSide(color: Colors.redAccent),
+                            ),
+                            child: const Text('Release & Reassign to Another Driver'),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -523,7 +643,7 @@ class _DriverModeViewState extends State<DriverModeView> {
                     ),
                     child: Text(
                       _isOnline
-                          ? 'Listening for nearby passenger & parcel requests...'
+                          ? 'Listening for nearby passenger, parcel & food delivery requests...'
                           : 'Go ONLINE above to receive ride requests.',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
@@ -555,13 +675,33 @@ class _DriverModeViewState extends State<DriverModeView> {
                                 fontSize: 11, color: AppTheme.slate600),
                           ),
                           const SizedBox(height: 8),
-                          ElevatedButton(
-                            onPressed: _isBusy ? null : () => _acceptOffer(id),
-                            style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.foodGreen,
-                                foregroundColor: Colors.white),
-                            child: Text(
-                                'Accept Ride (Est. LKR ${formatLKR((o['totalPaidLKR'] as num?) ?? 0)})'),
+                          Row(
+                            children: [
+                              Expanded(
+                                flex: 2,
+                                child: ElevatedButton(
+                                  onPressed:
+                                      _isBusy ? null : () => _acceptOffer(id),
+                                  style: ElevatedButton.styleFrom(
+                                      backgroundColor: AppTheme.foodGreen,
+                                      foregroundColor: Colors.white),
+                                  child: Text(
+                                      'Accept (LKR ${formatLKR((o['totalPaidLKR'] as num?) ?? 0)})'),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed:
+                                      _isBusy ? null : () => _rejectOffer(id),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: Colors.red,
+                                    side: const BorderSide(color: Colors.red),
+                                  ),
+                                  child: const Text('Decline'),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),

@@ -470,6 +470,36 @@ class LiveRouteMap extends StatelessWidget {
         .contains('AutomatedTest');
   }
 
+  static List<ll.LatLng> _buildRoadCorridorFallback(
+    ll.LatLng start,
+    ll.LatLng end, {
+    int segments = 16,
+  }) {
+    final dLat = end.latitude - start.latitude;
+    final dLng = end.longitude - start.longitude;
+    final len = math.sqrt(dLat * dLat + dLng * dLng);
+    if (len < 1e-5) return [start, end];
+
+    final perpLat = -dLng / len;
+    final perpLng = dLat / len;
+    final maxOffset = math.min(0.008, len * 0.12);
+
+    final pts = <ll.LatLng>[];
+    for (int i = 0; i <= segments; i++) {
+      final t = i / segments;
+      final wave =
+          math.sin(t * math.pi) * 0.65 + math.sin(t * math.pi * 2) * 0.35;
+      final offset = (i == 0 || i == segments) ? 0.0 : maxOffset * wave;
+      pts.add(
+        ll.LatLng(
+          start.latitude + dLat * t + perpLat * offset,
+          start.longitude + dLng * t + perpLng * offset,
+        ),
+      );
+    }
+    return pts;
+  }
+
   @override
   Widget build(BuildContext context) {
     final originLatLng = ll.LatLng(origin.lat, origin.lng);
@@ -480,8 +510,16 @@ class LiveRouteMap extends StatelessWidget {
     final polyPoints = routePolyline.length >= 2
         ? routePolyline.map((p) => ll.LatLng(p.lat, p.lng)).toList()
         : (destLatLng != null && !isFlexibleMode
-            ? [originLatLng, destLatLng]
+            ? _buildRoadCorridorFallback(originLatLng, destLatLng)
             : <ll.LatLng>[]);
+
+    final driverLegPoints = (liveDriverPosition != null)
+        ? _buildRoadCorridorFallback(
+            ll.LatLng(liveDriverPosition!.lat, liveDriverPosition!.lng),
+            isTripActive && destLatLng != null ? destLatLng : originLatLng,
+            segments: 10,
+          )
+        : const <ll.LatLng>[];
 
     final centerLatLng = liveDriverPosition != null
         ? ll.LatLng(liveDriverPosition!.lat, liveDriverPosition!.lng)
@@ -491,6 +529,17 @@ class LiveRouteMap extends StatelessWidget {
                 (originLatLng.longitude + destLatLng.longitude) / 2,
               )
             : originLatLng);
+
+    final hasDistinctBounds = destLatLng != null &&
+        !isFlexibleMode &&
+        ((originLatLng.latitude - destLatLng.latitude).abs() > 0.0005 ||
+            (originLatLng.longitude - destLatLng.longitude).abs() > 0.0005);
+
+    final mapKey = ValueKey(
+      '${origin.lat.toStringAsFixed(4)},${origin.lng.toStringAsFixed(4)}-'
+      '${destination?.lat.toStringAsFixed(4) ?? "none"},${destination?.lng.toStringAsFixed(4) ?? "none"}-'
+      '${polyPoints.length}',
+    );
 
     return Container(
       height: height,
@@ -522,9 +571,25 @@ class LiveRouteMap extends StatelessWidget {
           else
             Positioned.fill(
               child: FlutterMap(
+                key: mapKey,
                 options: MapOptions(
                   initialCenter: centerLatLng,
                   initialZoom: destLatLng != null && !isFlexibleMode ? 13.4 : 14.4,
+                  initialCameraFit: hasDistinctBounds
+                      ? CameraFit.coordinates(
+                          coordinates: [
+                            originLatLng,
+                            destLatLng,
+                            if (liveDriverPosition != null)
+                              ll.LatLng(
+                                liveDriverPosition!.lat,
+                                liveDriverPosition!.lng,
+                              ),
+                          ],
+                          padding: const EdgeInsets.all(36),
+                          maxZoom: 15.5,
+                        )
+                      : null,
                   onTap: onTapMap == null
                       ? null
                       : (_, point) => onTapMap!(
@@ -537,14 +602,27 @@ class LiveRouteMap extends StatelessWidget {
                     urlTemplate: AppConfig.mapTileUrl,
                     userAgentPackageName: 'lk.godude.app',
                   ),
-                  if (polyPoints.length >= 2)
+                  if (polyPoints.length >= 2 || driverLegPoints.length >= 2)
                     PolylineLayer(
                       polylines: [
-                        Polyline(
-                          points: polyPoints,
-                          strokeWidth: 4.5,
-                          color: AppTheme.primaryBlue,
-                        ),
+                        if (polyPoints.length >= 2)
+                          Polyline(
+                            points: polyPoints,
+                            strokeWidth: 7.0,
+                            color: AppTheme.darkNavy.withValues(alpha: 0.45),
+                          ),
+                        if (polyPoints.length >= 2)
+                          Polyline(
+                            points: polyPoints,
+                            strokeWidth: 4.5,
+                            color: AppTheme.primaryBlue,
+                          ),
+                        if (driverLegPoints.length >= 2)
+                          Polyline(
+                            points: driverLegPoints,
+                            strokeWidth: 3.5,
+                            color: AppTheme.foodGreen,
+                          ),
                       ],
                     ),
                   MarkerLayer(

@@ -5,9 +5,11 @@ import { query, withTransaction } from '../db/pool.js';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth.js';
 import { getBookingByIdForApi } from '../services/bookings.service.js';
 import { generateBookingRef, getSocketIo } from '../services/dispatch.service.js';
+import { computeRoute } from '../services/geo.service.js';
 import {
   calculatePromoDiscount,
   calculateSavingsAllocation,
+  isPromoOfferExpired,
   PromoOfferRow,
 } from '../services/pricing.service.js';
 
@@ -160,6 +162,17 @@ foodsRouter.post('/orders', requireAuth, async (req: AuthenticatedRequest, res) 
           [data.promoCode.trim()]
         );
         promoOffer = pRes.rows[0] ?? null;
+        if (!promoOffer) {
+          throw new Error(`Promo code "${data.promoCode.trim()}" is invalid.`);
+        }
+        if (isPromoOfferExpired(promoOffer.valid_until)) {
+          throw new Error(`Promo code "${promoOffer.promo_code}" has expired.`);
+        }
+        if (subtotalLKR < promoOffer.min_spend_lkr) {
+          throw new Error(
+            `Promo code "${promoOffer.promo_code}" requires a minimum spend of LKR ${promoOffer.min_spend_lkr}.`
+          );
+        }
       }
 
       const discountLKR = calculatePromoDiscount(subtotalLKR, promoOffer);
@@ -168,6 +181,19 @@ foodsRouter.post('/orders', requireAuth, async (req: AuthenticatedRequest, res) 
       const finalPayableLKR = netFoodLKR + deliveryFeeLKR;
       const savings = calculateSavingsAllocation(netFoodLKR);
 
+      let routeDistanceKm = Number(restaurant.distance_km);
+      let routePolyline: Array<{ lat: number; lng: number }> = [];
+      if (data.deliveryLat !== undefined && data.deliveryLng !== undefined) {
+        const computed = await computeRoute(
+          Number(restaurant.lat),
+          Number(restaurant.lng),
+          data.deliveryLat,
+          data.deliveryLng
+        );
+        routeDistanceKm = computed.distanceKm;
+        routePolyline = computed.polyline;
+      }
+
       const newId = generateBookingRef('ORD');
 
       await client.query(
@@ -175,14 +201,14 @@ foodsRouter.post('/orders', requireAuth, async (req: AuthenticatedRequest, res) 
           id, customer_id, restaurant_id, service_type, booking_mode, title, subtitle,
           status, progress_step, payment_method, payment_status,
           pickup_address, pickup_lat, pickup_lng, destination_address, dest_lat, dest_lng,
-          subtotal_lkr, delivery_or_service_fee_lkr, discount_lkr, total_paid_lkr,
+          route_polyline, subtotal_lkr, delivery_or_service_fee_lkr, discount_lkr, total_paid_lkr,
           savings_earned_lkr, eta_mins, estimated_distance_km, items_summary
         ) VALUES (
           $1, $2, $3, 'Food Delivery', 'food', $4, $5,
           'Confirmed', 1, $6, 'Paid (Verified)',
           $7, $8, $9, $10, $11, $12,
-          $13, $14, $15, $16,
-          $17, $18, $19, $20::jsonb
+          $13::jsonb, $14, $15, $16, $17,
+          $18, $19, $20, $21::jsonb
         )`,
         [
           newId,
@@ -197,13 +223,14 @@ foodsRouter.post('/orders', requireAuth, async (req: AuthenticatedRequest, res) 
           data.deliveryAddress,
           data.deliveryLat ?? null,
           data.deliveryLng ?? null,
+          JSON.stringify(routePolyline),
           subtotalLKR,
           deliveryFeeLKR,
           discountLKR,
           finalPayableLKR,
           savings.savingsCreditLKR,
           restaurant.delivery_time_mins,
-          Number(restaurant.distance_km),
+          routeDistanceKm,
           JSON.stringify(itemsSummary),
         ]
       );

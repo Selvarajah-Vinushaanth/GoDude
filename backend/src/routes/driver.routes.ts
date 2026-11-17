@@ -8,6 +8,7 @@ import {
   completeRideTrip,
   markDriverArrived,
   recordTripGpsPoint,
+  rejectRideDispatch,
   startRideTrip,
 } from '../services/dispatch.service.js';
 import {
@@ -18,11 +19,20 @@ import {
 export const driverRouter = Router();
 driverRouter.use(requireAuth, requireRole('driver', 'partner', 'admin'));
 
+function formatRouteError(err: unknown, fallback: string): string {
+  if (err instanceof z.ZodError) {
+    return err.issues
+      .map((i) => `${i.path.join('.') || 'field'}: ${i.message}`)
+      .join('; ');
+  }
+  return err instanceof Error ? err.message : fallback;
+}
+
 const registerDriverSchema = z.object({
   vehicleType: z.enum(['bike', 'tuktuk', 'car']),
-  vehicleName: z.string().min(2).max(100),
-  plateNumber: z.string().min(4).max(20),
-  licenseNumber: z.string().min(4).max(40).optional().default(''),
+  vehicleName: z.string().trim().min(2, 'Enter vehicle model & color (min 2 chars)').max(100),
+  plateNumber: z.string().trim().min(4, 'Enter a valid plate number (min 4 chars)').max(20),
+  licenseNumber: z.string().trim().max(40).optional().default(''),
 });
 
 driverRouter.post('/register', async (req: AuthenticatedRequest, res) => {
@@ -80,7 +90,7 @@ driverRouter.post('/register', async (req: AuthenticatedRequest, res) => {
     });
   } catch (err) {
     res.status(400).json({
-      error: err instanceof Error ? err.message : 'Driver registration failed',
+      error: formatRouteError(err, 'Driver registration failed'),
     });
   }
 });
@@ -220,7 +230,13 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
       `SELECT rd.booking_id, rd.distance_to_pickup_km
        FROM ride_dispatches rd
        JOIN bookings b ON b.id = rd.booking_id
-       WHERE rd.driver_id = $1 AND rd.status = 'offered' AND b.status = 'Searching'
+       WHERE rd.driver_id = $1
+         AND rd.status = 'offered'
+         AND b.driver_id IS NULL
+         AND (
+           b.status = 'Searching'
+           OR (b.service_type = 'Food Delivery' AND b.status IN ('Confirmed', 'Preparing', 'Ready for Pickup', 'Rider Assigned'))
+         )
        ORDER BY rd.offered_at DESC`,
       [driver.id]
     ),
@@ -257,7 +273,21 @@ driverRouter.post('/rides/:id/accept', async (req: AuthenticatedRequest, res) =>
     res.json({ booking });
   } catch (err) {
     res.status(409).json({
-      error: err instanceof Error ? err.message : 'Failed to accept ride',
+      error: formatRouteError(err, 'Failed to accept ride'),
+    });
+  }
+});
+
+driverRouter.post('/rides/:id/reject', async (req: AuthenticatedRequest, res) => {
+  try {
+    const result = await rejectRideDispatch({
+      bookingId: String(req.params.id),
+      driverUserId: req.user!.sub,
+    });
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({
+      error: formatRouteError(err, 'Failed to reject ride offer'),
     });
   }
 });

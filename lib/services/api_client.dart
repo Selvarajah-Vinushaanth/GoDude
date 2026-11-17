@@ -572,6 +572,10 @@ class ApiClient {
     return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
   }
 
+  Future<void> rejectRide(String bookingId) async {
+    await _request('POST', '/api/driver/rides/$bookingId/reject');
+  }
+
   Future<ActivityBooking> arriveRide(String bookingId) async {
     final res = await _request('POST', '/api/driver/rides/$bookingId/arrive');
     return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
@@ -791,5 +795,31 @@ class ApiClient {
       body: {'status': status},
     );
     return ActivityBooking.fromJson(res['order'] as Map<String, dynamic>);
+  }
+
+  // ==================== LOCATION SEARCH & REVERSE GEOCODE ====================
+  Future<List<SriLankaLocation>> searchLocations(String query) async {
+    final res = await _request(
+      'GET',
+      '/api/locations/search?q=${Uri.encodeQueryComponent(query)}',
+    );
+    return (res['locations'] as List<dynamic>? ?? [])
+        .map((e) => SriLankaLocation.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
+  Future<SriLankaLocation> reverseGeocode(double lat, double lng) async {
+    final res = await _request(
+      'GET',
+      '/api/locations/reverse?lat=$lat&lng=$lng',
+    );
+    return SriLankaLocation.fromJson(
+      Map<String, dynamic>.from(res['location'] as Map),
+    );
+  }
+
+  // ==================== ADMIN & OPERATIONS ====================
+  Future<Map<String, dynamic>> fetchAdminOverview() {
+    return _request('GET', '/api/admin/overview');
   }
 }

@@ -7,6 +7,7 @@ import { env } from './config/env.js';
 import { getRedis } from './config/redis.js';
 import { query } from './db/pool.js';
 import { authRouter } from './routes/auth.routes.js';
+import { adminRouter } from './routes/admin.routes.js';
 import { bootstrapRouter } from './routes/bootstrap.routes.js';
 import { driverRouter } from './routes/driver.routes.js';
 import { foodsRouter } from './routes/foods.routes.js';
@@ -84,6 +85,7 @@ export function createApp() {
   app.use('/api/savings', savingsRouter);
   app.use('/api/offers', offersRouter);
   app.use('/api/payments', paymentsRouter);
+  app.use('/api/admin', adminRouter);
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'Endpoint not found' });

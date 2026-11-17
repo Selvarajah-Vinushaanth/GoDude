@@ -1,5 +1,9 @@
 import { Router } from 'express';
 import { query } from '../db/pool.js';
+import {
+  reverseGeocodeSriLanka,
+  searchSriLankaLocations,
+} from '../services/geo.service.js';
 
 export const bootstrapRouter = Router();
 
@@ -136,6 +140,35 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
   } catch (err) {
     res.status(500).json({
       error: err instanceof Error ? err.message : 'Failed to load catalog',
+    });
+  }
+});
+
+bootstrapRouter.get('/locations/search', async (req, res) => {
+  try {
+    const q = String(req.query.q ?? '');
+    const locations = await searchSriLankaLocations(q);
+    res.json({ locations });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to search locations',
+    });
+  }
+});
+
+bootstrapRouter.get('/locations/reverse', async (req, res) => {
+  try {
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+    if (Number.isNaN(lat) || Number.isNaN(lng)) {
+      res.status(400).json({ error: 'lat and lng query parameters are required' });
+      return;
+    }
+    const location = await reverseGeocodeSriLanka(lat, lng);
+    res.json({ location });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to reverse geocode location',
     });
   }
 });

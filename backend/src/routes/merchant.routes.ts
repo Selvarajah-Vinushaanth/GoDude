@@ -352,14 +352,24 @@ merchantRouter.get('/orders', async (req: AuthenticatedRequest, res) => {
 });
 
 const orderStatusSchema = z.object({
-  status: z.enum(['Preparing', 'Rider Assigned', 'On the Way', 'Delivered', 'Cancelled']),
+  status: z.enum([
+    'Confirmed',
+    'Preparing',
+    'Ready for Pickup',
+    'Rider Assigned',
+    'On the Way',
+    'Delivered',
+    'Cancelled',
+  ]),
 });
 
 merchantRouter.post('/orders/:bookingId/status', async (req: AuthenticatedRequest, res) => {
   try {
     const data = orderStatusSchema.parse(req.body);
     const stepMap: Record<string, number> = {
+      Confirmed: 1,
       Preparing: 2,
+      'Ready for Pickup': 2,
       'Rider Assigned': 3,
       'On the Way': 4,
       Delivered: 5,
@@ -369,6 +379,7 @@ merchantRouter.post('/orders/:bookingId/status', async (req: AuthenticatedReques
     const updatedRow = await query<{
       id: string;
       customer_id: string;
+      driver_id: string | null;
       pickup_lat: number | null;
       pickup_lng: number | null;
       pickup_address: string;
@@ -378,12 +389,14 @@ merchantRouter.post('/orders/:bookingId/status', async (req: AuthenticatedReques
       `UPDATE bookings b
        SET status = $3,
            progress_step = $4,
+           payment_status = CASE WHEN $3 = 'Cancelled' THEN 'Refunded' ELSE b.payment_status END,
+           cancelled_reason = CASE WHEN $3 = 'Cancelled' THEN 'Cancelled by restaurant' ELSE b.cancelled_reason END,
            eta_mins = CASE WHEN $3 = 'Delivered' OR $3 = 'Cancelled' THEN 0 ELSE GREATEST(b.eta_mins - 4, 4) END,
            completed_at = CASE WHEN $3 = 'Delivered' THEN NOW() ELSE b.completed_at END,
            updated_at = NOW()
        FROM restaurants r
        WHERE b.id = $1 AND b.restaurant_id = r.id AND r.owner_user_id = $2
-       RETURNING b.id, b.customer_id, b.pickup_lat, b.pickup_lng, b.pickup_address, b.destination_address, b.total_paid_lkr`,
+       RETURNING b.id, b.customer_id, b.driver_id, b.pickup_lat, b.pickup_lng, b.pickup_address, b.destination_address, b.total_paid_lkr`,
       [String(req.params.bookingId), req.user!.sub, data.status, stepMap[data.status]]
     );
 
@@ -393,16 +406,54 @@ merchantRouter.post('/orders/:bookingId/status', async (req: AuthenticatedReques
       return;
     }
 
+    if (data.status === 'Cancelled') {
+      await query(`UPDATE payment_transactions SET status = 'refunded' WHERE booking_id = $1`, [row.id]);
+      await query(
+        `UPDATE ride_dispatches SET status = 'expired', responded_at = NOW() WHERE booking_id = $1 AND status = 'offered'`,
+        [row.id]
+      );
+      await query(
+        `DELETE FROM savings_transactions WHERE reference_id = $1 AND type = 'credit_order'`,
+        [row.id]
+      );
+      if (row.driver_id) {
+        await query('UPDATE drivers SET is_available = TRUE, updated_at = NOW() WHERE id = $1', [
+          row.driver_id,
+        ]);
+      }
+    }
+
     const io = getSocketIo();
-    // When restaurant marks order Ready/Rider Assigned, notify nearby bikes/tuktuks if unassigned
-    if (data.status === 'Rider Assigned' && row.pickup_lat && row.pickup_lng) {
-      const nearby = await findNearbyDrivers({
+    // When restaurant accepts/prepares or marks Ready/Rider Assigned, dispatch to nearby available drivers
+    if (
+      (data.status === 'Preparing' ||
+        data.status === 'Ready for Pickup' ||
+        data.status === 'Rider Assigned') &&
+      !row.driver_id &&
+      row.pickup_lat &&
+      row.pickup_lng
+    ) {
+      let nearby = await findNearbyDrivers({
         lat: Number(row.pickup_lat),
         lng: Number(row.pickup_lng),
         radiusKm: 8,
-        limit: 8,
+        limit: 10,
       });
+      if (nearby.length === 0) {
+        nearby = await findNearbyDrivers({
+          lat: Number(row.pickup_lat),
+          lng: Number(row.pickup_lng),
+          radiusKm: 20,
+          limit: 10,
+        });
+      }
       for (const d of nearby) {
+        await query(
+          `INSERT INTO ride_dispatches (booking_id, driver_id, distance_to_pickup_km, status)
+           VALUES ($1, $2, $3, 'offered')
+           ON CONFLICT (booking_id, driver_id) DO NOTHING`,
+          [row.id, d.driverId, d.distanceKm]
+        );
         io?.to(`driver:${d.driverId}`).emit('driver:ride:offer', {
           bookingId: row.id,
           serviceType: 'Food Delivery',
@@ -410,6 +461,7 @@ merchantRouter.post('/orders/:bookingId/status', async (req: AuthenticatedReques
           destinationAddress: row.destination_address,
           estimatedFareLKR: row.total_paid_lkr,
           distanceToPickupKm: d.distanceKm,
+          etaMins: d.etaMins,
         });
       }
     }

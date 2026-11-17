@@ -664,3 +664,213 @@ test('Partner role isolation blocks driver/merchant cross-access until Dual Part
   const dualDriver = await api('/api/driver/requests', { token: drvToken });
   assert.equal(dualDriver.status, 200);
 });
+
+test('Driver registration without licenseNumber, location search/reverse geocode, Parcel Delivery, 3-party Food Delivery, Cancellations, Coupons & Admin Dashboard', async () => {
+  const custToken = sharedCustomerToken;
+  const drvToken = sharedDriverToken; // Already upgraded to 'partner' in previous test
+  const merchToken = sharedMerchantToken;
+
+  // 1. Driver registration with empty licenseNumber ("") succeeds (regression test for screenshot bug)
+  const drvRegEmptyLicense = await api('/api/driver/register', {
+    method: 'POST',
+    token: drvToken,
+    body: {
+      vehicleType: 'tuktuk',
+      vehicleName: 'Blue Bajaj RE Tuk-Tuk',
+      plateNumber: 'WP ABG-9234',
+      licenseNumber: '',
+    },
+  });
+  assert.equal(drvRegEmptyLicense.status, 201);
+
+  // Ensure driver is online at Kollupitiya
+  await api('/api/driver/availability', {
+    method: 'PATCH',
+    token: drvToken,
+    body: { isOnline: true, lat: 6.9147, lng: 79.8501 },
+  });
+
+  // 2. Location search & reverse geocode + multi-point road route polyline
+  const locSearch = await api('/api/locations/search?q=Jaffna');
+  assert.equal(locSearch.status, 200);
+  assert.ok((locSearch.json.locations as unknown[]).length >= 1);
+
+  const locRev = await api('/api/locations/reverse?lat=6.9147&lng=79.8501');
+  assert.equal(locRev.status, 200);
+  assert.ok((locRev.json.location as { city: string }).city.length > 0);
+
+  const routeEst = await api('/api/rides/estimate', {
+    method: 'POST',
+    token: custToken,
+    body: {
+      originLat: 6.9147,
+      originLng: 79.8501,
+      destLat: 6.9344,
+      destLng: 79.8428,
+      isParcel: true,
+    },
+  });
+  assert.equal(routeEst.status, 200);
+  assert.ok((routeEst.json.polyline as unknown[]).length > 2);
+
+  // 3. Complete Parcel Delivery Flow + Driver Pre-Pickup Release & Re-Accept
+  const parcelCreate = await api('/api/rides', {
+    method: 'POST',
+    token: custToken,
+    body: {
+      bookingMode: 'p2p',
+      isParcel: true,
+      vehicleType: 'tuktuk',
+      pickupAddress: 'Kollupitiya Junction, Colombo 03',
+      pickupLat: 6.9147,
+      pickupLng: 79.8501,
+      destinationAddress: 'World Trade Center, Colombo 01',
+      destLat: 6.9344,
+      destLng: 79.8428,
+      parcelNote: 'Fragile electronics box - call recipient',
+      paymentMethod: 'Cash',
+    },
+  });
+  assert.equal(parcelCreate.status, 201);
+  const parcelId = (parcelCreate.json.booking as { id: string }).id;
+  assert.ok(
+    ((parcelCreate.json.booking as { routePolyline: unknown[] }).routePolyline ?? []).length > 2
+  );
+
+  // Driver accepts parcel, then releases before pickup -> re-queued to 'Searching'
+  const parcelAccept1 = await api(`/api/driver/rides/${parcelId}/accept`, {
+    method: 'POST',
+    token: drvToken,
+  });
+  assert.equal(parcelAccept1.status, 200);
+
+  const drvRelease = await api(`/api/bookings/${parcelId}/cancel`, {
+    method: 'POST',
+    token: drvToken,
+    body: { reason: 'Temporary tire check' },
+  });
+  assert.equal(drvRelease.status, 200);
+  assert.equal((drvRelease.json.booking as { status: string }).status, 'Searching');
+
+  // Driver re-accepts and completes Parcel Delivery -> status becomes 'Delivered'
+  const parcelAccept2 = await api(`/api/driver/rides/${parcelId}/accept`, {
+    method: 'POST',
+    token: drvToken,
+  });
+  assert.equal(parcelAccept2.status, 200);
+  await api(`/api/driver/rides/${parcelId}/arrive`, { method: 'POST', token: drvToken });
+  await api(`/api/driver/rides/${parcelId}/start`, { method: 'POST', token: drvToken });
+  const parcelDone = await api(`/api/driver/rides/${parcelId}/complete`, {
+    method: 'POST',
+    token: drvToken,
+  });
+  assert.equal(parcelDone.status, 200);
+  assert.equal((parcelDone.json.booking as { status: string }).status, 'Delivered');
+
+  // 4. Complete 3-Party Food Delivery Flow (Customer -> Restaurant -> Driver -> Customer)
+  const merchRest = await api('/api/merchant/restaurant', { token: merchToken });
+  const restId = (merchRest.json.restaurant as { id: string }).id;
+  const merchMenu = await api('/api/merchant/menu', { token: merchToken });
+  const foodId = ((merchMenu.json.items as Array<{ id: string }>)[0]).id;
+
+  const foodOrder = await api('/api/foods/orders', {
+    method: 'POST',
+    token: custToken,
+    body: {
+      restaurantId: restId,
+      deliveryAddress: 'Galle Face Terrace, Colombo 03',
+      deliveryLat: 6.9238,
+      deliveryLng: 79.8449,
+      paymentMethod: 'Cash',
+      items: [
+        {
+          foodItemId: foodId,
+          quantity: 2,
+          portion: 'Large',
+          spiceLevel: 'Sri Lankan Fiery',
+          addonIds: [],
+        },
+      ],
+    },
+  });
+  assert.equal(foodOrder.status, 201);
+  const foodBookingId = (foodOrder.json.booking as { id: string }).id;
+  assert.ok(
+    ((foodOrder.json.booking as { routePolyline: unknown[] }).routePolyline ?? []).length > 2
+  );
+
+  // Restaurant accepts & prepares -> dispatches nearby driver
+  const restPrep = await api(`/api/merchant/orders/${foodBookingId}/status`, {
+    method: 'POST',
+    token: merchToken,
+    body: { status: 'Preparing' },
+  });
+  assert.equal(restPrep.status, 200);
+
+  // Driver accepts food delivery, arrives at restaurant, collects food, and delivers to customer
+  const drvFoodAccept = await api(`/api/driver/rides/${foodBookingId}/accept`, {
+    method: 'POST',
+    token: drvToken,
+  });
+  assert.equal(drvFoodAccept.status, 200);
+  assert.equal((drvFoodAccept.json.booking as { status: string }).status, 'Rider Assigned');
+
+  await api(`/api/driver/rides/${foodBookingId}/arrive`, { method: 'POST', token: drvToken });
+  await api(`/api/driver/rides/${foodBookingId}/start`, { method: 'POST', token: drvToken });
+  const drvFoodDeliver = await api(`/api/driver/rides/${foodBookingId}/complete`, {
+    method: 'POST',
+    token: drvToken,
+  });
+  assert.equal(drvFoodDeliver.status, 200);
+  assert.equal((drvFoodDeliver.json.booking as { status: string }).status, 'Delivered');
+
+  // 5. Offers & Coupon Validation + Admin Operations Dashboard
+  const pubOffer = await api('/api/offers', {
+    method: 'POST',
+    token: merchToken,
+    body: {
+      title: 'Live Launch 20% Off',
+      businessName: 'Colombo Kitchen',
+      category: 'Restaurants',
+      city: 'Colombo',
+      discountLabel: '20% OFF',
+      promoCode: 'LAUNCH20',
+      minSpendLKR: 1000,
+      maxDiscountLKR: 500,
+      validUntil: '2027-12-31',
+    },
+  });
+  assert.equal(pubOffer.status, 201);
+  const offerId = (pubOffer.json.offer as { id: string }).id;
+
+  const valOk = await api('/api/offers/validate', {
+    method: 'POST',
+    token: custToken,
+    body: { promoCode: 'LAUNCH20', subtotalLKR: 2000 },
+  });
+  assert.equal(valOk.status, 200);
+  assert.equal(valOk.json.valid, true);
+  assert.equal(valOk.json.discountLKR, 400);
+
+  const valLow = await api('/api/offers/validate', {
+    method: 'POST',
+    token: custToken,
+    body: { promoCode: 'LAUNCH20', subtotalLKR: 500 },
+  });
+  assert.equal(valLow.status, 400);
+
+  // Admin overview blocked for customer, allowed for Dual Partner/Admin
+  const custAdminAttempt = await api('/api/admin/overview', { token: custToken });
+  assert.equal(custAdminAttempt.status, 403);
+
+  const adminOverview = await api('/api/admin/overview', { token: drvToken });
+  assert.equal(adminOverview.status, 200);
+  assert.ok((adminOverview.json.metrics as Record<string, unknown>).revenue);
+
+  // Clean up test offer via Admin DELETE so catalog stays clean
+  const delOffer = await api(`/api/admin/offers/${offerId}`, {
+    method: 'DELETE',
+    token: drvToken,
+  });
+  assert.equal(delOffer.status, 200);
+});

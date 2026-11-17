@@ -10,6 +10,7 @@ import {
 import {
   calculateFlexibleRideFare,
   calculatePointToPointFare,
+  isPromoOfferExpired,
   PromoOfferRow,
   VehicleTierRow,
 } from './pricing.service.js';
@@ -66,6 +67,12 @@ export async function createRideBooking(params: {
       [params.promoCode.trim()]
     );
     promoOffer = promoRes.rows[0] ?? null;
+    if (!promoOffer) {
+      throw new Error(`Promo code "${params.promoCode.trim()}" is invalid.`);
+    }
+    if (isPromoOfferExpired(promoOffer.valid_until)) {
+      throw new Error(`Promo code "${promoOffer.promo_code}" has expired.`);
+    }
   }
 
   let routeDistanceKm = 0;
@@ -282,7 +289,12 @@ export async function acceptRideDispatch(params: {
            status = 'Rider Assigned',
            progress_step = 3,
            updated_at = NOW()
-       WHERE id = $1 AND status = 'Searching' AND driver_id IS NULL
+       WHERE id = $1
+         AND driver_id IS NULL
+         AND (
+           status = 'Searching'
+           OR (service_type = 'Food Delivery' AND status IN ('Confirmed', 'Preparing', 'Ready for Pickup', 'Rider Assigned'))
+         )
        RETURNING id, customer_id, pickup_lat, pickup_lng`,
       [params.bookingId, driver.id]
     );
@@ -332,6 +344,97 @@ export async function acceptRideDispatch(params: {
   return apiBooking;
 }
 
+export async function rejectRideDispatch(params: {
+  bookingId: string;
+  driverUserId: string;
+}): Promise<{ rejected: boolean; reofferedCount: number }> {
+  const driverRes = await query<{ id: string }>(
+    'SELECT id FROM drivers WHERE user_id = $1 LIMIT 1',
+    [params.driverUserId]
+  );
+  const driver = driverRes.rows[0];
+  if (!driver) {
+    throw new Error('Driver profile not found.');
+  }
+
+  await query(
+    `UPDATE ride_dispatches
+     SET status = 'rejected', responded_at = NOW()
+     WHERE booking_id = $1 AND driver_id = $2 AND status = 'offered'`,
+    [params.bookingId, driver.id]
+  );
+
+  // If no remaining offered dispatches exist and booking is still unassigned, expand radius to 25km
+  const remainingRes = await query<{ cnt: string }>(
+    `SELECT COUNT(*) AS cnt FROM ride_dispatches WHERE booking_id = $1 AND status = 'offered'`,
+    [params.bookingId]
+  );
+  const remaining = Number(remainingRes.rows[0]?.cnt ?? 0);
+  let reofferedCount = 0;
+
+  if (remaining === 0) {
+    const bRes = await query<{
+      id: string;
+      service_type: string;
+      booking_mode: string;
+      vehicle_type: string | null;
+      pickup_address: string;
+      pickup_lat: number | null;
+      pickup_lng: number | null;
+      destination_address: string;
+      dest_lat: number | null;
+      dest_lng: number | null;
+      estimated_distance_km: string;
+      total_paid_lkr: number;
+      parcel_note: string | null;
+      driver_id: string | null;
+      status: string;
+    }>('SELECT * FROM bookings WHERE id = $1 LIMIT 1', [params.bookingId]);
+    const b = bRes.rows[0];
+    if (b && !b.driver_id && b.pickup_lat !== null && b.pickup_lng !== null && b.status !== 'Cancelled') {
+      const candidates = await findNearbyDrivers({
+        lat: Number(b.pickup_lat),
+        lng: Number(b.pickup_lng),
+        radiusKm: 25,
+        vehicleType: b.vehicle_type ?? undefined,
+        limit: 12,
+      });
+      for (const d of candidates) {
+        if (d.driverId === driver.id) continue;
+        const ins = await query(
+          `INSERT INTO ride_dispatches (booking_id, driver_id, distance_to_pickup_km, status)
+           VALUES ($1, $2, $3, 'offered')
+           ON CONFLICT (booking_id, driver_id) DO NOTHING
+           RETURNING id`,
+          [b.id, d.driverId, d.distanceKm]
+        );
+        if ((ins.rowCount ?? 0) > 0) {
+          reofferedCount++;
+          ioInstance?.to(`driver:${d.driverId}`).emit('driver:ride:offer', {
+            bookingId: b.id,
+            serviceType: b.service_type,
+            bookingMode: b.booking_mode,
+            vehicleType: b.vehicle_type,
+            pickupAddress: b.pickup_address,
+            pickupLat: Number(b.pickup_lat),
+            pickupLng: Number(b.pickup_lng),
+            destinationAddress: b.destination_address,
+            destLat: b.dest_lat ? Number(b.dest_lat) : null,
+            destLng: b.dest_lng ? Number(b.dest_lng) : null,
+            distanceKm: Number(b.estimated_distance_km),
+            estimatedFareLKR: b.total_paid_lkr,
+            distanceToPickupKm: d.distanceKm,
+            etaMins: d.etaMins,
+            parcelNote: b.parcel_note,
+          });
+        }
+      }
+    }
+  }
+
+  return { rejected: true, reofferedCount };
+}
+
 export async function markDriverArrived(params: {
   bookingId: string;
   driverUserId: string;
@@ -341,7 +444,7 @@ export async function markDriverArrived(params: {
      SET status = 'Arrived', progress_step = 3, eta_mins = 0, updated_at = NOW()
      FROM drivers d
      WHERE b.id = $1 AND b.driver_id = d.id AND d.user_id = $2
-       AND b.status = 'Rider Assigned'
+       AND b.status IN ('Rider Assigned', 'Preparing', 'Ready for Pickup')
      RETURNING b.id, b.customer_id`,
     [params.bookingId, params.driverUserId]
   );
@@ -683,10 +786,14 @@ export async function completeRideTrip(params: {
     }
 
     const payMethod = params.paymentMethod || b.payment_method;
+    const completedStatus =
+      b.service_type === 'Food Delivery' || b.service_type === 'Parcel Delivery'
+        ? 'Delivered'
+        : 'Completed';
 
     await client.query(
       `UPDATE bookings
-       SET status = 'Completed',
+       SET status = $7,
            progress_step = 5,
            eta_mins = 0,
            elapsed_seconds = $2,
@@ -705,6 +812,7 @@ export async function completeRideTrip(params: {
         finalTotalLKR,
         finalSavingsLKR,
         payMethod,
+        completedStatus,
       ]
     );
 
@@ -724,8 +832,8 @@ export async function completeRideTrip(params: {
       );
     }
 
-    // Credit 10% Savings Wallet atomically (idempotent via unique (reference_id, type, user_id))
-    if (finalSavingsLKR > 0) {
+    // Credit 10% Savings Wallet atomically for rides/parcels (food orders credit 'credit_order' at order creation)
+    if (finalSavingsLKR > 0 && b.service_type !== 'Food Delivery') {
       const savId = `SAV-${crypto.randomInt(100000, 999999)}`;
       await client.query(
         `INSERT INTO savings_transactions (
@@ -757,18 +865,41 @@ export async function cancelBooking(params: {
   userId: string;
   reason?: string;
 }): Promise<BookingApiRecord> {
+  let reassignedDriverCandidates: Array<{ driverId: string; distanceKm: number; etaMins: number }> = [];
+
   const cancelled = await withTransaction(async (client) => {
     const res = await client.query<{
       id: string;
       customer_id: string;
       driver_id: string | null;
+      driver_user_id: string | null;
+      restaurant_owner_id: string | null;
+      service_type: string;
+      booking_mode: string;
+      vehicle_type: string | null;
+      pickup_address: string;
+      pickup_lat: number | null;
+      pickup_lng: number | null;
+      destination_address: string;
+      dest_lat: number | null;
+      dest_lng: number | null;
+      estimated_distance_km: string;
+      total_paid_lkr: number;
+      parcel_note: string | null;
       status: string;
     }>(
-      `SELECT b.id, b.customer_id, b.driver_id, b.status
+      `SELECT b.id, b.customer_id, b.driver_id, d.user_id AS driver_user_id,
+              r.owner_user_id AS restaurant_owner_id,
+              b.service_type, b.booking_mode, b.vehicle_type,
+              b.pickup_address, b.pickup_lat, b.pickup_lng,
+              b.destination_address, b.dest_lat, b.dest_lng,
+              b.estimated_distance_km, b.total_paid_lkr, b.parcel_note, b.status
        FROM bookings b
        LEFT JOIN drivers d ON d.id = b.driver_id
-       WHERE b.id = $1 AND (b.customer_id = $2 OR d.user_id = $2)
-       FOR UPDATE`,
+       LEFT JOIN restaurants r ON r.id = b.restaurant_id
+       WHERE b.id = $1
+         AND (b.customer_id = $2 OR d.user_id = $2 OR r.owner_user_id = $2)
+       FOR UPDATE OF b`,
       [params.bookingId, params.userId]
     );
 
@@ -778,6 +909,38 @@ export async function cancelBooking(params: {
       throw new Error('Completed bookings cannot be cancelled.');
     }
     if (b.status === 'Cancelled') return b;
+
+    // If the assigned driver cancels BEFORE picking up the passenger/parcel/food,
+    // free the driver and automatically re-queue the booking for other nearby drivers!
+    const isDriverCancellingBeforePickup =
+      b.driver_user_id === params.userId &&
+      b.customer_id !== params.userId &&
+      (b.status === 'Rider Assigned' || b.status === 'Arrived');
+
+    if (isDriverCancellingBeforePickup && b.driver_id) {
+      const nextStatus = b.service_type === 'Food Delivery' ? 'Preparing' : 'Searching';
+      const nextStep = b.service_type === 'Food Delivery' ? 2 : 1;
+      await client.query(
+        `UPDATE bookings
+         SET driver_id = NULL,
+             status = $2,
+             progress_step = $3,
+             updated_at = NOW()
+         WHERE id = $1`,
+        [b.id, nextStatus, nextStep]
+      );
+      await client.query(
+        'UPDATE drivers SET is_available = TRUE, updated_at = NOW() WHERE id = $1',
+        [b.driver_id]
+      );
+      await client.query(
+        `UPDATE ride_dispatches
+         SET status = 'rejected', responded_at = NOW()
+         WHERE booking_id = $1 AND driver_id = $2`,
+        [b.id, b.driver_id]
+      );
+      return { ...b, status: nextStatus, wasRequeued: true };
+    }
 
     await client.query(
       `UPDATE bookings
@@ -795,6 +958,17 @@ export async function cancelBooking(params: {
       [b.id]
     );
 
+    await client.query(
+      `UPDATE ride_dispatches SET status = 'expired', responded_at = NOW() WHERE booking_id = $1 AND status = 'offered'`,
+      [b.id]
+    );
+
+    // Reverse any pre-credited food order savings when order is cancelled
+    await client.query(
+      `DELETE FROM savings_transactions WHERE reference_id = $1 AND type IN ('credit_order', 'credit_ride')`,
+      [b.id]
+    );
+
     if (b.driver_id) {
       await client.query(
         'UPDATE drivers SET is_available = TRUE, updated_at = NOW() WHERE id = $1',
@@ -802,8 +976,44 @@ export async function cancelBooking(params: {
       );
     }
 
-    return b;
+    return { ...b, status: 'Cancelled', wasRequeued: false };
   });
+
+  if ((cancelled as { wasRequeued?: boolean }).wasRequeued && cancelled.pickup_lat !== null && cancelled.pickup_lng !== null) {
+    const nearby = await findNearbyDrivers({
+      lat: Number(cancelled.pickup_lat),
+      lng: Number(cancelled.pickup_lng),
+      radiusKm: 15,
+      vehicleType: cancelled.vehicle_type ?? undefined,
+      limit: 10,
+    });
+    reassignedDriverCandidates = nearby.filter((d) => d.driverId !== cancelled.driver_id);
+    for (const d of reassignedDriverCandidates) {
+      await query(
+        `INSERT INTO ride_dispatches (booking_id, driver_id, distance_to_pickup_km, status)
+         VALUES ($1, $2, $3, 'offered')
+         ON CONFLICT (booking_id, driver_id) DO NOTHING`,
+        [cancelled.id, d.driverId, d.distanceKm]
+      );
+      ioInstance?.to(`driver:${d.driverId}`).emit('driver:ride:offer', {
+        bookingId: cancelled.id,
+        serviceType: cancelled.service_type,
+        bookingMode: cancelled.booking_mode,
+        vehicleType: cancelled.vehicle_type,
+        pickupAddress: cancelled.pickup_address,
+        pickupLat: Number(cancelled.pickup_lat),
+        pickupLng: Number(cancelled.pickup_lng),
+        destinationAddress: cancelled.destination_address,
+        destLat: cancelled.dest_lat ? Number(cancelled.dest_lat) : null,
+        destLng: cancelled.dest_lng ? Number(cancelled.dest_lng) : null,
+        distanceKm: Number(cancelled.estimated_distance_km),
+        estimatedFareLKR: cancelled.total_paid_lkr,
+        distanceToPickupKm: d.distanceKm,
+        etaMins: d.etaMins,
+        parcelNote: cancelled.parcel_note,
+      });
+    }
+  }
 
   const apiBooking = (await getBookingByIdForApi(cancelled.id))!;
   ioInstance?.to(`booking:${cancelled.id}`).emit('booking:status:updated', apiBooking);

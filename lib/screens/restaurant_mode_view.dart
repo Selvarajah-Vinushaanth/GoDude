@@ -596,28 +596,80 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                         fontWeight: FontWeight.w800,
                         color: AppTheme.slate900),
                   ),
+                  if (o.driverOrRider != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Assigned Driver: ${o.driverOrRider!.name} (${o.driverOrRider!.vehicleName} · ${o.driverOrRider!.plateNumber})',
+                      style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.primaryBlue),
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   if (o.status == 'Confirmed')
-                    ElevatedButton(
-                      onPressed: _isBusy
-                          ? null
-                          : () => _advanceOrderStatus(o.id, 'Preparing'),
-                      style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.foodGreen,
-                          foregroundColor: Colors.white),
-                      child: const Text('Accept & Start Preparing'),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: ElevatedButton(
+                            onPressed: _isBusy
+                                ? null
+                                : () => _advanceOrderStatus(o.id, 'Preparing'),
+                            style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.foodGreen,
+                                foregroundColor: Colors.white),
+                            child: const Text('Accept & Start Preparing'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: _isBusy
+                                ? null
+                                : () => _advanceOrderStatus(o.id, 'Cancelled'),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.red,
+                              side: const BorderSide(color: Colors.red),
+                            ),
+                            child: const Text('Reject'),
+                          ),
+                        ),
+                      ],
                     )
                   else if (o.status == 'Preparing')
-                    ElevatedButton(
-                      onPressed: _isBusy
-                          ? null
-                          : () => _advanceOrderStatus(o.id, 'Rider Assigned'),
-                      style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.primaryBlue,
-                          foregroundColor: Colors.white),
-                      child: const Text('Ready · Dispatch Nearby Rider'),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: ElevatedButton(
+                            onPressed: _isBusy
+                                ? null
+                                : () => _advanceOrderStatus(
+                                    o.id, 'Rider Assigned'),
+                            style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.primaryBlue,
+                                foregroundColor: Colors.white),
+                            child: const Text('Ready · Dispatch Nearby Rider'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: _isBusy
+                                ? null
+                                : () => _advanceOrderStatus(o.id, 'Cancelled'),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.red,
+                              side: const BorderSide(color: Colors.red),
+                            ),
+                            child: const Text('Cancel'),
+                          ),
+                        ),
+                      ],
                     )
                   else if (o.status == 'Rider Assigned' ||
+                      o.status == 'Arrived' ||
                       o.status == 'On the Way')
                     ElevatedButton(
                       onPressed: _isBusy

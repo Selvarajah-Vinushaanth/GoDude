@@ -343,6 +343,91 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
     }
   }
 
+  Future<void> _openAdminDashboardSheet() async {
+    try {
+      final data = await _apiClient.fetchAdminOverview();
+      if (!mounted) return;
+      final metrics =
+          Map<String, dynamic>.from(data['metrics'] as Map? ?? const {});
+      final drivers =
+          Map<String, dynamic>.from(metrics['drivers'] as Map? ?? const {});
+      final restaurants =
+          Map<String, dynamic>.from(metrics['restaurants'] as Map? ?? const {});
+      final revenue =
+          Map<String, dynamic>.from(metrics['revenue'] as Map? ?? const {});
+      final savings =
+          Map<String, dynamic>.from(metrics['savings'] as Map? ?? const {});
+
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.white,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        builder: (ctx) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'GO dUDe Admin Operations',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w900,
+                        color: AppTheme.slate900,
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.of(ctx).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Drivers: ${drivers['online'] ?? 0} online / ${drivers['total'] ?? 0} total (${drivers['available'] ?? 0} available)',
+                  style: const TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Restaurants: ${restaurants['open'] ?? 0} open / ${restaurants['total'] ?? 0} registered',
+                  style: const TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Completed Revenue: LKR ${revenue['completedRevenueLKR'] ?? 0} · Refunded: LKR ${revenue['refundedVolumeLKR'] ?? 0} (${revenue['cancelledCount'] ?? 0} cancelled)',
+                  style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.foodGreen),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '10% Savings Credited: LKR ${savings['totalCreditedLKR'] ?? 0} · Donated: LKR ${savings['totalDonatedLKR'] ?? 0}',
+                  style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.savingsOrange),
+                ),
+                const SizedBox(height: 16),
+              ],
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      _showToast(e.toString());
+    }
+  }
+
   Widget _renderTab() {
     final profile = _profile!;
     final resolvedTab = (_activeTab == PartnerTab.driver && !_canAccessDriver)
@@ -477,6 +562,21 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
                   subtitle: const Text('Manage orders, store status & menu'),
                   onTap: () =>
                       setState(() => _activeTab = PartnerTab.restaurant),
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (_isDualPartner) ...[
+                ListTile(
+                  tileColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14)),
+                  leading: const Icon(Icons.admin_panel_settings,
+                      color: AppTheme.savingsOrange),
+                  title: const Text('Admin Operations Dashboard',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: const Text(
+                      'Live platform metrics, revenue, drivers & restaurants'),
+                  onTap: _openAdminDashboardSheet,
                 ),
                 const SizedBox(height: 10),
               ],

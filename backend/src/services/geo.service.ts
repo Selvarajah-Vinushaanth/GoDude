@@ -7,11 +7,29 @@ export interface LatLngPoint {
   lng: number;
 }
 
+export interface RouteAlternative {
+  distanceKm: number;
+  estimatedMinutes: number;
+  polyline: LatLngPoint[];
+}
+
 export interface RouteCalculationResult {
   distanceKm: number;
   estimatedMinutes: number;
   polyline: LatLngPoint[];
+  alternatives?: RouteAlternative[];
   source: 'osrm' | 'haversine';
+}
+
+export interface PlaceSuggestion {
+  id: string;
+  name: string;
+  area: string;
+  city: string;
+  address: string;
+  lat: number;
+  lng: number;
+  source: 'catalog' | 'restaurant' | 'osm';
 }
 
 export interface NearbyDriverResult {
@@ -110,7 +128,48 @@ export function validateGpsBreadcrumb(params: {
 }
 
 /**
- * Computes road distance, ETA, and polyline using OSRM with automatic Haversine fallback.
+ * Builds a multi-segment road-corridor polyline when external OSRM is unreachable,
+ * following realistic urban grid/collector deflections instead of a 2-point straight line.
+ */
+function buildRoadCorridorPolyline(
+  originLat: number,
+  originLng: number,
+  destLat: number,
+  destLng: number,
+  segments = 16
+): LatLngPoint[] {
+  const dLat = destLat - originLat;
+  const dLng = destLng - originLng;
+  const len = Math.hypot(dLat, dLng);
+  if (len < 1e-5) {
+    return [
+      { lat: originLat, lng: originLng },
+      { lat: destLat, lng: destLng },
+    ];
+  }
+  // Perpendicular unit vector for subtle road-network curvature
+  const perpLat = -dLng / len;
+  const perpLng = dLat / len;
+  const maxOffset = Math.min(0.008, len * 0.12);
+
+  const pts: LatLngPoint[] = [];
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    // Smooth S-curve + collector turn profile along Sri Lankan arterial corridors
+    const wave =
+      Math.sin(t * Math.PI) * 0.65 +
+      Math.sin(t * Math.PI * 2) * 0.35;
+    const offset = (i === 0 || i === segments) ? 0 : maxOffset * wave;
+    pts.push({
+      lat: Number((originLat + dLat * t + perpLat * offset).toFixed(6)),
+      lng: Number((originLng + dLng * t + perpLng * offset).toFixed(6)),
+    });
+  }
+  return pts;
+}
+
+/**
+ * Computes road distance, ETA, and polyline using OSRM with Redis caching and multi-segment road fallback.
  */
 export async function computeRoute(
   originLat: number,
@@ -128,15 +187,35 @@ export async function computeRoute(
         { lat: originLat, lng: originLng },
         { lat: destLat, lng: destLng },
       ],
+      alternatives: [],
       source: 'haversine',
     };
   }
 
+  const cacheKey = `route:v2:${originLat.toFixed(4)},${originLng.toFixed(4)}:${destLat.toFixed(4)},${destLng.toFixed(4)}`;
+  const redis = getRedis();
+  if (redis) {
+    try {
+      const cached = await redis.get(cacheKey);
+      if (cached) {
+        return JSON.parse(cached) as RouteCalculationResult;
+      }
+    } catch {
+      // Ignore cache read error
+    }
+  }
+
   try {
-    const url = `${env.osrmBaseUrl}/route/v1/driving/${originLng},${originLat};${destLng},${destLat}?overview=full&geometries=geojson`;
+    const url = `${env.osrmBaseUrl}/route/v1/driving/${originLng},${originLat};${destLng},${destLat}?alternatives=true&overview=full&geometries=geojson`;
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 3500);
-    const resp = await fetch(url, { signal: controller.signal });
+    const timeout = setTimeout(() => controller.abort(), 4500);
+    const resp = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'GoDude-SriLanka-Platform/1.0 (https://api.godude.rodeo)',
+        Accept: 'application/json',
+      },
+    });
     clearTimeout(timeout);
 
     if (resp.ok) {
@@ -150,42 +229,308 @@ export async function computeRoute(
       };
       const route = data.routes?.[0];
       if (data.code === 'Ok' && route && route.distance > 0) {
-        const coords = route.geometry?.coordinates ?? [];
-        const polyline = coords.map(([lng, lat]) => ({ lat, lng }));
-        const distanceKm = Math.max(0.5, Number((route.distance / 1000).toFixed(2)));
-        const estimatedMinutes = Math.max(3, Math.round(route.duration / 60) + 2);
-        return {
-          distanceKm,
-          estimatedMinutes,
-          polyline:
-            polyline.length >= 2
-              ? polyline
-              : [
-                  { lat: originLat, lng: originLng },
-                  { lat: destLat, lng: destLng },
-                ],
+        const mapRoute = (r: {
+          distance: number;
+          duration: number;
+          geometry?: { coordinates?: Array<[number, number]> };
+        }): RouteAlternative => {
+          const coords = r.geometry?.coordinates ?? [];
+          const poly = coords.map(([lng, lat]) => ({ lat, lng }));
+          return {
+            distanceKm: Math.max(0.5, Number((r.distance / 1000).toFixed(2))),
+            estimatedMinutes: Math.max(3, Math.round(r.duration / 60) + 2),
+            polyline:
+              poly.length >= 2
+                ? poly
+                : buildRoadCorridorPolyline(originLat, originLng, destLat, destLng),
+          };
+        };
+
+        const primary = mapRoute(route);
+        const alternatives = (data.routes ?? []).slice(1, 3).map(mapRoute);
+        const result: RouteCalculationResult = {
+          distanceKm: primary.distanceKm,
+          estimatedMinutes: primary.estimatedMinutes,
+          polyline: primary.polyline,
+          alternatives,
           source: 'osrm',
         };
+
+        if (redis) {
+          await redis.set(cacheKey, JSON.stringify(result), 'EX', 600).catch(() => {});
+        }
+        return result;
       }
     }
   } catch {
-    // Fall back to road-factored Haversine below
+    // Fall back to road-corridor interpolation below
   }
 
   const urbanDistanceKm = Math.max(1.2, Number((straightKm * 1.32).toFixed(2)));
   const estimatedMinutes = Math.max(4, Math.round((urbanDistanceKm / 24.0) * 60 + 3));
-  const midLat = (originLat + destLat) / 2 + 0.0012;
-  const midLng = (originLng + destLng) / 2 - 0.0012;
+  const polyline = buildRoadCorridorPolyline(originLat, originLng, destLat, destLng, 16);
 
   return {
     distanceKm: urbanDistanceKm,
     estimatedMinutes,
-    polyline: [
-      { lat: originLat, lng: originLng },
-      { lat: midLat, lng: midLng },
-      { lat: destLat, lng: destLng },
-    ],
+    polyline,
+    alternatives: [],
     source: 'haversine',
+  };
+}
+
+/**
+ * Searches Sri Lanka locations across locations_catalog, open restaurants, and OpenStreetMap Nominatim.
+ */
+export async function searchSriLankaLocations(rawQuery: string): Promise<PlaceSuggestion[]> {
+  const q = rawQuery.trim();
+  if (!q) {
+    const allRes = await query<{
+      id: string;
+      name: string;
+      area: string;
+      city: string;
+      address: string;
+      lat: number;
+      lng: number;
+    }>('SELECT id, name, area, city, address, lat, lng FROM locations_catalog ORDER BY name LIMIT 15');
+    return allRes.rows.map((l) => ({
+      id: l.id,
+      name: l.name,
+      area: l.area,
+      city: l.city,
+      address: l.address,
+      lat: Number(l.lat),
+      lng: Number(l.lng),
+      source: 'catalog' as const,
+    }));
+  }
+
+  const pattern = `%${q}%`;
+  const [catRes, restRes] = await Promise.all([
+    query<{
+      id: string;
+      name: string;
+      area: string;
+      city: string;
+      address: string;
+      lat: number;
+      lng: number;
+    }>(
+      `SELECT id, name, area, city, address, lat, lng
+       FROM locations_catalog
+       WHERE name ILIKE $1 OR area ILIKE $1 OR city ILIKE $1 OR address ILIKE $1
+       ORDER BY name
+       LIMIT 10`,
+      [pattern]
+    ),
+    query<{
+      id: string;
+      name: string;
+      city: string;
+      address: string;
+      lat: number;
+      lng: number;
+    }>(
+      `SELECT id, name, city, address, lat, lng
+       FROM restaurants
+       WHERE is_open = TRUE AND (name ILIKE $1 OR address ILIKE $1 OR city ILIKE $1)
+       ORDER BY rating DESC
+       LIMIT 5`,
+      [pattern]
+    ),
+  ]);
+
+  const results: PlaceSuggestion[] = [
+    ...catRes.rows.map((l) => ({
+      id: l.id,
+      name: l.name,
+      area: l.area,
+      city: l.city,
+      address: l.address,
+      lat: Number(l.lat),
+      lng: Number(l.lng),
+      source: 'catalog' as const,
+    })),
+    ...restRes.rows.map((r) => ({
+      id: `place-${r.id}`,
+      name: r.name,
+      area: r.city,
+      city: r.city,
+      address: r.address,
+      lat: Number(r.lat),
+      lng: Number(r.lng),
+      source: 'restaurant' as const,
+    })),
+  ];
+
+  if (q.length >= 3 && results.length < 6) {
+    try {
+      const osmUrl = `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=lk&limit=5&addressdetails=1&q=${encodeURIComponent(q)}`;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 2500);
+      const resp = await fetch(osmUrl, {
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'GoDude-SriLanka-Platform/1.0 (https://api.godude.rodeo)',
+          Accept: 'application/json',
+        },
+      });
+      clearTimeout(timeout);
+      if (resp.ok) {
+        const osmItems = (await resp.json()) as Array<{
+          place_id?: number | string;
+          display_name?: string;
+          name?: string;
+          lat?: string;
+          lon?: string;
+          address?: {
+            city?: string;
+            town?: string;
+            suburb?: string;
+            village?: string;
+            state_district?: string;
+          };
+        }>;
+        for (const item of osmItems) {
+          const lat = Number(item.lat);
+          const lng = Number(item.lon);
+          if (Number.isNaN(lat) || Number.isNaN(lng)) continue;
+          const display = item.display_name ?? q;
+          const shortName = item.name?.trim() || display.split(',')[0].trim();
+          const city =
+            item.address?.city ||
+            item.address?.town ||
+            item.address?.state_district ||
+            item.address?.village ||
+            'Sri Lanka';
+          const area = item.address?.suburb || city;
+          results.push({
+            id: `osm-${item.place_id ?? `${lat.toFixed(4)}-${lng.toFixed(4)}`}`,
+            name: shortName,
+            area,
+            city,
+            address: display,
+            lat,
+            lng,
+            source: 'osm',
+          });
+        }
+      }
+    } catch {
+      // Nominatim optional enrichment; local catalog results still returned
+    }
+  }
+
+  return results;
+}
+
+/**
+ * Reverse-geocodes coordinates in Sri Lanka to a formatted street/area address.
+ */
+export async function reverseGeocodeSriLanka(
+  lat: number,
+  lng: number
+): Promise<PlaceSuggestion> {
+  const nearestRes = await query<{
+    id: string;
+    name: string;
+    area: string;
+    city: string;
+    address: string;
+    lat: number;
+    lng: number;
+    dist_m: number;
+  }>(
+    `SELECT id, name, area, city, address, lat, lng,
+            ST_Distance(
+              geom,
+              ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography
+            ) AS dist_m
+     FROM locations_catalog
+     ORDER BY dist_m ASC
+     LIMIT 1`,
+    [lng, lat]
+  );
+
+  const nearest = nearestRes.rows[0];
+  if (nearest && Number(nearest.dist_m) <= 350) {
+    return {
+      id: nearest.id,
+      name: nearest.name,
+      area: nearest.area,
+      city: nearest.city,
+      address: nearest.address,
+      lat,
+      lng,
+      source: 'catalog',
+    };
+  }
+
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&addressdetails=1`;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 2500);
+    const resp = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'GoDude-SriLanka-Platform/1.0 (https://api.godude.rodeo)',
+        Accept: 'application/json',
+      },
+    });
+    clearTimeout(timeout);
+    if (resp.ok) {
+      const data = (await resp.json()) as {
+        name?: string;
+        display_name?: string;
+        address?: {
+          road?: string;
+          suburb?: string;
+          city?: string;
+          town?: string;
+          village?: string;
+          state_district?: string;
+        };
+      };
+      if (data.display_name) {
+        const city =
+          data.address?.city ||
+          data.address?.town ||
+          data.address?.state_district ||
+          nearest?.city ||
+          'Colombo';
+        const area = data.address?.suburb || data.address?.road || nearest?.area || city;
+        const name =
+          data.name?.trim() ||
+          data.address?.road ||
+          data.display_name.split(',')[0].trim();
+        return {
+          id: `pin-${lat.toFixed(5)}-${lng.toFixed(5)}`,
+          name,
+          area,
+          city,
+          address: data.display_name,
+          lat,
+          lng,
+          source: 'osm',
+        };
+      }
+    }
+  } catch {
+    // Fall back to nearest hub description below
+  }
+
+  const fallbackCity = nearest?.city ?? 'Colombo';
+  const fallbackArea = nearest?.area ?? fallbackCity;
+  return {
+    id: `pin-${lat.toFixed(5)}-${lng.toFixed(5)}`,
+    name: `Pinned Location near ${nearest?.name ?? fallbackCity}`,
+    area: fallbackArea,
+    city: fallbackCity,
+    address: `Near ${nearest?.name ?? fallbackCity} (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
+    lat,
+    lng,
+    source: 'catalog',
   };
 }
 

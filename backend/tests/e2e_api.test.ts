@@ -67,7 +67,8 @@ test('Full end-to-end ride hailing + GPS tracking + Eats + 10% Savings flow', as
   assert.equal(boot.status, 200);
   assert.ok((boot.json.locations as unknown[]).length >= 9);
   assert.ok((boot.json.vehicles as unknown[]).length === 3);
-  assert.ok((boot.json.restaurants as unknown[]).length >= 8);
+  assert.ok(Array.isArray(boot.json.restaurants));
+  assert.ok(Array.isArray(boot.json.offers));
 
   // 3. Authenticate Customer & Driver via OTP
   const custPhone = `+9477${Math.floor(1000000 + Math.random() * 8999999)}`;
@@ -243,21 +244,64 @@ test('Full end-to-end ride hailing + GPS tracking + Eats + 10% Savings flow', as
   assert.equal(completedBooking.status, 'Completed');
   assert.ok(completedBooking.savingsEarnedLKR > 0);
 
-  // 12. Place GoDude Eats order -> credits another 10% Savings
+  // 12. Register a real restaurant + menu item and place GoDude Eats order -> credits another 10% Savings
+  const eatsMerchPhone = `+9475${Math.floor(1000000 + Math.random() * 8999999)}`;
+  const eatsMerchOtp = await api('/api/auth/request-otp', {
+    method: 'POST',
+    body: { phone: eatsMerchPhone },
+  });
+  const eatsMerchAuth = await api('/api/auth/verify-otp', {
+    method: 'POST',
+    body: {
+      phone: eatsMerchPhone,
+      otp: eatsMerchOtp.json.devOtp,
+      fullName: 'Jaffna Partner Kitchen Owner',
+      role: 'merchant',
+    },
+  });
+  const eatsMerchToken = eatsMerchAuth.json.accessToken as string;
+
+  const restCreate = await api('/api/merchant/restaurant', {
+    method: 'POST',
+    token: eatsMerchToken,
+    body: {
+      name: 'E2E Test Sri Lankan Kitchen',
+      city: 'Colombo',
+      address: '42 Galle Road, Colombo 03',
+      deliveryTimeMins: 22,
+      deliveryFeeLKR: 140,
+    },
+  });
+  assert.equal(restCreate.status, 201);
+  const createdRestId = (restCreate.json.restaurant as { id: string }).id;
+
+  const dishCreate = await api('/api/merchant/menu', {
+    method: 'POST',
+    token: eatsMerchToken,
+    body: {
+      name: 'E2E Creamy Cheese Kottu',
+      category: 'Kottu & Roti',
+      description: 'Test dish for E2E order',
+      priceLKR: 1580,
+    },
+  });
+  assert.equal(dishCreate.status, 201);
+  const createdFoodId = (dishCreate.json.item as { id: string }).id;
+
   const foodOrderRes = await api('/api/foods/orders', {
     method: 'POST',
     token: custToken,
     body: {
-      restaurantId: 'rest-pilawoos',
+      restaurantId: createdRestId,
       deliveryAddress: '42 Galle Road, Kollupitiya, Colombo 03',
-      paymentMethod: 'Visa •••• 4242',
+      paymentMethod: 'Card (PayHere)',
       items: [
         {
-          foodItemId: 'food-pil-2',
+          foodItemId: createdFoodId,
           quantity: 2,
           portion: 'Large',
           spiceLevel: 'Medium Spicy',
-          addonIds: ['add-dbl-cheese'],
+          addonIds: [],
         },
       ],
     },

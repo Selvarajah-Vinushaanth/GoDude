@@ -774,7 +774,6 @@ class _HomeViewState extends State<HomeView> {
                                       widget.onApplyOfferCode(offer);
                                       widget.onOpenService(
                                         ActiveServiceView.foods,
-                                        foodQuery: 'Chicken Kottu',
                                       );
                                     },
                                     style: ElevatedButton.styleFrom(
@@ -1022,6 +1021,21 @@ class _HomeViewState extends State<HomeView> {
                 const SizedBox(height: 12),
 
                 // Restaurant Cards
+                if (trending.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: AppTheme.slate200),
+                    ),
+                    child: const Text(
+                      'No partner restaurants live yet. Restaurants registered in GO dUDe Partner appear here automatically.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, color: AppTheme.slate500),
+                    ),
+                  )
+                else
                 ListView.separated(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),

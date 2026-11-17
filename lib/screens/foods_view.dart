@@ -454,6 +454,22 @@ class _FoodsViewState extends State<FoodsView> {
                       const SizedBox(height: 14),
 
                       // Restaurants List
+                      if (matchedResults.isEmpty)
+                        Container(
+                          padding: const EdgeInsets.all(24),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(color: AppTheme.slate200),
+                          ),
+                          child: const Text(
+                            'No restaurants available right now. New restaurants registered in GO dUDe Partner appear here in real time.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                                fontSize: 12, color: AppTheme.slate500),
+                          ),
+                        )
+                      else
                       ListView.separated(
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),

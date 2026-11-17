@@ -12,7 +12,7 @@ class ProfileView extends StatefulWidget {
       String label, String addressLine, String city, String landmark) onAddAddress;
   final Future<void> Function(String bankName, String branchName,
       String accountHolder, String accountNumber) onAddBankAccount;
-  final VoidCallback onOpenDriverMode;
+  final VoidCallback? onOpenDriverMode;
   final VoidCallback onSignOut;
 
   const ProfileView({
@@ -23,7 +23,7 @@ class ProfileView extends StatefulWidget {
     required this.onUpdateProfile,
     required this.onAddAddress,
     required this.onAddBankAccount,
-    required this.onOpenDriverMode,
+    this.onOpenDriverMode,
     required this.onSignOut,
   });
 
@@ -337,38 +337,42 @@ class _ProfileViewState extends State<ProfileView> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 14),
-                    ElevatedButton.icon(
-                      onPressed: widget.onOpenDriverMode,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.darkNavy,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                    if (widget.onOpenDriverMode != null) ...[
+                      const SizedBox(height: 14),
+                      ElevatedButton.icon(
+                        onPressed: widget.onOpenDriverMode,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.darkNavy,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        icon: const Icon(Icons.directions_car, size: 18),
+                        label: Text(
+                          widget.profile.driverProfile != null
+                              ? 'Open Driver Partner Console (${widget.profile.driverProfile!.plateNumber})'
+                              : 'Switch to Driver Partner Mode',
+                          style: const TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.bold),
                         ),
                       ),
-                      icon: const Icon(Icons.directions_car, size: 18),
-                      label: Text(
-                        widget.profile.driverProfile != null
-                            ? 'Open Driver Partner Console (${widget.profile.driverProfile!.plateNumber})'
-                            : 'Switch to Driver Partner Mode',
-                        style: const TextStyle(
-                            fontSize: 12, fontWeight: FontWeight.bold),
-                      ),
-                    ),
+                    ],
                     const SizedBox(height: 20),
 
                     // Saved Addresses
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
-                          'Saved Delivery Addresses',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w900,
-                            color: AppTheme.slate900,
+                        const Expanded(
+                          child: Text(
+                            'Saved Delivery Addresses',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w900,
+                              color: AppTheme.slate900,
+                            ),
                           ),
                         ),
                         InkWell(
@@ -507,12 +511,14 @@ class _ProfileViewState extends State<ProfileView> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
-                          'Linked Sri Lankan Bank Accounts',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w900,
-                            color: AppTheme.slate900,
+                        const Expanded(
+                          child: Text(
+                            'Linked Sri Lankan Bank Accounts',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w900,
+                              color: AppTheme.slate900,
+                            ),
                           ),
                         ),
                         InkWell(
@@ -780,18 +786,21 @@ class _ProfileViewState extends State<ProfileView> {
   }
 
   Widget _policyTile(String title, String subtitle, String content) {
-    return ListTile(
-      title: Text(title,
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-      subtitle: Text(subtitle,
-          style: const TextStyle(fontSize: 10, color: AppTheme.slate500)),
-      trailing: const Icon(Icons.chevron_right, size: 16),
-      onTap: () {
-        setState(() {
-          _policyModalTitle = title;
-          _policyModalContent = content;
-        });
-      },
+    return Material(
+      type: MaterialType.transparency,
+      child: ListTile(
+        title: Text(title,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+        subtitle: Text(subtitle,
+            style: const TextStyle(fontSize: 10, color: AppTheme.slate500)),
+        trailing: const Icon(Icons.chevron_right, size: 16),
+        onTap: () {
+          setState(() {
+            _policyModalTitle = title;
+            _policyModalContent = content;
+          });
+        },
+      ),
     );
   }
 }

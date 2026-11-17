@@ -247,7 +247,9 @@ foodsRouter.post('/orders', requireAuth, async (req: AuthenticatedRequest, res) 
     });
 
     const booking = (await getBookingByIdForApi(bookingId))!;
-    getSocketIo()?.to(`user:${req.user!.sub}`).emit('booking:status:updated', booking);
+    const io = getSocketIo();
+    io?.to(`user:${req.user!.sub}`).emit('booking:status:updated', booking);
+    io?.to(`restaurant:${data.restaurantId}`).emit('merchant:order:new', booking);
     res.status(201).json({ booking });
   } catch (err) {
     res.status(400).json({

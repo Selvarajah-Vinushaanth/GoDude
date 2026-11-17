@@ -273,24 +273,29 @@ class _DriverModeViewState extends State<DriverModeView> {
                       ),
                     ),
                   ),
-                  const Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        'Driver Partner Console',
-                        style: TextStyle(
-                            color: AppTheme.skyBlue,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w900),
-                      ),
-                      Text(
-                        'Real-Time Dispatch & GPS Meter',
-                        style: TextStyle(
-                            color: Color(0xFFBAE6FD),
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold),
-                      ),
-                    ],
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          'Driver Partner Console',
+                          textAlign: TextAlign.right,
+                          style: TextStyle(
+                              color: AppTheme.skyBlue,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w900),
+                        ),
+                        Text(
+                          'Real-Time Dispatch & GPS Meter',
+                          textAlign: TextAlign.right,
+                          style: TextStyle(
+                              color: Color(0xFFBAE6FD),
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -334,12 +339,14 @@ class _DriverModeViewState extends State<DriverModeView> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            hasDriverProfile
-                                ? 'Vehicle & Online Status'
-                                : 'Register as Driver Partner',
-                            style: const TextStyle(
-                                fontSize: 14, fontWeight: FontWeight.w900),
+                          Expanded(
+                            child: Text(
+                              hasDriverProfile
+                                  ? 'Vehicle & Online Status'
+                                  : 'Register as Driver Partner',
+                              style: const TextStyle(
+                                  fontSize: 14, fontWeight: FontWeight.w900),
+                            ),
                           ),
                           if (hasDriverProfile)
                             Switch(
@@ -358,6 +365,7 @@ class _DriverModeViewState extends State<DriverModeView> {
                       const SizedBox(height: 10),
                       DropdownButtonFormField<VehicleTypeId>(
                         initialValue: _vehicleType,
+                        isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Vehicle Category',
                           border: OutlineInputBorder(),
@@ -483,10 +491,12 @@ class _DriverModeViewState extends State<DriverModeView> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Incoming Ride Requests',
-                      style:
-                          TextStyle(fontSize: 14, fontWeight: FontWeight.w900),
+                    const Expanded(
+                      child: Text(
+                        'Incoming Ride Requests',
+                        style: TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.w900),
+                      ),
                     ),
                     TextButton.icon(
                       onPressed: _refreshDriverRequests,

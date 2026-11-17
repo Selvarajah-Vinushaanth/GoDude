@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:godude_app/main.dart';
+import 'package:godude_app/main_partner.dart';
+import 'package:godude_app/screens/auth_view.dart';
+import 'package:godude_app/services/api_client.dart';
 import 'package:godude_app/types/godude.dart';
 import 'package:godude_app/components/visual_assets.dart';
 import 'package:godude_app/data/sri_lanka_data.dart';
@@ -114,5 +117,74 @@ void main() {
 
     expect(find.text('GO DUDE Merchant Advertising Plans'), findsOneWidget);
     expect(find.text('Publish Offer Live to App'), findsOneWidget);
+  });
+
+  testWidgets('Customer App hides Driver Partner option on auth and profile screens',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthView(
+          apiClient: ApiClient(),
+          onAuthenticated: () {},
+          isPartnerApp: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Driver Partner'), findsNothing);
+    expect(find.text('Restaurant Partner'), findsNothing);
+
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      const GoDudeApp(key: ValueKey('customer-authed'), bypassAuthForTest: true),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Profile'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Switch to Driver Partner Mode'), findsNothing);
+  });
+
+  testWidgets('Partner App exposes Driver and Restaurant roles on auth and partner shell nav',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthView(
+          apiClient: ApiClient(),
+          onAuthenticated: () {},
+          isPartnerApp: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Driver Partner'), findsOneWidget);
+    expect(find.text('Restaurant Partner'), findsOneWidget);
+
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      const GoDudePartnerApp(
+        key: ValueKey('partner-authed'),
+        bypassAuthForTest: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Driver'), findsWidgets);
+    expect(find.text('Restaurant'), findsWidgets);
+    expect(find.text('History'), findsOneWidget);
+    expect(find.text('Partner'), findsOneWidget);
   });
 }

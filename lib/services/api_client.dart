@@ -591,4 +591,92 @@ class ApiClient {
     });
     return PromotionalOffer.fromJson(res['offer'] as Map<String, dynamic>);
   }
+
+  // ==================== RESTAURANT / MERCHANT PARTNER ====================
+  Future<Map<String, dynamic>> fetchMerchantRestaurant() {
+    return _request('GET', '/api/merchant/restaurant');
+  }
+
+  Future<Restaurant> registerOrClaimRestaurant({
+    String? claimRestaurantId,
+    String? name,
+    String? tagline,
+    String? city,
+    String? address,
+    int? deliveryTimeMins,
+    int? deliveryFeeLKR,
+  }) async {
+    final res = await _request('POST', '/api/merchant/restaurant', body: {
+      'claimRestaurantId': ?claimRestaurantId,
+      'name': ?name,
+      'tagline': ?tagline,
+      'city': ?city,
+      'address': ?address,
+      'deliveryTimeMins': ?deliveryTimeMins,
+      'deliveryFeeLKR': ?deliveryFeeLKR,
+    });
+    return Restaurant.fromJson(res['restaurant'] as Map<String, dynamic>);
+  }
+
+  Future<Restaurant> updateMerchantRestaurant({
+    bool? isOpen,
+    int? deliveryTimeMins,
+    int? deliveryFeeLKR,
+    String? featuredPromo,
+  }) async {
+    final res = await _request('PATCH', '/api/merchant/restaurant', body: {
+      'isOpen': ?isOpen,
+      'deliveryTimeMins': ?deliveryTimeMins,
+      'deliveryFeeLKR': ?deliveryFeeLKR,
+      'featuredPromo': ?featuredPromo,
+    });
+    return Restaurant.fromJson(res['restaurant'] as Map<String, dynamic>);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchMerchantMenu() async {
+    final res = await _request('GET', '/api/merchant/menu');
+    return (res['items'] as List<dynamic>? ?? [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+  }
+
+  Future<Map<String, dynamic>> createMerchantMenuItem({
+    required String name,
+    required String category,
+    required String description,
+    required int priceLKR,
+    int largePriceDeltaLKR = 350,
+    bool isSpicy = false,
+  }) async {
+    final res = await _request('POST', '/api/merchant/menu', body: {
+      'name': name,
+      'category': category,
+      'description': description,
+      'priceLKR': priceLKR,
+      'largePriceDeltaLKR': largePriceDeltaLKR,
+      'isSpicy': isSpicy,
+    });
+    return Map<String, dynamic>.from(res['item'] as Map);
+  }
+
+  Future<void> toggleMenuItemAvailability(
+      String itemId, bool isAvailable) async {
+    await _request('PATCH', '/api/merchant/menu/$itemId/availability', body: {
+      'isAvailable': isAvailable,
+    });
+  }
+
+  Future<List<ActivityBooking>> fetchMerchantOrders() async {
+    final res = await _request('GET', '/api/merchant/orders');
+    return (res['orders'] as List<dynamic>? ?? [])
+        .map((e) => ActivityBooking.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<ActivityBooking> updateMerchantOrderStatus(
+      String bookingId, String status) async {
+    final res = await _request('POST', '/api/merchant/orders/$bookingId/status',
+        body: {'status': status});
+    return ActivityBooking.fromJson(res['order'] as Map<String, dynamic>);
+  }
 }

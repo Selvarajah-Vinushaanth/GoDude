@@ -8,7 +8,7 @@ This guide walks you step-by-step from your Dockerized Node.js + PostgreSQL (Pos
 
 | Layer | Technology | Role |
 | :--- | :--- | :--- |
-| **Mobile Apps (iOS & Android)** | Flutter (`godude_app`) | Passenger Ride-Hailing, Courier, GoDude Eats, 10% Savings Wallet, & Driver Partner Console |
+| **Mobile Apps (iOS & Android)** | Flutter (`godude_app` — `customer` & `partner` flavors) | **GO dUDe** (`lk.godude.app`: Rides, Courier, Eats, Savings) & **GO dUDe Partner** (`lk.godude.partner`: Driver & Restaurant Consoles) |
 | **Maps & Routing** | OpenStreetMap (`flutter_map`) + OSRM | Live interactive Sri Lanka map, road polylines, ETA & route calculation |
 | **Live GPS Telemetry** | `geolocator` + Socket.IO WebSockets | Real-time driver movement, anti-jitter/teleportation GPS filter, metered fare calculation |
 | **Backend API & Dispatch** | Node.js 22 + TypeScript + Express + Socket.IO | OTP Auth (JWT), Ride Dispatch, Fare & 10% Savings Ledger, Eats Orders |
@@ -116,36 +116,47 @@ Add a cron job (`crontab -e`) to back up PostgreSQL daily:
    cd backend
    DATABASE_URL="postgres://godude:godude_dev_password@127.0.0.1:5433/godude" REDIS_URL="redis://127.0.0.1:6379" npm run dev
    ```
-3. Run the Flutter app pointing to your local backend (or staging/production):
+3. Run either Flutter app pointing to your local backend (or staging/production):
    ```bash
-   # On Android Emulator (uses 10.0.2.2:4000 automatically)
-   flutter run
+   # Customer App on Android Emulator (uses 10.0.2.2:4000 automatically)
+   flutter run --flavor customer -t lib/main.dart
 
-   # On physical phone over Wi-Fi or production domain
-   flutter run --dart-define=API_BASE_URL=https://api.godude.lk
+   # Partner App (Driver + Restaurant) on Android Emulator
+   flutter run --flavor partner -t lib/main_partner.dart
+
+   # On physical phone over production domain
+   flutter run --flavor customer -t lib/main.dart --dart-define=API_BASE_URL=https://api.godude.lk
+   flutter run --flavor partner -t lib/main_partner.dart --dart-define=API_BASE_URL=https://api.godude.lk
    ```
 
 ---
 
 ## 6. Building for Google Play Store & Apple App Store
 
-### Android (`.aab` App Bundle for Play Console)
-1. Generate a release upload keystore:
+Because **GO dUDe** (Customer) and **GO dUDe Partner** (Driver + Restaurant) ship as two separate Play Store / App Store listings against one unified backend:
+
+### Android (`.aab` App Bundles for Play Console)
+1. Generate release upload keystore(s):
    ```bash
    keytool -genkey -v -keystore ~/godude-upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias godude
    ```
-2. Configure `android/key.properties` and wire `signingConfigs` in `android/app/build.gradle.kts` (`applicationId` is already set to `lk.godude.app`).
-3. Build the signed App Bundle pointing to your live Cloudflare API:
+2. Configure `android/key.properties` and wire `signingConfigs` in `android/app/build.gradle.kts` (the `customer` flavor sets `applicationId = "lk.godude.app"`, and the `partner` flavor sets `applicationId = "lk.godude.partner"`).
+3. Build both signed App Bundles pointing to your live Cloudflare API:
    ```bash
-   flutter build appbundle --release --dart-define=API_BASE_URL=https://api.godude.lk
+   # 1) Customer App (GO dUDe — lk.godude.app)
+   flutter build appbundle --release --flavor customer -t lib/main.dart --dart-define=API_BASE_URL=https://api.godude.lk
+
+   # 2) Partner App (GO dUDe Partner — lk.godude.partner)
+   flutter build appbundle --release --flavor partner -t lib/main_partner.dart --dart-define=API_BASE_URL=https://api.godude.lk
    ```
-4. Upload `build/app/outputs/bundle/release/app-release.aab` in **Google Play Console**.
+4. Upload each `.aab` under `build/app/outputs/bundle/` (`customerRelease/app-customer-release.aab` and `partnerRelease/app-partner-release.aab`) to its respective app listing in **Google Play Console**.
 
 ### iOS (`.ipa` for App Store Connect)
-1. Open `ios/Runner.xcworkspace` in Xcode on macOS, set Bundle Identifier (`lk.godude.app`) and your Apple Developer Signing Team.
+1. Open `ios/Runner.xcworkspace` in Xcode on macOS and configure two schemes/targets (or bundle IDs `lk.godude.app` for Customer and `lk.godude.partner` for Partner) with your Apple Developer Signing Team.
 2. `ios/Runner/Info.plist` already includes `NSLocationWhenInUseUsageDescription` and `NSLocationAlwaysAndWhenInUseUsageDescription`.
-3. Build archive:
+3. Build archives:
    ```bash
-   flutter build ipa --release --dart-define=API_BASE_URL=https://api.godude.lk
+   flutter build ipa --release -t lib/main.dart --dart-define=API_BASE_URL=https://api.godude.lk
+   flutter build ipa --release -t lib/main_partner.dart --dart-define=API_BASE_URL=https://api.godude.lk
    ```
-4. Upload the `.ipa` via **Transporter** or **Xcode Organizer** to **App Store Connect**.
+4. Upload the `.ipa` files via **Transporter** or **Xcode Organizer** to **App Store Connect**.

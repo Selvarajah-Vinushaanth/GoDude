@@ -18,7 +18,7 @@ const verifyOtpSchema = z.object({
   otp: z.string().length(6),
   fullName: z.string().min(2).max(80).optional(),
   email: z.string().email().optional().or(z.literal('')),
-  role: z.enum(['customer', 'driver']).optional(),
+  role: z.enum(['customer', 'driver', 'merchant']).optional(),
 });
 
 const refreshSchema = z.object({

@@ -20,6 +20,7 @@ interface AuthedSocket extends Socket {
     phone: string;
     driverId?: string;
     vehicleType?: string;
+    restaurantId?: string;
   };
 }
 
@@ -73,13 +74,22 @@ export async function createSocketServer(httpServer: HttpServer): Promise<Socket
       socket.data.userId = payload.sub;
       socket.data.phone = payload.phone;
 
-      const dRes = await query<{ id: string; vehicle_type: string }>(
-        'SELECT id, vehicle_type FROM drivers WHERE user_id = $1',
-        [payload.sub]
-      );
+      const [dRes, rRes] = await Promise.all([
+        query<{ id: string; vehicle_type: string }>(
+          'SELECT id, vehicle_type FROM drivers WHERE user_id = $1',
+          [payload.sub]
+        ),
+        query<{ id: string }>(
+          'SELECT id FROM restaurants WHERE owner_user_id = $1 LIMIT 1',
+          [payload.sub]
+        ),
+      ]);
       if (dRes.rows[0]) {
         socket.data.driverId = dRes.rows[0].id;
         socket.data.vehicleType = dRes.rows[0].vehicle_type;
+      }
+      if (rRes.rows[0]) {
+        socket.data.restaurantId = rRes.rows[0].id;
       }
 
       next();
@@ -93,6 +103,9 @@ export async function createSocketServer(httpServer: HttpServer): Promise<Socket
     socket.join(`user:${socket.data.userId}`);
     if (socket.data.driverId) {
       socket.join(`driver:${socket.data.driverId}`);
+    }
+    if (socket.data.restaurantId) {
+      socket.join(`restaurant:${socket.data.restaurantId}`);
     }
 
     socket.on('booking:subscribe', async (payload: { bookingId?: string }) => {

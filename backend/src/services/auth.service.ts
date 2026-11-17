@@ -79,7 +79,7 @@ export async function verifyOtpAndIssueTokens(params: {
   otp: string;
   fullName?: string;
   email?: string;
-  role?: 'customer' | 'driver';
+  role?: 'customer' | 'driver' | 'merchant';
 }) {
   const phone = normalizeSriLankaPhone(params.phone);
   const candidateHash = sha256(`${phone}:${params.otp.trim()}`);
@@ -133,7 +133,10 @@ export async function verifyOtpAndIssueTokens(params: {
       const accountSuffix = crypto.randomInt(100000, 999999);
       const accountId = `GD-LK-${accountSuffix}`;
       const defaultName = params.fullName?.trim() || `GoDude User ${phone.slice(-4)}`;
-      const role = params.role === 'driver' ? 'driver' : 'customer';
+      const role =
+        params.role === 'driver' || params.role === 'merchant'
+          ? params.role
+          : 'customer';
 
       const inserted = await client.query<{
         id: string;

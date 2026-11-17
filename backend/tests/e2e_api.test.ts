@@ -309,3 +309,110 @@ test('Full end-to-end ride hailing + GPS tracking + Eats + 10% Savings flow', as
   drvSocket.disconnect();
   custSocket.disconnect();
 });
+
+test('Merchant / Restaurant Partner API: register restaurant, add menu item, receive & advance order', async () => {
+  const merchPhone = `+9476${Math.floor(1000000 + Math.random() * 8999999)}`;
+  const merchOtp = await api('/api/auth/request-otp', {
+    method: 'POST',
+    body: { phone: merchPhone },
+  });
+  const merchAuth = await api('/api/auth/verify-otp', {
+    method: 'POST',
+    body: {
+      phone: merchPhone,
+      otp: merchOtp.json.devOtp,
+      fullName: 'Kandy Kitchen Partner',
+      role: 'merchant',
+    },
+  });
+  assert.equal(merchAuth.status, 200);
+  const merchToken = merchAuth.json.accessToken as string;
+
+  const regRest = await api('/api/merchant/restaurant', {
+    method: 'POST',
+    token: merchToken,
+    body: {
+      name: 'Colombo Kottu Partner Hub',
+      city: 'Colombo',
+      address: '101 Galle Road, Colombo 03',
+      deliveryTimeMins: 20,
+      deliveryFeeLKR: 120,
+    },
+  });
+  assert.equal(regRest.status, 201);
+  const restId = (regRest.json.restaurant as { id: string }).id;
+
+  const addItem = await api('/api/merchant/menu', {
+    method: 'POST',
+    token: merchToken,
+    body: {
+      name: 'Partner Special Kottu',
+      category: 'Kottu & Roti',
+      description: 'Freshly prepared partner special kottu',
+      priceLKR: 1350,
+    },
+  });
+  assert.equal(addItem.status, 201);
+  const itemId = (addItem.json.item as { id: string }).id;
+
+  const merchSocket = ioClient(baseUrl, { auth: { token: merchToken } });
+  await new Promise<void>((resolve) => merchSocket.on('connect', () => resolve()));
+
+  const newOrderPromise = new Promise<Record<string, unknown>>((resolve) => {
+    merchSocket.once('merchant:order:new', (p) => resolve(p));
+  });
+
+  // Customer places order at this new restaurant
+  const custPhone = `+9472${Math.floor(1000000 + Math.random() * 8999999)}`;
+  const custOtp = await api('/api/auth/request-otp', {
+    method: 'POST',
+    body: { phone: custPhone },
+  });
+  const custAuth = await api('/api/auth/verify-otp', {
+    method: 'POST',
+    body: { phone: custPhone, otp: custOtp.json.devOtp },
+  });
+  const custToken = custAuth.json.accessToken as string;
+
+  const orderRes = await api('/api/foods/orders', {
+    method: 'POST',
+    token: custToken,
+    body: {
+      restaurantId: restId,
+      deliveryAddress: '10 Liberty Plaza, Colombo 03',
+      paymentMethod: 'Visa •••• 4242',
+      items: [
+        {
+          foodItemId: itemId,
+          quantity: 1,
+          portion: 'Regular',
+          spiceLevel: 'Medium Spicy',
+          addonIds: [],
+        },
+      ],
+    },
+  });
+  assert.equal(orderRes.status, 201);
+  const orderId = (orderRes.json.booking as { id: string }).id;
+
+  const socketOrder = await newOrderPromise;
+  assert.equal(socketOrder.id, orderId);
+
+  const prepRes = await api(`/api/merchant/orders/${orderId}/status`, {
+    method: 'POST',
+    token: merchToken,
+    body: { status: 'Preparing' },
+  });
+  assert.equal(prepRes.status, 200);
+  assert.equal((prepRes.json.order as { status: string }).status, 'Preparing');
+
+  const delivRes = await api(`/api/merchant/orders/${orderId}/status`, {
+    method: 'POST',
+    token: merchToken,
+    body: { status: 'Delivered' },
+  });
+  assert.equal(delivRes.status, 200);
+  assert.equal((delivRes.json.order as { status: string }).status, 'Delivered');
+
+  merchSocket.disconnect();
+});

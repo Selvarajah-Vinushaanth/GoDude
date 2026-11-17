@@ -22,6 +22,24 @@ android {
         versionName = flutter.versionName
     }
 
+    buildFeatures {
+        resValues = true
+    }
+
+    flavorDimensions += "app"
+    productFlavors {
+        create("customer") {
+            dimension = "app"
+            applicationId = "lk.godude.app"
+            resValue("string", "app_name", "GO dUDe")
+        }
+        create("partner") {
+            dimension = "app"
+            applicationId = "lk.godude.partner"
+            resValue("string", "app_name", "GO dUDe Partner")
+        }
+    }
+
     buildTypes {
         release {
             // Configure your upload keystore in android/key.properties for Google Play release

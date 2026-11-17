@@ -11,6 +11,7 @@ class SocketService {
     void Function(Map<String, dynamic> booking)? onBookingStatusUpdated,
     void Function(Map<String, dynamic> telemetry)? onBookingLocationUpdated,
     void Function(Map<String, dynamic> offer)? onDriverRideOffer,
+    void Function(Map<String, dynamic> order)? onMerchantOrderNew,
     void Function(bool connected)? onConnectionChanged,
   }) {
     disconnect();
@@ -43,6 +44,12 @@ class SocketService {
     socket.on('driver:ride:offer', (data) {
       if (data is Map) {
         onDriverRideOffer?.call(Map<String, dynamic>.from(data));
+      }
+    });
+
+    socket.on('merchant:order:new', (data) {
+      if (data is Map) {
+        onMerchantOrderNew?.call(Map<String, dynamic>.from(data));
       }
     });
 

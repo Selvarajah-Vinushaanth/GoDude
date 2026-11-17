@@ -3,7 +3,6 @@ import 'components/visual_assets.dart';
 import 'data/sri_lanka_data.dart';
 import 'screens/activity_view.dart';
 import 'screens/auth_view.dart';
-import 'screens/driver_mode_view.dart';
 import 'screens/foods_view.dart';
 import 'screens/home_view.dart';
 import 'screens/offers_view.dart';
@@ -285,10 +284,6 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
           }
         });
       },
-      onDriverRideOffer: (offer) {
-        _showToast(
-            'New ride request ${offer['bookingId']} (${offer['distanceToPickupKm']} km away)');
-      },
     );
 
     for (final b in _activeBookings) {
@@ -564,8 +559,8 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
                   ),
                   const SizedBox(width: 24),
                   _navLink(
-                    'Driver Mode',
-                    () => _handleOpenService(ActiveServiceView.driver),
+                    'Savings Wallet',
+                    () => _handleOpenService(ActiveServiceView.savings),
                   ),
                   const SizedBox(width: 24),
                   _navLink(
@@ -803,19 +798,6 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
       );
     }
 
-    if (_activeService == ActiveServiceView.driver) {
-      return DriverModeView(
-        apiClient: _apiClient,
-        socketService: _socketService,
-        locationService: _locationService,
-        profile: profile,
-        locations: _locations,
-        onProfileUpdated: _refreshSavingsAndProfile,
-        onBackHome: () =>
-            setState(() => _activeService = ActiveServiceView.none),
-      );
-    }
-
     switch (_activeTab) {
       case MainTab.home:
         return HomeView(
@@ -925,7 +907,6 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
             );
             setState(() => _profile!.bankAccounts.insert(0, added));
           },
-          onOpenDriverMode: () => _handleOpenService(ActiveServiceView.driver),
           onSignOut: () async {
             _socketService.disconnect();
             await _apiClient.clearSession();
@@ -1015,12 +996,13 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: _companionServiceBtn(
-                      title: 'Driver Mode',
-                      sub: 'GPS Telemetry',
-                      icon: Icons.local_taxi,
-                      isActive: _activeService == ActiveServiceView.driver,
-                      activeColor: AppTheme.darkNavy,
-                      onTap: () => _handleOpenService(ActiveServiceView.driver),
+                      title: '10% Savings',
+                      sub: 'Bank & Charity',
+                      icon: Icons.savings,
+                      isActive: _activeService == ActiveServiceView.savings,
+                      activeColor: AppTheme.savingsOrange,
+                      onTap: () =>
+                          _handleOpenService(ActiveServiceView.savings),
                     ),
                   ),
                 ],

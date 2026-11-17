@@ -6,12 +6,17 @@
 
 ## Key Features
 
+- **Two Dedicated Mobile Apps, One Unified Backend:**
+  - **Customer App (`GO dUDe`, `lk.godude.app`, `lib/main.dart`):** Ride-hailing, Pick & Drop courier, GoDude Eats, 10% Automatic Savings Wallet, Offers, and Activity.
+  - **Partner App (`GO dUDe Partner`, `lk.godude.partner`, `lib/main_partner.dart`):** Built for both **Driver Partners** and **Restaurant Partners** inside one partner console.
 - **Ride-Hailing & Courier (`Pick & Drop`):**
   - **Point-to-Point Rides & Parcels:** Bike, Three-Wheeler (Tuk-Tuk), and AC Sedan Car tiers with server-authoritative LKR fares.
   - **Flexible GPS-Metered Rides:** Open-destination metered trips with real-time GPS distance tracking and live running fare over WebSockets.
   - **Interactive OpenStreetMap (`flutter_map`) + OSRM:** Live pickup/dropoff pins, road polylines, ETA calculation, and nearby online drivers.
-- **Driver Partner Console (Built-In):**
+- **Partner App — Driver Console:**
   - Register vehicle (`bike`, `tuktuk`, `car`), toggle Online/Offline, stream live GPS coordinates (`geolocator` → Socket.IO → Redis & PostGIS), accept ride dispatches, arrive, start metered trips, and complete rides.
+- **Partner App — Restaurant Console:**
+  - Register or claim a restaurant, toggle Open/Closed live, receive real-time food orders via Socket.IO (`merchant:order:new`), progress kitchen status (`Confirmed` → `Preparing Kitchen` → `Rider Assigned` → `Completed`), and manage menu items & dish availability.
 - **GoDude Eats:**
   - Sri Lankan restaurant discovery, dish customization (portions, spice levels, add-ons), cart & checkout, and promo voucher validation.
 - **10% Automatic Savings Wallet:**
@@ -25,7 +30,7 @@
 
 | Layer | Technology |
 | :--- | :--- |
-| **Mobile App** | Flutter (`godude_app`), `flutter_map`, `geolocator`, `socket_io_client`, `http`, `shared_preferences` |
+| **Mobile Apps** | Flutter (`godude_app` — `customer` & `partner` flavors), `flutter_map`, `geolocator`, `socket_io_client`, `http`, `shared_preferences` |
 | **Backend API & Realtime** | Node.js 22, TypeScript, Express, Socket.IO (`@socket.io/redis-adapter`), Zod, JWT |
 | **Database** | PostgreSQL 16 + PostGIS 3.4 (`GEOGRAPHY(Point, 4326)` + `GIST` spatial indexes) |
 | **Spatial Cache & Pub/Sub** | Redis 7 (`GEOADD` / Socket.IO adapter) |
@@ -37,20 +42,22 @@
 
 ```text
 GoDude-app/
-├── lib/                        # Flutter application (Customer + Driver Console)
+├── lib/                        # Shared Flutter codebase for both apps
+│   ├── main.dart               # Customer App entrypoint (GO dUDe — lk.godude.app)
+│   ├── main_partner.dart       # Partner App entrypoint (GO dUDe Partner — lk.godude.partner)
 │   ├── components/             # Brand logo, illustrations & interactive LiveRouteMap
 │   ├── data/                   # Sri Lanka reference catalog defaults
-│   ├── screens/                # Auth, Home, Pick & Drop, Driver Mode, Foods, Activity, Savings, Offers, Profile
+│   ├── screens/                # Auth, Customer screens, Driver Mode, Restaurant Mode
 │   ├── services/               # ApiClient, SocketService, LocationService, AppConfig
 │   ├── theme/                  # AppTheme (Navy, Sky Blue, Food Green, Savings Orange)
 │   ├── types/                  # Domain models & JSON serialization
 │   └── utils/                  # Fare, cart, route & savings calculations
-├── backend/                    # Node.js + TypeScript API & Socket.IO server
+├── backend/                    # Unified Node.js + TypeScript API & Socket.IO server
 │   ├── src/
 │   │   ├── config/             # Environment & Redis setup
-│   │   ├── db/migrations/      # PostgreSQL + PostGIS schema & Sri Lanka catalog seed
+│   │   ├── db/migrations/      # PostgreSQL + PostGIS schema, Sri Lanka catalog seed & merchant ownership
 │   │   ├── middleware/         # JWT auth middleware
-│   │   ├── routes/             # Auth, Bootstrap, Profile, Rides, Driver, Foods, Savings, Offers, PayHere
+│   │   ├── routes/             # Auth, Bootstrap, Profile, Rides, Driver, Merchant, Foods, Savings, Offers, PayHere
 │   │   ├── services/           # Geo/OSRM/GPS filter, Pricing, Dispatch, Savings, Auth
 │   │   └── websocket/          # Socket.IO real-time location & dispatch server
 │   ├── tests/                  # Unit & full E2E integration tests (PostGIS + Redis + Socket.IO)
@@ -96,22 +103,29 @@ npm run dev
 ```
 Verify health at `http://127.0.0.1:4000/health`.
 
-### 3. Run the Flutter App
+### 3. Run the Flutter Apps (Customer vs Partner)
 ```bash
 flutter pub get
 ```
-- **Android Emulator** (uses `http://10.0.2.2:4000` automatically):
+- **Customer App (`GO dUDe`, `lk.godude.app`) — Android Emulator** (uses `http://10.0.2.2:4000` automatically):
   ```bash
-  flutter run
+  flutter run --flavor customer -t lib/main.dart
+  ```
+- **Partner App (`GO dUDe Partner`, `lk.godude.partner`) — Driver & Restaurant Console:**
+  ```bash
+  flutter run --flavor partner -t lib/main_partner.dart
   ```
 - **Physical Android Device via USB** (bypasses Wi-Fi/firewall):
   ```bash
   adb reverse tcp:4000 tcp:4000
-  flutter run --dart-define=API_BASE_URL=http://127.0.0.1:4000
+  flutter run --flavor customer -t lib/main.dart --dart-define=API_BASE_URL=http://127.0.0.1:4000
+  # Or for Partner App:
+  flutter run --flavor partner -t lib/main_partner.dart --dart-define=API_BASE_URL=http://127.0.0.1:4000
   ```
 - **Physical Device over LAN Wi-Fi:**
   ```bash
-  flutter run --dart-define=API_BASE_URL=http://<YOUR_PC_LAN_IP>:4000
+  flutter run --flavor customer -t lib/main.dart --dart-define=API_BASE_URL=http://<YOUR_PC_LAN_IP>:4000
+  flutter run --flavor partner -t lib/main_partner.dart --dart-define=API_BASE_URL=http://<YOUR_PC_LAN_IP>:4000
   ```
 
 ---

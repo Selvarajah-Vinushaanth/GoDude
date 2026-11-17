@@ -6,11 +6,15 @@ import '../theme/app_theme.dart';
 class AuthView extends StatefulWidget {
   final ApiClient apiClient;
   final VoidCallback onAuthenticated;
+  final bool isPartnerApp;
+  final ValueChanged<String>? onPartnerRoleSelected;
 
   const AuthView({
     super.key,
     required this.apiClient,
     required this.onAuthenticated,
+    this.isPartnerApp = false,
+    this.onPartnerRoleSelected,
   });
 
   @override
@@ -26,9 +30,15 @@ class _AuthViewState extends State<AuthView> {
 
   bool _otpSent = false;
   bool _isBusy = false;
-  String _role = 'customer';
+  late String _role;
   String? _error;
   String? _devOtpHint;
+
+  @override
+  void initState() {
+    super.initState();
+    _role = widget.isPartnerApp ? 'driver' : 'customer';
+  }
 
   @override
   void dispose() {
@@ -45,7 +55,8 @@ class _AuthViewState extends State<AuthView> {
       _error = null;
     });
     try {
-      final res = await widget.apiClient.requestOtp(_phoneController.text.trim());
+      final res =
+          await widget.apiClient.requestOtp(_phoneController.text.trim());
       setState(() {
         _otpSent = true;
         _devOtpHint = res['devOtp'] as String?;
@@ -75,6 +86,7 @@ class _AuthViewState extends State<AuthView> {
         email: _emailController.text.trim(),
         role: _role,
       );
+      widget.onPartnerRoleSelected?.call(_role);
       widget.onAuthenticated();
     } catch (e) {
       setState(() {
@@ -114,25 +126,33 @@ class _AuthViewState extends State<AuthView> {
                     child: GoDudeBrandLogo(size: 'lg', isDarkBackground: false),
                   ),
                   const SizedBox(height: 6),
-                  const Text(
-                    'Sri Lanka Ride-Hailing, Courier, Eats & 10% Savings',
+                  Text(
+                    widget.isPartnerApp
+                        ? 'Partner Console · Drivers & Restaurants'
+                        : 'Sri Lanka Ride-Hailing, Courier, Eats & 10% Savings',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12, color: AppTheme.slate600),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.slate600,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 18),
 
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _roleChip('customer', 'Passenger / Eats'),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _roleChip('driver', 'Driver Partner'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
+                  if (widget.isPartnerApp) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _roleChip('driver', 'Driver Partner'),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _roleChip('merchant', 'Restaurant Partner'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                  ],
 
                   TextField(
                     controller: _phoneController,
@@ -152,7 +172,9 @@ class _AuthViewState extends State<AuthView> {
                     TextField(
                       controller: _nameController,
                       decoration: InputDecoration(
-                        labelText: 'Full Name (for new accounts)',
+                        labelText: widget.isPartnerApp
+                            ? 'Partner / Business Owner Name'
+                            : 'Full Name (for new accounts)',
                         prefixIcon: const Icon(Icons.person_outline),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
@@ -225,7 +247,9 @@ class _AuthViewState extends State<AuthView> {
                         ? null
                         : (_otpSent ? _handleVerifyOtp : _handleRequestOtp),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.primaryBlue,
+                      backgroundColor: widget.isPartnerApp
+                          ? AppTheme.darkNavy
+                          : AppTheme.primaryBlue,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 14),
                       shape: RoundedRectangleBorder(

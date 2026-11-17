@@ -103,6 +103,10 @@ npm run dev
 Verify health at `http://127.0.0.1:4000/health`.
 
 ### 3. Switch Frontend Backend via `app.env` (Local vs Cloud VM vs Domain)
+Copy `app.env.example` to `app.env` (gitignored so local endpoint changes stay private):
+```bash
+cp app.env.example app.env
+```
 All frontend environment configuration lives in **`app.env`** (zero hardcoded URLs in Dart):
 - **Cloud VM (default in `app.env`):** `API_BASE_URL=http://136.83.130.138`
 - **Local Backend (Android Emulator):** `API_BASE_URL=http://10.0.2.2:4000`

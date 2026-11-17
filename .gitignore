@@ -39,22 +39,39 @@ app.*.symbols
 # Obfuscation related
 app.*.map.json
 
-# Android Studio will place build artifacts here
+# Android Studio & Gradle build artifacts
 /android/app/debug
 /android/app/profile
 /android/app/release
+/android/build/
+android/.gradle/
+android/.kotlin/
 
 # Widget Preview related
 .widget_preview/
 
-# Backend & Deployment Secrets
+# Environment & Secrets (keep *.example templates tracked)
+.env
+.env.*
+*.env
+!.env.example
+!*.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+
+# Backend Dependencies & Build
 backend/node_modules/
 backend/dist/
-backend/.env
-.env
+
+# Certificates & Signing Secrets
 deploy/nginx/certs/
-android/.kotlin/
-android/key.properties
-ios/Pods/
+*.pem
+*.key
 *.jks
 *.keystore
+*.p8
+*.p12
+*.mobileprovision
+android/key.properties
+ios/Pods/

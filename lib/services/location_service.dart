@@ -97,7 +97,9 @@ class LocationService {
         permission = await Geolocator.requestPermission();
       }
       return permission == LocationPermission.always ||
-          permission == LocationPermission.whileInUse;
+          permission == LocationPermission.whileInUse ||
+          (_isDesktopHost &&
+              permission == LocationPermission.unableToDetermine);
     } catch (_) {
       return false;
     }
@@ -162,8 +164,11 @@ class LocationService {
                 'Location permission is permanently denied. Open App Settings to allow GPS.',
           );
         }
-        if (permission != LocationPermission.always &&
-            permission != LocationPermission.whileInUse) {
+        final bool permissionGranted = permission == LocationPermission.always ||
+            permission == LocationPermission.whileInUse ||
+            (_isDesktopHost &&
+                permission == LocationPermission.unableToDetermine);
+        if (!permissionGranted) {
           return const GpsFixResult(
             status: GpsFixStatus.permissionDenied,
             errorMessage: 'Location permission is required for live GPS dispatch.',
@@ -186,9 +191,11 @@ class LocationService {
       Position? pos;
       try {
         pos = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.high,
-            timeLimit: Duration(seconds: 12),
+          locationSettings: LocationSettings(
+            accuracy: _isDesktopHost
+                ? LocationAccuracy.medium
+                : LocationAccuracy.high,
+            timeLimit: Duration(seconds: _isDesktopHost ? 4 : 12),
           ),
         );
       } on MissingPluginException {

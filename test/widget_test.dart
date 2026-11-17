@@ -5,6 +5,7 @@ import 'package:godude_app/main.dart';
 import 'package:godude_app/main_partner.dart';
 import 'package:godude_app/screens/auth_view.dart';
 import 'package:godude_app/services/api_client.dart';
+import 'package:godude_app/services/app_config.dart';
 import 'package:godude_app/types/godude.dart';
 import 'package:godude_app/components/visual_assets.dart';
 
@@ -361,5 +362,12 @@ void main() {
     expect(find.text('Restaurant'), findsWidgets);
     expect(find.text('History'), findsOneWidget);
     expect(find.text('Partner'), findsOneWidget);
+  });
+
+  test('AppConfig loads API_BASE_URL and MAP_TILE_URL strictly from app.env', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    await AppConfig.load();
+    expect(AppConfig.apiBaseUrl, startsWith('http'));
+    expect(AppConfig.mapTileUrl, contains('{z}'));
   });
 }

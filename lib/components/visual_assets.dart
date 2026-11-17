@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' as ll;
+import '../services/app_config.dart';
 import '../types/godude.dart';
 import '../theme/app_theme.dart';
 
@@ -533,8 +534,7 @@ class LiveRouteMap extends StatelessWidget {
                 ),
                 children: [
                   TileLayer(
-                    urlTemplate:
-                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                    urlTemplate: AppConfig.mapTileUrl,
                     userAgentPackageName: 'lk.godude.app',
                   ),
                   if (polyPoints.length >= 2)

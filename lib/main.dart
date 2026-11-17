@@ -9,13 +9,16 @@ import 'screens/pick_drop_view.dart';
 import 'screens/profile_view.dart';
 import 'screens/savings_view.dart';
 import 'services/api_client.dart';
+import 'services/app_config.dart';
 import 'services/location_service.dart';
 import 'services/socket_service.dart';
 import 'theme/app_theme.dart';
 import 'types/godude.dart';
 import 'utils/calculations.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await AppConfig.load();
   runApp(const GoDudeApp());
 }
 

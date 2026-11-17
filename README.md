@@ -82,8 +82,8 @@ GoDude-app/
 docker compose -f docker-compose.dev.yml up -d
 ```
 
-### 2. Configure & Start the Backend
-Create `backend/.env` for local development:
+### 2. Configure & Start the Local Backend
+Copy `backend/.env.example` to `backend/.env`:
 ```env
 PORT=4000
 NODE_ENV=development
@@ -102,22 +102,23 @@ npm run dev
 ```
 Verify health at `http://127.0.0.1:4000/health`.
 
-### 3. Run the Flutter Apps (Customer vs Partner)
-By default, both apps connect directly to the Cloud VM database/API (`http://136.83.130.138`), loading 100% of catalog and user data from PostgreSQL with zero hardcoded dummy data.
+### 3. Switch Frontend Backend via `app.env` (Local vs Cloud VM vs Domain)
+All frontend environment configuration lives in **`app.env`** (zero hardcoded URLs in Dart):
+- **Cloud VM (default in `app.env`):** `API_BASE_URL=http://136.83.130.138`
+- **Local Backend (Android Emulator):** `API_BASE_URL=http://10.0.2.2:4000`
+- **Local Backend (Physical USB via `adb reverse tcp:4000 tcp:4000`):** `API_BASE_URL=http://127.0.0.1:4000`
+- **Production Domain (HTTPS):** `API_BASE_URL=https://api.godude.lk`
+
 ```bash
 flutter pub get
 ```
-- **Customer App (`GO dUDe`, `lk.godude.app`)** (connects to Cloud VM by default):
+- **Customer App (`GO dUDe`, `lk.godude.app`):**
   ```bash
   flutter run --flavor customer -t lib/main.dart
   ```
-- **Partner App (`GO dUDe Partner`, `lk.godude.partner`) — Driver & Restaurant Console:**
+- **Partner App (`GO dUDe Partner`, `lk.godude.partner` — Driver & Restaurant Console):**
   ```bash
   flutter run --flavor partner -t lib/main_partner.dart
-  ```
-- **Connect to a Local Backend instead of Cloud VM (Android Emulator):**
-  ```bash
-  flutter run --flavor customer -t lib/main.dart --dart-define=API_BASE_URL=http://10.0.2.2:4000
   ```
 - **Physical Android Device via USB** (bypasses Wi-Fi/firewall):
   ```bash

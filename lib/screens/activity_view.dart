@@ -6,7 +6,7 @@ import '../utils/calculations.dart';
 
 class ActivityView extends StatefulWidget {
   final List<ActivityBooking> bookings;
-  final SriLankaLocation currentLocation;
+  final SriLankaLocation? currentLocation;
   final ValueChanged<String> onCancelBooking;
   final void Function(String bookingId, int rating)? onRateBooking;
   final Function(ActiveServiceView service) onBookNewService;
@@ -14,7 +14,7 @@ class ActivityView extends StatefulWidget {
   const ActivityView({
     super.key,
     required this.bookings,
-    required this.currentLocation,
+    this.currentLocation,
     required this.onCancelBooking,
     this.onRateBooking,
     required this.onBookNewService,
@@ -236,24 +236,25 @@ class _ActivityViewState extends State<ActivityView> {
                     itemBuilder: (context, idx) {
                       final b = filtered[idx];
                       final isActive = _isBookingActive(b);
+                      final loc = widget.currentLocation;
                       final originPin = b.pickupLat != null &&
                               b.pickupLng != null
                           ? SriLankaLocation(
                               id: 'pickup-${b.id}',
                               name: b.pickupAddress,
-                              area: widget.currentLocation.area,
-                              city: widget.currentLocation.city,
+                              area: loc?.area ?? '',
+                              city: loc?.city ?? '',
                               address: b.pickupAddress,
                               lat: b.pickupLat!,
                               lng: b.pickupLng!,
                             )
-                          : widget.currentLocation;
+                          : loc;
                       final destPin = b.destLat != null && b.destLng != null
                           ? SriLankaLocation(
                               id: 'dest-${b.id}',
                               name: b.destinationAddress,
-                              area: widget.currentLocation.area,
-                              city: widget.currentLocation.city,
+                              area: loc?.area ?? '',
+                              city: loc?.city ?? '',
                               address: b.destinationAddress,
                               lat: b.destLat!,
                               lng: b.destLng!,
@@ -375,20 +376,22 @@ class _ActivityViewState extends State<ActivityView> {
                             ),
 
                             if (isActive) ...[
-                              const SizedBox(height: 12),
-                              LiveRouteMap(
-                                origin: originPin,
-                                destination: destPin,
-                                vehicleType: parseVehicleTypeId(
-                                    b.vehicleType ?? 'tuktuk'),
-                                distanceKm: b.distanceKm,
-                                etaMins: b.etaMins,
-                                isFlexibleMode: b.bookingMode == 'flexible',
-                                isTripActive: b.status == 'On the Way',
-                                routePolyline: b.routePolyline,
-                                liveDriverPosition: driverPos,
-                                progressPercent: (b.progressStep / 5.0) * 100.0,
-                              ),
+                              if (originPin != null) ...[
+                                const SizedBox(height: 12),
+                                LiveRouteMap(
+                                  origin: originPin,
+                                  destination: destPin,
+                                  vehicleType: parseVehicleTypeId(
+                                      b.vehicleType ?? 'tuktuk'),
+                                  distanceKm: b.distanceKm,
+                                  etaMins: b.etaMins,
+                                  isFlexibleMode: b.bookingMode == 'flexible',
+                                  isTripActive: b.status == 'On the Way',
+                                  routePolyline: b.routePolyline,
+                                  liveDriverPosition: driverPos,
+                                  progressPercent: (b.progressStep / 5.0) * 100.0,
+                                ),
+                              ],
                               const SizedBox(height: 12),
                               _buildStepProgress(b.progressStep),
                               const SizedBox(height: 12),

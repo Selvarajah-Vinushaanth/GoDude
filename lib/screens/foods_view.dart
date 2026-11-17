@@ -69,20 +69,16 @@ class _FoodsViewState extends State<FoodsView> {
   bool _showCheckoutModal = false;
   late TextEditingController _deliveryAddressController;
   late TextEditingController _phoneController;
-  String _paymentMethod = 'Visa •••• 4242';
+  String _paymentMethod = 'Card (PayHere)';
   bool _isProcessingPayment = false;
   ActivityBooking? _confirmedReceipt;
 
-  final List<String> _popularDishes = [
-    'Chicken Kottu',
-    'Cheese Kottu',
-    'Biriyani',
-    'Fried Rice',
-    'Lamprais',
-    'Hoppers',
-    'Burgers',
-    'Isso Wade',
-  ];
+  List<String> get _popularDishes => widget.foodItems
+      .map((f) => f.category.isNotEmpty ? f.category : f.name)
+      .where((c) => c.isNotEmpty)
+      .toSet()
+      .take(10)
+      .toList();
 
   @override
   void initState() {
@@ -104,18 +100,21 @@ class _FoodsViewState extends State<FoodsView> {
   }
 
   Restaurant? get _activeRestaurant {
-    if (_selectedRestaurantId == null) return null;
+    if (_selectedRestaurantId == null || widget.restaurants.isEmpty) return null;
     return widget.restaurants
-        .firstWhere((r) => r.id == _selectedRestaurantId, orElse: () => widget.restaurants.first);
+        .cast<Restaurant?>()
+        .firstWhere((r) => r?.id == _selectedRestaurantId, orElse: () => null);
   }
 
   Restaurant? get _cartRestaurant {
+    if (widget.restaurants.isEmpty) return null;
     if (widget.cart.isEmpty) return _activeRestaurant;
     return widget.restaurants
-        .firstWhere((r) => r.id == widget.cart[0].restaurantId, orElse: () => widget.restaurants.first);
+        .cast<Restaurant?>()
+        .firstWhere((r) => r?.id == widget.cart[0].restaurantId, orElse: () => null);
   }
 
-  int get _deliveryFeeLKR => _cartRestaurant?.deliveryFeeLKR ?? 150;
+  int get _deliveryFeeLKR => _cartRestaurant?.deliveryFeeLKR ?? 0;
 
   CartTotalsResult get _cartTotals => calculateCartTotals(
         widget.cart,
@@ -1677,7 +1676,7 @@ class _FoodsViewState extends State<FoodsView> {
 
               // Payment Method
               const Text(
-                'Payment Method (Simulated LKR Gateway)',
+                'Payment Method',
                 style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
@@ -1688,9 +1687,8 @@ class _FoodsViewState extends State<FoodsView> {
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  'Visa •••• 4242',
+                  'Card (PayHere)',
                   'LankaPay QR',
-                  'Genie Wallet',
                   'Cash on Delivery',
                 ].map((pm) {
                   final isSel = _paymentMethod == pm;

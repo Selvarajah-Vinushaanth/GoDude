@@ -7,15 +7,190 @@ import 'package:godude_app/screens/auth_view.dart';
 import 'package:godude_app/services/api_client.dart';
 import 'package:godude_app/types/godude.dart';
 import 'package:godude_app/components/visual_assets.dart';
-import 'package:godude_app/data/sri_lanka_data.dart';
+
+const _testLocations = [
+  SriLankaLocation(
+    id: 'loc-kollupitiya',
+    name: 'Kollupitiya Junction',
+    area: 'Colombo 03',
+    city: 'Colombo',
+    address: 'Galle Rd, Colombo 03',
+    lat: 6.9147,
+    lng: 79.8501,
+  ),
+  SriLankaLocation(
+    id: 'loc-kandy',
+    name: 'Kandy City Centre',
+    area: 'Dalada Veediya',
+    city: 'Kandy',
+    address: 'Dalada Veediya, Kandy',
+    lat: 7.2931,
+    lng: 80.6371,
+  ),
+];
+
+const _testVehicles = [
+  VehicleOption(
+    id: VehicleTypeId.bike,
+    name: 'Bike',
+    sinhalaTamilSub: 'බයික් · பைக்',
+    description: 'Quick Solo',
+    capacity: '1 Rider',
+    baseFareLKR: 120,
+    perKmRateLKR: 55,
+    perMinWaitLKR: 5,
+    etaMins: 3,
+  ),
+  VehicleOption(
+    id: VehicleTypeId.tuktuk,
+    name: 'Three-Wheeler (Tuk-Tuk)',
+    sinhalaTamilSub: 'ත්‍රීවීල් · ஆட்டோ',
+    description: 'Everyday Ride',
+    capacity: '3 Passengers',
+    baseFareLKR: 150,
+    perKmRateLKR: 85,
+    perMinWaitLKR: 8,
+    etaMins: 4,
+  ),
+  VehicleOption(
+    id: VehicleTypeId.car,
+    name: 'Car (AC Sedan)',
+    sinhalaTamilSub: 'කාර් · கார்',
+    description: 'Comfort',
+    capacity: '4 Passengers',
+    baseFareLKR: 280,
+    perKmRateLKR: 135,
+    perMinWaitLKR: 12,
+    etaMins: 6,
+  ),
+];
+
+const _testOffers = [
+  PromotionalOffer(
+    id: 'off-1',
+    title: 'Colombo Eats Deal',
+    businessName: 'Partner Kitchen',
+    category: 'Restaurants',
+    city: 'Colombo',
+    discountLabel: '20% OFF',
+    promoCode: 'DEAL20',
+    validUntil: '2026-12-31',
+    minSpendLKR: 1000,
+    maxDiscountLKR: 500,
+    description: '20% off orders above LKR 1,000',
+    accentColor: '#16A34A',
+  ),
+];
+
+const _testPlans = [
+  BusinessMembershipPlan(
+    id: 'plan-std',
+    name: 'Growth Plan',
+    monthlyPriceLKR: 4900,
+    adSlotsPerMonth: 5,
+    reachEstimate: '10k+ users',
+    features: ['Featured placement', 'Promo code analytics'],
+    recommended: true,
+  ),
+];
+
+class _FakeApiClient extends ApiClient {
+  final bool authenticated;
+  final String role;
+
+  _FakeApiClient({this.authenticated = true, this.role = 'customer'});
+
+  @override
+  bool get hasSession => authenticated;
+
+  @override
+  String? get accessToken => null;
+
+  @override
+  Future<void> restoreSession() async {}
+
+  @override
+  Future<void> clearSession() async {}
+
+  @override
+  Future<BootstrapPayload> fetchBootstrap() async => const BootstrapPayload(
+        locations: _testLocations,
+        vehicles: _testVehicles,
+        restaurants: [],
+        foodItems: [],
+        charities: [],
+        offers: _testOffers,
+        membershipPlans: _testPlans,
+      );
+
+  @override
+  Future<CustomerProfile> fetchProfile() async => CustomerProfile(
+        accountId: 'ACCT-1',
+        fullName: 'Fixture User',
+        phone: '+94771234567',
+        email: 'user@example.com',
+        role: role,
+        memberSince: '2026',
+        monthsActive: 1,
+        rating: 5.0,
+        selectedLocationId: _testLocations.first.id,
+        savedAddresses: [],
+        bankAccounts: [],
+      );
+
+  @override
+  Future<List<ActivityBooking>> fetchBookings({String? status}) async => [];
+
+  @override
+  Future<SavingsSummaryResponse> fetchSavingsSummary() async =>
+      const SavingsSummaryResponse(
+        currentYearMonth: '2026-11',
+        totalBalanceLKR: 0,
+        currentMonthSavedLKR: 0,
+        totalWithdrawnLKR: 0,
+        totalDonatedLKR: 0,
+        transactions: [],
+      );
+
+  @override
+  Future<List<NearbyDriver>> fetchNearbyDrivers({
+    required double lat,
+    required double lng,
+    double radiusKm = 5,
+    String? vehicleType,
+  }) async =>
+      [];
+
+  @override
+  Future<RideEstimateResponse> estimateRide({
+    required double originLat,
+    required double originLng,
+    required double destLat,
+    required double destLng,
+    bool isParcel = false,
+  }) async =>
+      const RideEstimateResponse(
+        distanceKm: 5.0,
+        estimatedMinutes: 15,
+        routeSource: 'fixture',
+        polyline: [],
+        estimates: [],
+      );
+
+  @override
+  Future<Map<String, dynamic>> fetchDriverRequests() async => {'offers': []};
+}
 
 void main() {
   testWidgets('GoDudeApp unauthenticated launch displays OTP Sign-In screen',
       (WidgetTester tester) async {
-    await tester.pumpWidget(const GoDudeApp());
-    await tester.pump();
+    await tester.pumpWidget(
+      GoDudeApp(apiClient: _FakeApiClient(authenticated: false)),
+    );
+    await tester.pumpAndSettle();
     expect(find.text('GO'), findsWidgets);
     expect(find.text('dUDe'), findsWidgets);
+    expect(find.text('Driver Partner'), findsNothing);
   });
 
   testWidgets('Homepage renders 4 core services: Food Delivery, Pick & Drop, Ride Booking, Savings & Deals',
@@ -27,7 +202,7 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
 
-    await tester.pumpWidget(const GoDudeApp(bypassAuthForTest: true));
+    await tester.pumpWidget(GoDudeApp(apiClient: _FakeApiClient()));
     await tester.pumpAndSettle();
 
     expect(find.text('Food\nDelivery'), findsWidgets);
@@ -42,8 +217,8 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: LiveRouteMap(
-            origin: SRI_LANKA_LOCATIONS[0],
-            destination: SRI_LANKA_LOCATIONS[1],
+            origin: _testLocations[0],
+            destination: _testLocations[1],
             vehicleType: VehicleTypeId.car,
             distanceKm: 8.5,
             etaMins: 22,
@@ -69,7 +244,7 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
 
-    await tester.pumpWidget(const GoDudeApp(bypassAuthForTest: true));
+    await tester.pumpWidget(GoDudeApp(apiClient: _FakeApiClient()));
     await tester.pumpAndSettle();
 
     final rideBookingCard = find.text('Ride\nBooking');
@@ -89,7 +264,7 @@ void main() {
     expect(find.text('Car (AC Sedan)'), findsWidgets);
 
     expect(find.text('Select Payment Method'), findsWidgets);
-    expect(find.text('Visa •••• 4242'), findsWidgets);
+    expect(find.text('Card (PayHere)'), findsWidgets);
     expect(find.text('LankaPay QR'), findsWidgets);
   });
 
@@ -102,7 +277,7 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
 
-    await tester.pumpWidget(const GoDudeApp(bypassAuthForTest: true));
+    await tester.pumpWidget(GoDudeApp(apiClient: _FakeApiClient()));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Offers'));
@@ -142,7 +317,7 @@ void main() {
     });
 
     await tester.pumpWidget(
-      const GoDudeApp(key: ValueKey('customer-authed'), bypassAuthForTest: true),
+      GoDudeApp(key: const ValueKey('customer-authed'), apiClient: _FakeApiClient()),
     );
     await tester.pumpAndSettle();
 
@@ -175,9 +350,9 @@ void main() {
     });
 
     await tester.pumpWidget(
-      const GoDudePartnerApp(
-        key: ValueKey('partner-authed'),
-        bypassAuthForTest: true,
+      GoDudePartnerApp(
+        key: const ValueKey('partner-authed'),
+        apiClient: _FakeApiClient(role: 'driver'),
       ),
     );
     await tester.pumpAndSettle();

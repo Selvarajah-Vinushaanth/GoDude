@@ -1,18 +1,14 @@
-import 'package:flutter/foundation.dart';
-
 class AppConfig {
-  /// Configure at build/run time via:
+  /// Default Cloud VM backend URL used until domain DNS (`https://api.godude.lk`)
+  /// is connected. Override at build/run time via:
   /// flutter build appbundle --release --dart-define=API_BASE_URL=https://api.godude.lk
+  static const String cloudVmUrl = 'http://136.83.130.138';
   static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
 
   static String get apiBaseUrl {
     if (_envBaseUrl.isNotEmpty) {
       return _envBaseUrl.replaceAll(RegExp(r'/+$'), '');
     }
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      // Android emulator host loopback
-      return 'http://10.0.2.2:4000';
-    }
-    return 'http://127.0.0.1:4000';
+    return cloudVmUrl;
   }
 }

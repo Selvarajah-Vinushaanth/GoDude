@@ -116,15 +116,18 @@ Add a cron job (`crontab -e`) to back up PostgreSQL daily:
    cd backend
    DATABASE_URL="postgres://godude:godude_dev_password@127.0.0.1:5433/godude" REDIS_URL="redis://127.0.0.1:6379" npm run dev
    ```
-3. Run either Flutter app pointing to your local backend (or staging/production):
+3. Run either Flutter app pointing to the Cloud VM by default (`http://136.83.130.138`), local backend, or production HTTPS domain:
    ```bash
-   # Customer App on Android Emulator (uses 10.0.2.2:4000 automatically)
+   # Customer App connecting to Cloud VM (136.83.130.138) by default
    flutter run --flavor customer -t lib/main.dart
 
-   # Partner App (Driver + Restaurant) on Android Emulator
+   # Partner App (Driver + Restaurant) connecting to Cloud VM by default
    flutter run --flavor partner -t lib/main_partner.dart
 
-   # On physical phone over production domain
+   # Against local Node API on Android Emulator
+   flutter run --flavor customer -t lib/main.dart --dart-define=API_BASE_URL=http://10.0.2.2:4000
+
+   # Over production Cloudflare domain
    flutter run --flavor customer -t lib/main.dart --dart-define=API_BASE_URL=https://api.godude.lk
    flutter run --flavor partner -t lib/main_partner.dart --dart-define=API_BASE_URL=https://api.godude.lk
    ```

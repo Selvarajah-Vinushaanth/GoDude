@@ -33,8 +33,7 @@ class DriverModeView extends StatefulWidget {
 
 class _DriverModeViewState extends State<DriverModeView> {
   VehicleTypeId _vehicleType = VehicleTypeId.tuktuk;
-  final TextEditingController _vehicleNameController =
-      TextEditingController(text: 'Bajaj RE 4S Tuk-Tuk');
+  final TextEditingController _vehicleNameController = TextEditingController();
   final TextEditingController _plateController = TextEditingController();
   final TextEditingController _licenseController = TextEditingController();
 
@@ -106,10 +105,19 @@ class _DriverModeViewState extends State<DriverModeView> {
     });
     try {
       GpsFix? fix = await widget.locationService.getCurrentFix();
-      fix ??= GpsFix(
-        lat: widget.locations.first.lat,
-        lng: widget.locations.first.lng,
-      );
+      if (fix == null && widget.locations.isNotEmpty) {
+        fix = GpsFix(
+          lat: widget.locations.first.lat,
+          lng: widget.locations.first.lng,
+        );
+      }
+      if (fix == null) {
+        setState(() {
+          _statusMessage =
+              'Enable device GPS or load locations before going online.';
+        });
+        return;
+      }
 
       await widget.apiClient.setDriverAvailability(
         isOnline: value,

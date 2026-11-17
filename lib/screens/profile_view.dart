@@ -39,13 +39,11 @@ class _ProfileViewState extends State<ProfileView> {
   bool _isAddingAddress = false;
   String _newAddressLabel = 'Home';
   final TextEditingController _addressLineController = TextEditingController();
-  final TextEditingController _cityController =
-      TextEditingController(text: 'Colombo 03');
+  final TextEditingController _cityController = TextEditingController();
   final TextEditingController _landmarkController = TextEditingController();
 
   bool _isAddingBank = false;
-  final TextEditingController _bankNameController =
-      TextEditingController(text: 'Commercial Bank of Ceylon PLC');
+  final TextEditingController _bankNameController = TextEditingController();
   final TextEditingController _branchController = TextEditingController();
   final TextEditingController _holderController = TextEditingController();
   final TextEditingController _acctNumController = TextEditingController();

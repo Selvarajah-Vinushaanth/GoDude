@@ -35,19 +35,16 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
 
   // Registration form
   final TextEditingController _nameController = TextEditingController();
-  final TextEditingController _cityController =
-      TextEditingController(text: 'Colombo');
+  final TextEditingController _cityController = TextEditingController();
   final TextEditingController _addressController = TextEditingController();
   final TextEditingController _taglineController = TextEditingController();
 
   // New dish form
   bool _showAddDish = false;
   final TextEditingController _dishNameController = TextEditingController();
-  final TextEditingController _dishCategoryController =
-      TextEditingController(text: 'Kottu & Roti');
+  final TextEditingController _dishCategoryController = TextEditingController();
   final TextEditingController _dishDescController = TextEditingController();
-  final TextEditingController _dishPriceController =
-      TextEditingController(text: '1250');
+  final TextEditingController _dishPriceController = TextEditingController();
 
   @override
   void initState() {

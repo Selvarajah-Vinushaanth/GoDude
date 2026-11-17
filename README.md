@@ -46,7 +46,6 @@ GoDude-app/
 │   ├── main.dart               # Customer App entrypoint (GO dUDe — lk.godude.app)
 │   ├── main_partner.dart       # Partner App entrypoint (GO dUDe Partner — lk.godude.partner)
 │   ├── components/             # Brand logo, illustrations & interactive LiveRouteMap
-│   ├── data/                   # Sri Lanka reference catalog defaults
 │   ├── screens/                # Auth, Customer screens, Driver Mode, Restaurant Mode
 │   ├── services/               # ApiClient, SocketService, LocationService, AppConfig
 │   ├── theme/                  # AppTheme (Navy, Sky Blue, Food Green, Savings Orange)
@@ -104,16 +103,21 @@ npm run dev
 Verify health at `http://127.0.0.1:4000/health`.
 
 ### 3. Run the Flutter Apps (Customer vs Partner)
+By default, both apps connect directly to the Cloud VM database/API (`http://136.83.130.138`), loading 100% of catalog and user data from PostgreSQL with zero hardcoded dummy data.
 ```bash
 flutter pub get
 ```
-- **Customer App (`GO dUDe`, `lk.godude.app`) — Android Emulator** (uses `http://10.0.2.2:4000` automatically):
+- **Customer App (`GO dUDe`, `lk.godude.app`)** (connects to Cloud VM by default):
   ```bash
   flutter run --flavor customer -t lib/main.dart
   ```
 - **Partner App (`GO dUDe Partner`, `lk.godude.partner`) — Driver & Restaurant Console:**
   ```bash
   flutter run --flavor partner -t lib/main_partner.dart
+  ```
+- **Connect to a Local Backend instead of Cloud VM (Android Emulator):**
+  ```bash
+  flutter run --flavor customer -t lib/main.dart --dart-define=API_BASE_URL=http://10.0.2.2:4000
   ```
 - **Physical Android Device via USB** (bypasses Wi-Fi/firewall):
   ```bash

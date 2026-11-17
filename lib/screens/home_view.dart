@@ -9,6 +9,7 @@ class HomeView extends StatefulWidget {
   final List<SriLankaLocation> locations;
   final ValueChanged<String> onSelectLocation;
   final List<Restaurant> restaurants;
+  final List<FoodItem> foodItems;
   final List<ActivityBooking> activeBookings;
   final int totalBalanceLKR;
   final int currentMonthSavedLKR;
@@ -31,6 +32,7 @@ class HomeView extends StatefulWidget {
     required this.locations,
     required this.onSelectLocation,
     required this.restaurants,
+    this.foodItems = const [],
     required this.activeBookings,
     required this.totalBalanceLKR,
     required this.currentMonthSavedLKR,
@@ -51,15 +53,21 @@ class _HomeViewState extends State<HomeView> {
   bool _showLocationPicker = false;
   int _activeBannerIdx = 0;
 
-  final List<String> _quickFoodSearches = [
-    'Chicken Kottu',
-    'Cheese Kottu',
-    'Biriyani',
-    'Fried Rice',
-    'Lamprais',
-    'Burgers',
-    'Isso Wade',
-  ];
+  List<String> get _quickFoodSearches {
+    final fromDb = widget.foodItems
+        .map((f) => f.name)
+        .where((name) => name.isNotEmpty)
+        .toSet()
+        .take(8)
+        .toList();
+    if (fromDb.isNotEmpty) return fromDb;
+    return widget.restaurants
+        .expand((r) => r.cuisineTags)
+        .where((t) => t.isNotEmpty)
+        .toSet()
+        .take(8)
+        .toList();
+  }
 
   @override
   void dispose() {
@@ -241,44 +249,53 @@ class _HomeViewState extends State<HomeView> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      InkWell(
-                        onTap: () {
-                          setState(() {
-                            _showLocationPicker = !_showLocationPicker;
-                          });
-                        },
-                        borderRadius: BorderRadius.circular(8),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.location_on,
-                                size: 16, color: AppTheme.skyBlue),
-                            const SizedBox(width: 4),
-                            const Text(
-                              'Deliver to ',
-                              style: TextStyle(
+                      Expanded(
+                        child: InkWell(
+                          onTap: () {
+                            setState(() {
+                              _showLocationPicker = !_showLocationPicker;
+                            });
+                          },
+                          borderRadius: BorderRadius.circular(8),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.location_on,
+                                  size: 16, color: AppTheme.skyBlue),
+                              const SizedBox(width: 4),
+                              const Text(
+                                'Deliver to ',
+                                style: TextStyle(
+                                  color: AppTheme.slate300,
+                                  fontSize: 11,
+                                ),
+                              ),
+                              Icon(
+                                _showLocationPicker
+                                    ? Icons.keyboard_arrow_up
+                                    : Icons.keyboard_arrow_down,
+                                size: 16,
                                 color: AppTheme.slate300,
-                                fontSize: 11,
                               ),
-                            ),
-                            Icon(
-                              _showLocationPicker
-                                  ? Icons.keyboard_arrow_up
-                                  : Icons.keyboard_arrow_down,
-                              size: 16,
-                              color: AppTheme.slate300,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              widget.currentLocation.name.split('·')[0].trim(),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  widget.currentLocation.name
+                                      .split('·')[0]
+                                      .trim(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 8, vertical: 2.5),
@@ -596,49 +613,51 @@ class _HomeViewState extends State<HomeView> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  height: 34,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: _quickFoodSearches.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 8),
-                    itemBuilder: (context, idx) {
-                      final dish = _quickFoodSearches[idx];
-                      return InkWell(
-                        onTap: () => widget.onOpenService(
-                          ActiveServiceView.foods,
-                          foodQuery: dish,
-                        ),
-                        borderRadius: BorderRadius.circular(17),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(17),
-                            border: Border.all(color: AppTheme.slate200),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x06000000),
-                                blurRadius: 4,
-                                offset: Offset(0, 1),
-                              ),
-                            ],
+                if (_quickFoodSearches.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 34,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _quickFoodSearches.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 8),
+                      itemBuilder: (context, idx) {
+                        final dish = _quickFoodSearches[idx];
+                        return InkWell(
+                          onTap: () => widget.onOpenService(
+                            ActiveServiceView.foods,
+                            foodQuery: dish,
                           ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            dish,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: AppTheme.slate800,
+                          borderRadius: BorderRadius.circular(17),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(17),
+                              border: Border.all(color: AppTheme.slate200),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x06000000),
+                                  blurRadius: 4,
+                                  offset: Offset(0, 1),
+                                ),
+                              ],
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              dish,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.slate800,
+                              ),
                             ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
-                ),
+                ],
 
                 const SizedBox(height: 20),
 

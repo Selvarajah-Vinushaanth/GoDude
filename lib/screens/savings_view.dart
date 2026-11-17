@@ -33,14 +33,14 @@ class _SavingsViewState extends State<SavingsView> {
   // Withdraw state
   late String _selectedBankId;
   final TextEditingController _withdrawAmountController =
-      TextEditingController(text: '1000');
+      TextEditingController();
   String? _withdrawError;
   Map<String, dynamic>? _withdrawalReceipt;
 
   // Donate state
-  late CharityOrganization _selectedCharity;
+  CharityOrganization? _selectedCharity;
   final TextEditingController _donationAmountController =
-      TextEditingController(text: '500');
+      TextEditingController();
   String? _donationError;
   Map<String, dynamic>? _donationReceipt;
 
@@ -52,8 +52,9 @@ class _SavingsViewState extends State<SavingsView> {
     super.initState();
     _selectedBankId = widget.profile.bankAccounts.isNotEmpty
         ? widget.profile.bankAccounts.first.id
-        : 'bank-combank';
-    _selectedCharity = widget.charities.first;
+        : '';
+    _selectedCharity =
+        widget.charities.isNotEmpty ? widget.charities.first : null;
   }
 
   @override
@@ -144,8 +145,16 @@ class _SavingsViewState extends State<SavingsView> {
       return;
     }
 
+    final selectedCharity = _selectedCharity;
+    if (selectedCharity == null) {
+      setState(() {
+        _donationError = 'No verified charity organizations loaded yet.';
+      });
+      return;
+    }
+
     try {
-      final res = await widget.onDonateToCharity(amount, _selectedCharity);
+      final res = await widget.onDonateToCharity(amount, selectedCharity);
       final receipt = res['receipt'] as Map<String, dynamic>?;
       if (!mounted) return;
       setState(() {
@@ -153,7 +162,7 @@ class _SavingsViewState extends State<SavingsView> {
         _donationReceipt = {
           'refId': receipt?['referenceId'] ?? 'DON-GD',
           'amountLKR': amount,
-          'charity': _selectedCharity,
+          'charity': selectedCharity,
           'timestamp': 'Confirmed',
         };
       });
@@ -797,7 +806,7 @@ class _SavingsViewState extends State<SavingsView> {
         // Charities list
         Column(
           children: widget.charities.map((c) {
-            final isSel = _selectedCharity.id == c.id;
+            final isSel = _selectedCharity?.id == c.id;
             return InkWell(
               onTap: () {
                 setState(() {
@@ -923,7 +932,9 @@ class _SavingsViewState extends State<SavingsView> {
                   ),
                 ),
                 child: Text(
-                  'Donate to ${_selectedCharity.name.split(' ')[0]}',
+                  _selectedCharity != null
+                      ? 'Donate to ${_selectedCharity!.name.split(' ')[0]}'
+                      : 'Select Charity',
                   style: const TextStyle(
                       fontSize: 13, fontWeight: FontWeight.w900),
                 ),

@@ -6,6 +6,7 @@ import '../utils/calculations.dart';
 class OffersView extends StatefulWidget {
   final List<PromotionalOffer> offers;
   final List<BusinessMembershipPlan> membershipPlans;
+  final List<SriLankaLocation> locations;
   final PromotionalOffer? appliedOffer;
   final ValueChanged<PromotionalOffer> onClaimOffer;
   final Future<PromotionalOffer> Function({
@@ -22,6 +23,7 @@ class OffersView extends StatefulWidget {
     super.key,
     required this.offers,
     required this.membershipPlans,
+    this.locations = const [],
     this.appliedOffer,
     required this.onClaimOffer,
     required this.onPublishOffer,
@@ -44,36 +46,43 @@ class _OffersViewState extends State<OffersView> {
   final TextEditingController _offerTitleController =
       TextEditingController();
   String _offerCategory = 'Restaurants';
-  String _offerCity = 'Colombo';
-  final TextEditingController _discountLabelController =
-      TextEditingController(text: '25% OFF');
-  final TextEditingController _promoCodeController =
-      TextEditingController(text: 'COLOMBO25');
+  String _offerCity = '';
+  final TextEditingController _discountLabelController = TextEditingController();
+  final TextEditingController _promoCodeController = TextEditingController();
   final TextEditingController _descriptionController =
       TextEditingController();
   String? _adFormError;
   Map<String, dynamic>? _publishedConfirmation;
 
-  final List<String> _categories = [
-    'All',
-    'Restaurants',
-    'Hotels & Stays',
-    'Local Businesses',
-    'Ride Deals',
-  ];
+  List<String> get _categories {
+    final cats = <String>{
+      'All',
+      'Restaurants',
+      'Hotels & Stays',
+      'Local Businesses',
+      'Ride Deals',
+      ...widget.offers.map((o) => o.category).where((c) => c.isNotEmpty),
+    };
+    return cats.toList();
+  }
 
-  final List<String> _cities = [
-    'All',
-    'Colombo',
-    'Kandy',
-    'Galle',
-    'Negombo',
-  ];
+  List<String> get _cities {
+    final cities = <String>{
+      'All',
+      ...widget.locations.map((l) => l.city).where((c) => c.isNotEmpty),
+      ...widget.offers.map((o) => o.city).where((c) => c.isNotEmpty),
+    };
+    return cities.toList();
+  }
 
   @override
   void initState() {
     super.initState();
     _syncSelectedPlan();
+    final cityOpts = _cities.where((c) => c != 'All').toList();
+    if (cityOpts.isNotEmpty) {
+      _offerCity = cityOpts.first;
+    }
   }
 
   @override
@@ -81,6 +90,10 @@ class _OffersViewState extends State<OffersView> {
     super.didUpdateWidget(oldWidget);
     if (_selectedPlanId.isEmpty && widget.membershipPlans.isNotEmpty) {
       _syncSelectedPlan();
+    }
+    final cityOpts = _cities.where((c) => c != 'All').toList();
+    if (_offerCity.isEmpty && cityOpts.isNotEmpty) {
+      _offerCity = cityOpts.first;
     }
   }
 
@@ -745,7 +758,11 @@ class _OffersViewState extends State<OffersView> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: DropdownButtonFormField<String>(
-                                initialValue: _offerCity,
+                                initialValue: _cities
+                                        .where((c) => c != 'All')
+                                        .contains(_offerCity)
+                                    ? _offerCity
+                                    : null,
                                 isExpanded: true,
                                 decoration: const InputDecoration(
                                   labelText: 'City',

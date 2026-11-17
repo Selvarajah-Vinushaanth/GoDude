@@ -9,7 +9,6 @@ import 'services/location_service.dart';
 import 'services/socket_service.dart';
 import 'theme/app_theme.dart';
 import 'types/godude.dart';
-import 'data/sri_lanka_data.dart';
 
 void main() {
   runApp(const GoDudePartnerApp());
@@ -17,12 +16,10 @@ void main() {
 
 class GoDudePartnerApp extends StatelessWidget {
   final ApiClient? apiClient;
-  final bool bypassAuthForTest;
 
   const GoDudePartnerApp({
     super.key,
     this.apiClient,
-    this.bypassAuthForTest = false,
   });
 
   @override
@@ -33,7 +30,6 @@ class GoDudePartnerApp extends StatelessWidget {
       theme: AppTheme.lightTheme,
       home: PartnerRootShell(
         apiClient: apiClient,
-        bypassAuthForTest: bypassAuthForTest,
       ),
     );
   }
@@ -43,12 +39,10 @@ enum PartnerTab { driver, restaurant, history, account }
 
 class PartnerRootShell extends StatefulWidget {
   final ApiClient? apiClient;
-  final bool bypassAuthForTest;
 
   const PartnerRootShell({
     super.key,
     this.apiClient,
-    this.bypassAuthForTest = false,
   });
 
   @override
@@ -65,7 +59,7 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
   bool _socketConnected = false;
   PartnerTab _activeTab = PartnerTab.driver;
 
-  List<SriLankaLocation> _locations = List.from(SRI_LANKA_LOCATIONS);
+  List<SriLankaLocation> _locations = [];
   CustomerProfile? _profile;
   List<ActivityBooking> _bookings = [];
   final List<ActivityBooking> _incomingRestaurantOrders = [];
@@ -86,31 +80,10 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
   }
 
   Future<void> _bootstrap() async {
-    if (widget.bypassAuthForTest) {
-      setState(() {
-        _authenticated = true;
-        _initializing = false;
-        _profile = CustomerProfile(
-          accountId: 'PARTNER-TEST',
-          fullName: 'Test Partner',
-          phone: '+94770000001',
-          email: 'partner@godude.lk',
-          role: 'driver',
-          memberSince: '2026',
-          monthsActive: 1,
-          rating: 5.0,
-          selectedLocationId: _locations.first.id,
-          savedAddresses: [],
-          bankAccounts: [],
-        );
-      });
-      return;
-    }
-
     await _apiClient.restoreSession();
     try {
       final boot = await _apiClient.fetchBootstrap();
-      if (mounted && boot.locations.isNotEmpty) {
+      if (mounted) {
         setState(() => _locations = boot.locations);
       }
     } catch (_) {}
@@ -123,16 +96,22 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
 
   Future<void> _loadPartnerWorkspace([String? preferredRole]) async {
     try {
+      final bootFuture = _locations.isEmpty
+          ? _apiClient.fetchBootstrap()
+          : Future<BootstrapPayload?>.value(null);
       final results = await Future.wait([
         _apiClient.fetchProfile(),
         _apiClient.fetchBookings(),
+        bootFuture,
       ]);
       final profile = results[0] as CustomerProfile;
       final bookings = results[1] as List<ActivityBooking>;
+      final boot = results[2] as BootstrapPayload?;
       final role = preferredRole ?? profile.role;
 
       if (!mounted) return;
       setState(() {
+        if (boot != null) _locations = boot.locations;
         _profile = profile;
         _bookings = bookings;
         _authenticated = true;
@@ -296,7 +275,7 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
       case PartnerTab.history:
         return ActivityView(
           bookings: _bookings,
-          currentLocation: _locations.first,
+          currentLocation: _locations.isNotEmpty ? _locations.first : null,
           onCancelBooking: (id) async {
             await _apiClient.cancelBooking(id);
             await _loadPartnerWorkspace();

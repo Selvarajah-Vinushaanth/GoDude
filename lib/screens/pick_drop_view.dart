@@ -49,7 +49,7 @@ class _PickDropViewState extends State<PickDropView> {
   late String _destinationId;
   late VehicleTypeId _selectedVehicleId;
   final TextEditingController _parcelNoteController = TextEditingController();
-  String _paymentMethod = 'Visa •••• 4242';
+  String _paymentMethod = 'Card (PayHere)';
 
   LatLngCoord? _gpsOriginOverride;
   LatLngCoord? _customDestPin;
@@ -891,9 +891,9 @@ class _PickDropViewState extends State<PickDropView> {
                           const SizedBox(height: 6),
                           Row(
                             children: [
-                              'Visa •••• 4242',
+                              'Card (PayHere)',
                               'LankaPay QR',
-                              'Genie Wallet',
+                              'Cash',
                             ].map((pm) {
                               final isSel = _paymentMethod == pm;
                               return Expanded(

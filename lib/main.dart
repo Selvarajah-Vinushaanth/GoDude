@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'components/visual_assets.dart';
-import 'data/sri_lanka_data.dart';
 import 'screens/activity_view.dart';
 import 'screens/auth_view.dart';
 import 'screens/foods_view.dart';
@@ -22,12 +21,10 @@ void main() {
 
 class GoDudeApp extends StatelessWidget {
   final ApiClient? apiClient;
-  final bool bypassAuthForTest;
 
   const GoDudeApp({
     super.key,
     this.apiClient,
-    this.bypassAuthForTest = false,
   });
 
   @override
@@ -38,7 +35,6 @@ class GoDudeApp extends StatelessWidget {
       theme: AppTheme.lightTheme,
       home: GoDudeRootShell(
         apiClient: apiClient,
-        bypassAuthForTest: bypassAuthForTest,
       ),
     );
   }
@@ -46,12 +42,10 @@ class GoDudeApp extends StatelessWidget {
 
 class GoDudeRootShell extends StatefulWidget {
   final ApiClient? apiClient;
-  final bool bypassAuthForTest;
 
   const GoDudeRootShell({
     super.key,
     this.apiClient,
-    this.bypassAuthForTest = false,
   });
 
   @override
@@ -68,15 +62,14 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
   bool _socketConnected = false;
   String? _loadError;
 
-  // Catalog loaded from PostgreSQL /api/bootstrap
-  List<SriLankaLocation> _locations = List.from(SRI_LANKA_LOCATIONS);
-  List<VehicleOption> _vehicles = List.from(VEHICLE_OPTIONS);
-  List<Restaurant> _restaurants = List.from(RESTAURANTS);
-  List<FoodItem> _foodItems = List.from(FOOD_ITEMS);
-  List<CharityOrganization> _charities = List.from(CHARITY_ORGANIZATIONS);
-  List<PromotionalOffer> _offers = List.from(INITIAL_OFFERS);
-  List<BusinessMembershipPlan> _membershipPlans =
-      List.from(BUSINESS_MEMBERSHIP_PLANS);
+  // Catalog loaded strictly from PostgreSQL /api/bootstrap
+  List<SriLankaLocation> _locations = [];
+  List<VehicleOption> _vehicles = [];
+  List<Restaurant> _restaurants = [];
+  List<FoodItem> _foodItems = [];
+  List<CharityOrganization> _charities = [];
+  List<PromotionalOffer> _offers = [];
+  List<BusinessMembershipPlan> _membershipPlans = [];
 
   // User State loaded from PostgreSQL
   CustomerProfile? _profile;
@@ -111,24 +104,11 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
   }
 
   Future<void> _bootstrap() async {
-    if (widget.bypassAuthForTest) {
+    if (mounted) {
       setState(() {
-        _authenticated = true;
-        _initializing = false;
-        _profile = CustomerProfile(
-          accountId: 'TEST-SESSION',
-          fullName: 'Test Passenger',
-          phone: '+94770000000',
-          email: 'passenger@godude.lk',
-          memberSince: '2026',
-          monthsActive: 1,
-          rating: 5.0,
-          selectedLocationId: _locations.first.id,
-          savedAddresses: [],
-          bankAccounts: [],
-        );
+        _initializing = true;
+        _loadError = null;
       });
-      return;
     }
 
     await _apiClient.restoreSession();
@@ -137,14 +117,13 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
       final boot = await _apiClient.fetchBootstrap();
       if (mounted) {
         setState(() {
-          if (boot.locations.isNotEmpty) _locations = boot.locations;
-          if (boot.vehicles.isNotEmpty) _vehicles = boot.vehicles;
-          if (boot.restaurants.isNotEmpty) _restaurants = boot.restaurants;
-          if (boot.foodItems.isNotEmpty) _foodItems = boot.foodItems;
-          if (boot.charities.isNotEmpty) _charities = boot.charities;
+          _locations = boot.locations;
+          _vehicles = boot.vehicles;
+          _restaurants = boot.restaurants;
+          _foodItems = boot.foodItems;
+          _charities = boot.charities;
           _offers = boot.offers;
           _membershipPlans = boot.membershipPlans;
-          _appliedOffer = _offers.isNotEmpty ? _offers.first : null;
         });
       }
     } catch (e) {
@@ -169,15 +148,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
         _apiClient.fetchSavingsSummary(),
       ]);
 
-      final boot = await bootFuture.catchError((_) => BootstrapPayload(
-            locations: _locations,
-            vehicles: _vehicles,
-            restaurants: _restaurants,
-            foodItems: _foodItems,
-            charities: _charities,
-            offers: _offers,
-            membershipPlans: _membershipPlans,
-          ));
+      final boot = await bootFuture;
 
       final profile = results[0] as CustomerProfile;
       final bookings = results[1] as List<ActivityBooking>;
@@ -185,17 +156,16 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
 
       if (!mounted) return;
       setState(() {
-        if (boot.locations.isNotEmpty) _locations = boot.locations;
-        if (boot.vehicles.isNotEmpty) _vehicles = boot.vehicles;
-        if (boot.restaurants.isNotEmpty) _restaurants = boot.restaurants;
-        if (boot.foodItems.isNotEmpty) _foodItems = boot.foodItems;
-        if (boot.charities.isNotEmpty) _charities = boot.charities;
-        if (boot.offers.isNotEmpty) {
-          _offers = boot.offers;
-          _appliedOffer ??= _offers.first;
-        }
-        if (boot.membershipPlans.isNotEmpty) {
-          _membershipPlans = boot.membershipPlans;
+        _locations = boot.locations;
+        _vehicles = boot.vehicles;
+        _restaurants = boot.restaurants;
+        _foodItems = boot.foodItems;
+        _charities = boot.charities;
+        _offers = boot.offers;
+        _membershipPlans = boot.membershipPlans;
+        if (_appliedOffer != null &&
+            !_offers.any((o) => o.id == _appliedOffer!.id)) {
+          _appliedOffer = null;
         }
         _profile = profile;
         _bookings = bookings;
@@ -465,6 +435,39 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
       );
     }
 
+    if (_locations.isEmpty) {
+      return Scaffold(
+        backgroundColor: AppTheme.darkNavy,
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const GoDudeBrandLogo(size: 'lg'),
+                const SizedBox(height: 16),
+                Text(
+                  _loadError ??
+                      'Waiting for catalog data from GO dUDe database...',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+                const SizedBox(height: 16),
+                ElevatedButton(
+                  onPressed: _bootstrap,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.skyBlue,
+                    foregroundColor: AppTheme.darkNavy,
+                  ),
+                  child: const Text('Retry Connection'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     final screenWidth = MediaQuery.of(context).size.width;
     final isDesktop = screenWidth >= 1024;
 
@@ -548,8 +551,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
                   const SizedBox(width: 24),
                   _navLink(
                     'Foods',
-                    () => _handleOpenService(ActiveServiceView.foods,
-                        foodQuery: 'Chicken Kottu'),
+                    () => _handleOpenService(ActiveServiceView.foods),
                   ),
                   const SizedBox(width: 24),
                   _navLink(
@@ -805,13 +807,12 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
           locations: _locations,
           onSelectLocation: (locId) async {
             setState(() => _profile!.selectedLocationId = locId);
-            if (!widget.bypassAuthForTest) {
-              await _apiClient
-                  .updateProfile(selectedLocationId: locId)
-                  .catchError((_) => _profile!);
-            }
+            await _apiClient
+                .updateProfile(selectedLocationId: locId)
+                .catchError((_) => _profile!);
           },
           restaurants: _restaurants,
+          foodItems: _foodItems,
           activeBookings: _activeBookings,
           totalBalanceLKR: _savingsSummary.totalBalanceLKR,
           currentMonthSavedLKR: _savingsSummary.currentMonthSavedLKR,
@@ -846,6 +847,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
         return OffersView(
           offers: _offers,
           membershipPlans: _membershipPlans,
+          locations: _locations,
           appliedOffer: _appliedOffer,
           onClaimOffer: (off) {
             setState(() => _appliedOffer = off);

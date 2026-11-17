@@ -82,9 +82,11 @@ class LocationService {
   }
 
   Future<bool> ensurePermission() async {
+    if (_isFlutterTest) return false;
     try {
       try {
-        final enabled = await Geolocator.isLocationServiceEnabled();
+        final enabled = await Geolocator.isLocationServiceEnabled()
+            .timeout(const Duration(seconds: 3));
         if (!enabled) return false;
       } on MissingPluginException {
         return false;
@@ -92,9 +94,11 @@ class LocationService {
         // Proceed to permission check on platforms where service check is omitted
       }
 
-      var permission = await Geolocator.checkPermission();
+      var permission = await Geolocator.checkPermission()
+          .timeout(const Duration(seconds: 3));
       if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
+        permission = await Geolocator.requestPermission()
+            .timeout(const Duration(seconds: 5));
       }
       return permission == LocationPermission.always ||
           permission == LocationPermission.whileInUse ||
@@ -126,10 +130,17 @@ class LocationService {
   }
 
   Future<GpsFixResult> getCurrentFixDetailed() async {
+    if (_isFlutterTest) {
+      return const GpsFixResult(
+        status: GpsFixStatus.pluginUnavailable,
+        errorMessage: 'GPS unavailable in test environment.',
+      );
+    }
     try {
       bool? serviceEnabled;
       try {
-        serviceEnabled = await Geolocator.isLocationServiceEnabled();
+        serviceEnabled = await Geolocator.isLocationServiceEnabled()
+            .timeout(const Duration(seconds: 3));
       } on MissingPluginException {
         final hostFix = await _desktopHostGeoFallback();
         if (hostFix != null) {
@@ -153,9 +164,11 @@ class LocationService {
       }
 
       try {
-        var permission = await Geolocator.checkPermission();
+        var permission = await Geolocator.checkPermission()
+            .timeout(const Duration(seconds: 3));
         if (permission == LocationPermission.denied) {
-          permission = await Geolocator.requestPermission();
+          permission = await Geolocator.requestPermission()
+              .timeout(const Duration(seconds: 5));
         }
         if (permission == LocationPermission.deniedForever) {
           return const GpsFixResult(
@@ -190,14 +203,15 @@ class LocationService {
 
       Position? pos;
       try {
+        final lookupTimeout = Duration(seconds: _isDesktopHost ? 4 : 12);
         pos = await Geolocator.getCurrentPosition(
           locationSettings: LocationSettings(
             accuracy: _isDesktopHost
                 ? LocationAccuracy.medium
                 : LocationAccuracy.high,
-            timeLimit: Duration(seconds: _isDesktopHost ? 4 : 12),
+            timeLimit: lookupTimeout,
           ),
-        );
+        ).timeout(lookupTimeout);
       } on MissingPluginException {
         final hostFix = await _desktopHostGeoFallback();
         if (hostFix != null) {
@@ -210,7 +224,8 @@ class LocationService {
         );
       } catch (_) {
         try {
-          pos = await Geolocator.getLastKnownPosition();
+          pos = await Geolocator.getLastKnownPosition()
+              .timeout(const Duration(seconds: 3));
         } catch (_) {
           pos = null;
         }

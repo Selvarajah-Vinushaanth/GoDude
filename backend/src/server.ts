@@ -1,5 +1,11 @@
+import dns from 'node:dns';
 import http from 'node:http';
+import net from 'node:net';
 import { env } from './config/env.js';
+
+// Ensure IPv4-first outbound connections inside Docker bridge networks (OSRM, Nominatim, Google OAuth)
+dns.setDefaultResultOrder('ipv4first');
+net.setDefaultAutoSelectFamily(false);
 import { closeRedis, initRedis } from './config/redis.js';
 import { runMigrations } from './db/migrate.js';
 import { pool } from './db/pool.js';

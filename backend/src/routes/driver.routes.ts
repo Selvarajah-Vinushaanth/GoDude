@@ -275,25 +275,28 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
     return;
   }
 
-  // If driver is online, automatically attach any unassigned Searching rides/parcels or active Food Deliveries
-  // that were created before the driver went online or had a vehicle/radius fallback
-  if (driver.is_online) {
+  // If driver is online with valid coordinates, attach any unassigned Searching rides/parcels or active Food Deliveries
+  // within a 25 km radius around the driver's current GPS position
+  if (driver.is_online && driver.current_lat !== null && driver.current_lng !== null) {
     await query(
       `INSERT INTO ride_dispatches (booking_id, driver_id, distance_to_pickup_km, status)
        SELECT b.id,
               $1,
-              CASE
-                WHEN b.pickup_lat IS NOT NULL AND b.pickup_lng IS NOT NULL AND $2::double precision IS NOT NULL AND $3::double precision IS NOT NULL
-                THEN ROUND((ST_Distance(
-                  ST_SetSRID(ST_MakePoint(b.pickup_lng, b.pickup_lat), 4326)::geography,
-                  ST_SetSRID(ST_MakePoint($3::double precision, $2::double precision), 4326)::geography
-                ) / 1000.0)::numeric, 2)
-                ELSE 1.5
-              END,
+              ROUND((ST_Distance(
+                ST_SetSRID(ST_MakePoint(b.pickup_lng, b.pickup_lat), 4326)::geography,
+                ST_SetSRID(ST_MakePoint($3::double precision, $2::double precision), 4326)::geography
+              ) / 1000.0)::numeric, 2),
               'offered'
        FROM bookings b
        WHERE b.driver_id IS NULL
-         AND b.created_at > NOW() - INTERVAL '4 hours'
+         AND b.pickup_lat IS NOT NULL
+         AND b.pickup_lng IS NOT NULL
+         AND b.created_at > NOW() - INTERVAL '2 hours'
+         AND ST_DWithin(
+           ST_SetSRID(ST_MakePoint(b.pickup_lng, b.pickup_lat), 4326)::geography,
+           ST_SetSRID(ST_MakePoint($3::double precision, $2::double precision), 4326)::geography,
+           25000
+         )
          AND (
            b.status = 'Searching'
            OR (b.service_type = 'Food Delivery' AND b.status IN ('Confirmed', 'Preparing', 'Ready for Pickup', 'Rider Assigned'))

@@ -203,11 +203,14 @@ export async function createRideBooking(params: {
     }
   });
 
-  // Find nearby drivers (10km exact -> 30km exact -> 50km any vehicle -> islandwide online fallback)
+  // Progressive distance-ring driver discovery:
+  // Ring 1: 5 km (exact vehicle type)
+  // Ring 2: 15 km (exact vehicle type)
+  // Ring 3: 25 km (same city/district radius, exact vehicle type then any vehicle tier)
   let candidates = await findNearbyDrivers({
     lat: params.pickupLat,
     lng: params.pickupLng,
-    radiusKm: 10,
+    radiusKm: 5,
     vehicleType: params.vehicleType,
     limit: 10,
   });
@@ -216,7 +219,7 @@ export async function createRideBooking(params: {
     candidates = await findNearbyDrivers({
       lat: params.pickupLat,
       lng: params.pickupLng,
-      radiusKm: 30,
+      radiusKm: 15,
       vehicleType: params.vehicleType,
       limit: 10,
     });
@@ -226,7 +229,8 @@ export async function createRideBooking(params: {
     candidates = await findNearbyDrivers({
       lat: params.pickupLat,
       lng: params.pickupLng,
-      radiusKm: 50,
+      radiusKm: 25,
+      vehicleType: params.vehicleType,
       limit: 10,
     });
   }
@@ -235,7 +239,7 @@ export async function createRideBooking(params: {
     candidates = await findNearbyDrivers({
       lat: params.pickupLat,
       lng: params.pickupLng,
-      radiusKm: 500,
+      radiusKm: 25,
       limit: 10,
     });
   }

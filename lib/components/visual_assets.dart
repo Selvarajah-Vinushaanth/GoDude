@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart' as ll;
 import '../services/app_config.dart';
 import '../types/godude.dart';
@@ -429,7 +431,7 @@ class _VehiclePainter extends CustomPainter {
       oldDelegate.type != type;
 }
 
-class LiveRouteMap extends StatelessWidget {
+class LiveRouteMap extends StatefulWidget {
   final SriLankaLocation origin;
   final SriLankaLocation? destination;
   final VehicleTypeId vehicleType;
@@ -463,11 +465,146 @@ class LiveRouteMap extends StatelessWidget {
     this.forceVectorFallback,
   });
 
+  @override
+  State<LiveRouteMap> createState() => _LiveRouteMapState();
+}
+
+class _LiveRouteMapState extends State<LiveRouteMap> {
+  static final Map<String, List<ll.LatLng>> _osrmRoadCache = {};
+
+  List<ll.LatLng>? _fetchedMainRoad;
+  List<ll.LatLng>? _fetchedDriverRoad;
+
   bool get _isAutomatedTest {
-    if (forceVectorFallback != null) return forceVectorFallback!;
+    if (widget.forceVectorFallback != null) return widget.forceVectorFallback!;
     return WidgetsBinding.instance.runtimeType
         .toString()
         .contains('AutomatedTest');
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _syncLiveRoadGeometry();
+  }
+
+  @override
+  void didUpdateWidget(covariant LiveRouteMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.origin.lat != widget.origin.lat ||
+        oldWidget.origin.lng != widget.origin.lng ||
+        oldWidget.destination?.lat != widget.destination?.lat ||
+        oldWidget.destination?.lng != widget.destination?.lng ||
+        oldWidget.routePolyline.length != widget.routePolyline.length ||
+        oldWidget.liveDriverPosition?.lat != widget.liveDriverPosition?.lat ||
+        oldWidget.liveDriverPosition?.lng != widget.liveDriverPosition?.lng) {
+      _syncLiveRoadGeometry();
+    }
+  }
+
+  static String _pairKey(double lat1, double lng1, double lat2, double lng2) =>
+      '${lat1.toStringAsFixed(4)},${lng1.toStringAsFixed(4)}->'
+      '${lat2.toStringAsFixed(4)},${lng2.toStringAsFixed(4)}';
+
+  Future<List<ll.LatLng>?> _fetchOsrmPolyline(
+    double lat1,
+    double lng1,
+    double lat2,
+    double lng2,
+  ) async {
+    final key = _pairKey(lat1, lng1, lat2, lng2);
+    if (_osrmRoadCache.containsKey(key)) {
+      return _osrmRoadCache[key];
+    }
+
+    final urls = [
+      'https://router.project-osrm.org/route/v1/driving/$lng1,$lat1;$lng2,$lat2?overview=full&geometries=geojson',
+      'https://routing.openstreetmap.de/routed-car/route/v1/driving/$lng1,$lat1;$lng2,$lat2?overview=full&geometries=geojson',
+    ];
+
+    for (final url in urls) {
+      try {
+        final resp = await http
+            .get(
+              Uri.parse(url),
+              headers: const {'User-Agent': 'GoDude-SriLanka-App/1.0'},
+            )
+            .timeout(const Duration(seconds: 4));
+        if (resp.statusCode == 200) {
+          final json = jsonDecode(resp.body) as Map<String, dynamic>;
+          final routes = json['routes'] as List<dynamic>?;
+          if (json['code'] == 'Ok' && routes != null && routes.isNotEmpty) {
+            final geom = (routes.first as Map<String, dynamic>)['geometry']
+                as Map<String, dynamic>?;
+            final coords = geom?['coordinates'] as List<dynamic>?;
+            if (coords != null && coords.length >= 2) {
+              final pts = coords.map((c) {
+                final pair = c as List<dynamic>;
+                return ll.LatLng(
+                  (pair[1] as num).toDouble(),
+                  (pair[0] as num).toDouble(),
+                );
+              }).toList();
+              _osrmRoadCache[key] = pts;
+              return pts;
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  void _syncLiveRoadGeometry() {
+    if (_isAutomatedTest) return;
+
+    final dest = widget.destination;
+    if (widget.routePolyline.length < 4 &&
+        dest != null &&
+        !widget.isFlexibleMode) {
+      final key = _pairKey(
+        widget.origin.lat,
+        widget.origin.lng,
+        dest.lat,
+        dest.lng,
+      );
+      if (_osrmRoadCache.containsKey(key)) {
+        _fetchedMainRoad = _osrmRoadCache[key];
+      } else {
+        _fetchOsrmPolyline(
+          widget.origin.lat,
+          widget.origin.lng,
+          dest.lat,
+          dest.lng,
+        ).then((pts) {
+          if (pts != null && mounted) {
+            setState(() => _fetchedMainRoad = pts);
+          }
+        });
+      }
+    } else {
+      _fetchedMainRoad = null;
+    }
+
+    final drv = widget.liveDriverPosition;
+    if (drv != null) {
+      final targetLat =
+          widget.isTripActive && dest != null ? dest.lat : widget.origin.lat;
+      final targetLng =
+          widget.isTripActive && dest != null ? dest.lng : widget.origin.lng;
+      final dKey = _pairKey(drv.lat, drv.lng, targetLat, targetLng);
+      if (_osrmRoadCache.containsKey(dKey)) {
+        _fetchedDriverRoad = _osrmRoadCache[dKey];
+      } else {
+        _fetchOsrmPolyline(drv.lat, drv.lng, targetLat, targetLng).then((pts) {
+          if (pts != null && mounted) {
+            setState(() => _fetchedDriverRoad = pts);
+          }
+        });
+      }
+    } else {
+      _fetchedDriverRoad = null;
+    }
   }
 
   static List<ll.LatLng> _buildRoadCorridorFallback(
@@ -502,27 +639,47 @@ class LiveRouteMap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final origin = widget.origin;
+    final destination = widget.destination;
+    final vehicleType = widget.vehicleType;
+    final distanceKm = widget.distanceKm;
+    final etaMins = widget.etaMins;
+    final isFlexibleMode = widget.isFlexibleMode;
+    final isTripActive = widget.isTripActive;
+    final progressPercent = widget.progressPercent;
+    final routePolyline = widget.routePolyline;
+    final nearbyDrivers = widget.nearbyDrivers;
+    final liveDriverPosition = widget.liveDriverPosition;
+    final onTapMap = widget.onTapMap;
+    final height = widget.height;
+
     final originLatLng = ll.LatLng(origin.lat, origin.lng);
     final destLatLng = destination != null
-        ? ll.LatLng(destination!.lat, destination!.lng)
+        ? ll.LatLng(destination.lat, destination.lng)
         : null;
 
-    final polyPoints = routePolyline.length >= 2
+    final polyPoints = routePolyline.length >= 4
         ? routePolyline.map((p) => ll.LatLng(p.lat, p.lng)).toList()
-        : (destLatLng != null && !isFlexibleMode
-            ? _buildRoadCorridorFallback(originLatLng, destLatLng)
-            : <ll.LatLng>[]);
+        : (_fetchedMainRoad != null && _fetchedMainRoad!.length >= 2
+            ? _fetchedMainRoad!
+            : (routePolyline.length >= 2
+                ? routePolyline.map((p) => ll.LatLng(p.lat, p.lng)).toList()
+                : (destLatLng != null && !isFlexibleMode
+                    ? _buildRoadCorridorFallback(originLatLng, destLatLng)
+                    : <ll.LatLng>[])));
 
     final driverLegPoints = (liveDriverPosition != null)
-        ? _buildRoadCorridorFallback(
-            ll.LatLng(liveDriverPosition!.lat, liveDriverPosition!.lng),
-            isTripActive && destLatLng != null ? destLatLng : originLatLng,
-            segments: 10,
-          )
+        ? (_fetchedDriverRoad != null && _fetchedDriverRoad!.length >= 2
+            ? _fetchedDriverRoad!
+            : _buildRoadCorridorFallback(
+                ll.LatLng(liveDriverPosition.lat, liveDriverPosition.lng),
+                isTripActive && destLatLng != null ? destLatLng : originLatLng,
+                segments: 10,
+              ))
         : const <ll.LatLng>[];
 
     final centerLatLng = liveDriverPosition != null
-        ? ll.LatLng(liveDriverPosition!.lat, liveDriverPosition!.lng)
+        ? ll.LatLng(liveDriverPosition.lat, liveDriverPosition.lng)
         : (destLatLng != null && !isFlexibleMode
             ? ll.LatLng(
                 (originLatLng.latitude + destLatLng.latitude) / 2,
@@ -538,7 +695,7 @@ class LiveRouteMap extends StatelessWidget {
     final mapKey = ValueKey(
       '${origin.lat.toStringAsFixed(4)},${origin.lng.toStringAsFixed(4)}-'
       '${destination?.lat.toStringAsFixed(4) ?? "none"},${destination?.lng.toStringAsFixed(4) ?? "none"}-'
-      '${polyPoints.length}',
+      '${polyPoints.length}-${driverLegPoints.length}',
     );
 
     return Container(
@@ -582,8 +739,8 @@ class LiveRouteMap extends StatelessWidget {
                             destLatLng,
                             if (liveDriverPosition != null)
                               ll.LatLng(
-                                liveDriverPosition!.lat,
-                                liveDriverPosition!.lng,
+                                liveDriverPosition.lat,
+                                liveDriverPosition.lng,
                               ),
                           ],
                           padding: const EdgeInsets.all(36),
@@ -592,7 +749,7 @@ class LiveRouteMap extends StatelessWidget {
                       : null,
                   onTap: onTapMap == null
                       ? null
-                      : (_, point) => onTapMap!(
+                      : (_, point) => onTapMap(
                             LatLngCoord(
                                 lat: point.latitude, lng: point.longitude),
                           ),
@@ -675,8 +832,8 @@ class LiveRouteMap extends StatelessWidget {
                       ),
                       if (liveDriverPosition != null)
                         Marker(
-                          point: ll.LatLng(liveDriverPosition!.lat,
-                              liveDriverPosition!.lng),
+                          point: ll.LatLng(liveDriverPosition.lat,
+                              liveDriverPosition.lng),
                           width: 40,
                           height: 40,
                           child: Container(

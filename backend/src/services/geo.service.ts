@@ -1,6 +1,11 @@
+import dns from 'node:dns';
+import net from 'node:net';
 import { env } from '../config/env.js';
 import { getRedis } from '../config/redis.js';
 import { query } from '../db/pool.js';
+
+dns.setDefaultResultOrder('ipv4first');
+net.setDefaultAutoSelectFamily(false);
 
 export interface LatLngPoint {
   lat: number;
@@ -205,65 +210,71 @@ export async function computeRoute(
     }
   }
 
-  try {
-    const url = `${env.osrmBaseUrl}/route/v1/driving/${originLng},${originLat};${destLng},${destLat}?alternatives=true&overview=full&geometries=geojson`;
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 4500);
-    const resp = await fetch(url, {
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'GoDude-SriLanka-Platform/1.0 (https://api.godude.rodeo)',
-        Accept: 'application/json',
-      },
-    });
-    clearTimeout(timeout);
+  const osrmEndpoints = [
+    `${env.osrmBaseUrl}/route/v1/driving/${originLng},${originLat};${destLng},${destLat}?alternatives=true&overview=full&geometries=geojson`,
+    `https://routing.openstreetmap.de/routed-car/route/v1/driving/${originLng},${originLat};${destLng},${destLat}?alternatives=true&overview=full&geometries=geojson`,
+  ];
 
-    if (resp.ok) {
-      const data = (await resp.json()) as {
-        code?: string;
-        routes?: Array<{
-          distance: number;
-          duration: number;
-          geometry?: { coordinates?: Array<[number, number]> };
-        }>;
-      };
-      const route = data.routes?.[0];
-      if (data.code === 'Ok' && route && route.distance > 0) {
-        const mapRoute = (r: {
-          distance: number;
-          duration: number;
-          geometry?: { coordinates?: Array<[number, number]> };
-        }): RouteAlternative => {
-          const coords = r.geometry?.coordinates ?? [];
-          const poly = coords.map(([lng, lat]) => ({ lat, lng }));
-          return {
-            distanceKm: Math.max(0.5, Number((r.distance / 1000).toFixed(2))),
-            estimatedMinutes: Math.max(3, Math.round(r.duration / 60) + 2),
-            polyline:
-              poly.length >= 2
-                ? poly
-                : buildRoadCorridorPolyline(originLat, originLng, destLat, destLng),
+  for (const url of osrmEndpoints) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 4500);
+      const resp = await fetch(url, {
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'GoDude-SriLanka-Platform/1.0 (https://api.godude.rodeo)',
+          Accept: 'application/json',
+        },
+      });
+      clearTimeout(timeout);
+
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          code?: string;
+          routes?: Array<{
+            distance: number;
+            duration: number;
+            geometry?: { coordinates?: Array<[number, number]> };
+          }>;
+        };
+        const route = data.routes?.[0];
+        if (data.code === 'Ok' && route && route.distance > 0) {
+          const mapRoute = (r: {
+            distance: number;
+            duration: number;
+            geometry?: { coordinates?: Array<[number, number]> };
+          }): RouteAlternative => {
+            const coords = r.geometry?.coordinates ?? [];
+            const poly = coords.map(([lng, lat]) => ({ lat, lng }));
+            return {
+              distanceKm: Math.max(0.5, Number((r.distance / 1000).toFixed(2))),
+              estimatedMinutes: Math.max(3, Math.round(r.duration / 60) + 2),
+              polyline:
+                  poly.length >= 2
+                    ? poly
+                    : buildRoadCorridorPolyline(originLat, originLng, destLat, destLng),
+            };
           };
-        };
 
-        const primary = mapRoute(route);
-        const alternatives = (data.routes ?? []).slice(1, 3).map(mapRoute);
-        const result: RouteCalculationResult = {
-          distanceKm: primary.distanceKm,
-          estimatedMinutes: primary.estimatedMinutes,
-          polyline: primary.polyline,
-          alternatives,
-          source: 'osrm',
-        };
+          const primary = mapRoute(route);
+          const alternatives = (data.routes ?? []).slice(1, 3).map(mapRoute);
+          const result: RouteCalculationResult = {
+            distanceKm: primary.distanceKm,
+            estimatedMinutes: primary.estimatedMinutes,
+            polyline: primary.polyline,
+            alternatives,
+            source: 'osrm',
+          };
 
-        if (redis) {
-          await redis.set(cacheKey, JSON.stringify(result), 'EX', 600).catch(() => {});
+          if (redis) {
+            await redis.set(cacheKey, JSON.stringify(result), 'EX', 600).catch(() => {});
+          }
+          return result;
         }
-        return result;
       }
+    } catch {
+      // Try next OSRM endpoint
     }
-  } catch {
-    // Fall back to road-corridor interpolation below
   }
 
   const urbanDistanceKm = Math.max(1.2, Number((straightKm * 1.32).toFixed(2)));
@@ -659,7 +670,7 @@ export async function findNearbyDrivers(params: {
     values
   );
 
-  return res.rows.map((r) => {
+  const initialCandidates = res.rows.map((r) => {
     const distanceKm = Number((r.distance_meters / 1000).toFixed(2));
     return {
       driverId: r.driver_id,
@@ -677,4 +688,22 @@ export async function findNearbyDrivers(params: {
       etaMins: Math.max(2, Math.round((distanceKm / 24) * 60) + 1),
     };
   });
+
+  // Refine top candidates using actual road driving distance (accounting for bridges, lagoons, one-way roads)
+  const topSlice = initialCandidates.slice(0, 5);
+  await Promise.all(
+    topSlice.map(async (cand) => {
+      if (cand.distanceKm < 0.05) return;
+      try {
+        const road = await computeRoute(cand.lat, cand.lng, params.lat, params.lng);
+        cand.distanceKm = road.distanceKm;
+        cand.etaMins = road.estimatedMinutes;
+      } catch {
+        // Keep PostGIS distance fallback
+      }
+    })
+  );
+
+  initialCandidates.sort((a, b) => a.distanceKm - b.distanceKm);
+  return initialCandidates;
 }

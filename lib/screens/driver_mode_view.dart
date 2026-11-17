@@ -62,11 +62,32 @@ class _DriverModeViewState extends State<DriverModeView> {
       }
     }
     _refreshDriverRequests();
+    int tick = 0;
     _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       if (_isOnline && mounted) {
         _refreshDriverRequests();
+        tick++;
+        if (tick % 4 == 0) {
+          unawaited(_sendPeriodicGpsHeartbeat());
+        }
       }
     });
+  }
+
+  Future<void> _sendPeriodicGpsHeartbeat() async {
+    final fix = await widget.locationService.getCurrentFix() ??
+        _lastFix ??
+        _resolveFallbackFix();
+    if (fix == null || !mounted || !_isOnline) return;
+    setState(() => _lastFix = fix);
+    widget.socketService.emitDriverLocation(
+      lat: fix.lat,
+      lng: fix.lng,
+      heading: fix.heading,
+      speedKmh: fix.speedKmh,
+      accuracyM: fix.accuracyM,
+      bookingId: _activeTrip?.status == 'On the Way' ? _activeTrip!.id : null,
+    );
   }
 
   @override

@@ -287,12 +287,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
         final updated = ActivityBooking.fromJson(raw);
         if (!mounted) return;
         setState(() {
-          final idx = _bookings.indexWhere((b) => b.id == updated.id);
-          if (idx >= 0) {
-            _bookings[idx] = updated;
-          } else {
-            _bookings.insert(0, updated);
-          }
+          _upsertBooking(updated);
         });
         if (updated.status == 'Completed' || updated.status == 'Delivered') {
           _refreshSavingsAndProfile();
@@ -462,6 +457,21 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
     });
   }
 
+  void _upsertBooking(ActivityBooking booking) {
+    final existingIdx = _bookings.indexWhere((b) => b.id == booking.id);
+    if (existingIdx >= 0) {
+      _bookings[existingIdx] = booking;
+      // Remove any accidental extra copies of the same booking ID
+      for (int i = _bookings.length - 1; i > existingIdx; i--) {
+        if (_bookings[i].id == booking.id) {
+          _bookings.removeAt(i);
+        }
+      }
+    } else {
+      _bookings.insert(0, booking);
+    }
+  }
+
   Future<ActivityBooking> _handlePlaceFoodOrder({
     required String restaurantId,
     required String deliveryAddress,
@@ -479,7 +489,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
       cartItems: cartItems,
     );
     setState(() {
-      _bookings.insert(0, order);
+      _upsertBooking(order);
       _cart.clear();
     });
     await _refreshSavingsAndProfile();
@@ -493,8 +503,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
     try {
       final cancelled = await _apiClient.cancelBooking(bookingId);
       setState(() {
-        final idx = _bookings.indexWhere((b) => b.id == bookingId);
-        if (idx >= 0) _bookings[idx] = cancelled;
+        _upsertBooking(cancelled);
       });
       _showToast('Booking $bookingId cancelled & marked for refund.');
     } catch (e) {
@@ -506,8 +515,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
     try {
       final rated = await _apiClient.rateBooking(bookingId, rating);
       setState(() {
-        final idx = _bookings.indexWhere((b) => b.id == bookingId);
-        if (idx >= 0) _bookings[idx] = rated;
+        _upsertBooking(rated);
       });
       _showToast('Thank you for rating $rating ★!');
     } catch (e) {
@@ -900,7 +908,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
         locationService: _locationService,
         activeRide: activeRide,
         onBookingCreated: (booking) {
-          setState(() => _bookings.insert(0, booking));
+          setState(() => _upsertBooking(booking));
           _showToast('${booking.serviceType} ${booking.id} dispatched!');
         },
         onBackHome: () =>

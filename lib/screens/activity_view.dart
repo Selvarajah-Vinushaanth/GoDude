@@ -34,11 +34,40 @@ class _ActivityViewState extends State<ActivityView> {
         b.status != 'Cancelled';
   }
 
+  String _inferBookingCity(ActivityBooking b, String? fallbackCity) {
+    final text = '${b.pickupAddress} ${b.destinationAddress}'.toLowerCase();
+    const knownCities = [
+      'Jaffna',
+      'Nallur',
+      'Colombo',
+      'Kandy',
+      'Galle',
+      'Negombo',
+      'Kurunegala',
+      'Batticaloa',
+      'Anuradhapura',
+      'Matara',
+    ];
+    for (final c in knownCities) {
+      if (text.contains(c.toLowerCase())) return c;
+    }
+    if (b.pickupLat != null && b.pickupLat! > 9.3) return 'Jaffna';
+    return fallbackCity?.isNotEmpty == true ? fallbackCity! : 'Sri Lanka';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final activeCount = widget.bookings.where(_isBookingActive).length;
+    final seenIds = <String>{};
+    final uniqueBookings = <ActivityBooking>[];
+    for (final b in widget.bookings) {
+      if (seenIds.add(b.id)) {
+        uniqueBookings.add(b);
+      }
+    }
 
-    final filtered = widget.bookings.where((b) {
+    final activeCount = uniqueBookings.where(_isBookingActive).length;
+
+    final filtered = uniqueBookings.where((b) {
       if (_filter == 'active') return _isBookingActive(b);
       if (_filter == 'completed') {
         return b.status == 'Delivered' || b.status == 'Completed';
@@ -123,7 +152,7 @@ class _ActivityViewState extends State<ActivityView> {
                     ),
                     child: Row(
                       children: [
-                        _buildFilterTab('all', 'All (${widget.bookings.length})'),
+                        _buildFilterTab('all', 'All (${uniqueBookings.length})'),
                         _buildFilterTab('active', 'Active ($activeCount)'),
                         _buildFilterTab('completed', 'Done'),
                         _buildFilterTab('cancelled', 'Cancelled'),
@@ -237,13 +266,14 @@ class _ActivityViewState extends State<ActivityView> {
                       final b = filtered[idx];
                       final isActive = _isBookingActive(b);
                       final loc = widget.currentLocation;
+                      final inferredCity = _inferBookingCity(b, loc?.city);
                       final originPin = b.pickupLat != null &&
                               b.pickupLng != null
                           ? SriLankaLocation(
                               id: 'pickup-${b.id}',
                               name: b.pickupAddress,
-                              area: loc?.area ?? '',
-                              city: loc?.city ?? '',
+                              area: loc?.area ?? inferredCity,
+                              city: inferredCity,
                               address: b.pickupAddress,
                               lat: b.pickupLat!,
                               lng: b.pickupLng!,
@@ -253,8 +283,8 @@ class _ActivityViewState extends State<ActivityView> {
                           ? SriLankaLocation(
                               id: 'dest-${b.id}',
                               name: b.destinationAddress,
-                              area: loc?.area ?? '',
-                              city: loc?.city ?? '',
+                              area: loc?.area ?? inferredCity,
+                              city: inferredCity,
                               address: b.destinationAddress,
                               lat: b.destLat!,
                               lng: b.destLng!,

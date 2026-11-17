@@ -204,7 +204,10 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
       onMerchantOrderNew: (raw) {
         final order = ActivityBooking.fromJson(raw);
         if (!mounted) return;
-        setState(() => _incomingRestaurantOrders.insert(0, order));
+        setState(() {
+          _incomingRestaurantOrders.removeWhere((o) => o.id == order.id);
+          _incomingRestaurantOrders.insert(0, order);
+        });
         _showToast('New GoDude Eats Order ${order.id} received!');
       },
       onBookingStatusUpdated: (raw) {
@@ -214,6 +217,9 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
           final idx = _bookings.indexWhere((b) => b.id == updated.id);
           if (idx >= 0) {
             _bookings[idx] = updated;
+            for (int i = _bookings.length - 1; i > idx; i--) {
+              if (_bookings[i].id == updated.id) _bookings.removeAt(i);
+            }
           } else {
             _bookings.insert(0, updated);
           }

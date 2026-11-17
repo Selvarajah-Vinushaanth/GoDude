@@ -244,6 +244,17 @@ export async function createRideBooking(params: {
     });
   }
 
+  // Ring 4 fallback: if 0 online drivers exist within 25 km (e.g. desktop test with default city or single online driver),
+  // expand to islandwide online & available drivers sorted by road/geodesic distance
+  if (candidates.length === 0) {
+    candidates = await findNearbyDrivers({
+      lat: params.pickupLat,
+      lng: params.pickupLng,
+      radiusKm: 500,
+      limit: 10,
+    });
+  }
+
   for (const d of candidates) {
     await query(
       `INSERT INTO ride_dispatches (booking_id, driver_id, distance_to_pickup_km, status)

@@ -36,6 +36,7 @@ class DriverModeView extends StatefulWidget {
 
 class _DriverModeViewState extends State<DriverModeView> {
   VehicleTypeId _vehicleType = VehicleTypeId.tuktuk;
+  String? _selectedHubId;
   final TextEditingController _vehicleNameController = TextEditingController();
   final TextEditingController _plateController = TextEditingController();
   final TextEditingController _licenseController = TextEditingController();
@@ -51,12 +52,14 @@ class _DriverModeViewState extends State<DriverModeView> {
   @override
   void initState() {
     super.initState();
+    _selectedHubId = widget.profile.selectedLocationId;
     final d = widget.profile.driverProfile;
     if (d != null) {
       _vehicleType = d.vehicleType;
       _vehicleNameController.text = d.vehicleName;
       _plateController.text = d.plateNumber;
       _isOnline = d.isOnline;
+      _lastFix = _resolveFallbackFix();
       if (_isOnline) {
         unawaited(_startLiveGpsStream());
       }
@@ -105,7 +108,7 @@ class _DriverModeViewState extends State<DriverModeView> {
 
   GpsFix? _resolveFallbackFix() {
     if (widget.locations.isEmpty) return null;
-    final selectedId = widget.profile.selectedLocationId;
+    final selectedId = _selectedHubId ?? widget.profile.selectedLocationId;
     final match = widget.locations.firstWhere(
       (l) => l.id == selectedId,
       orElse: () => widget.locations.firstWhere(
@@ -114,6 +117,30 @@ class _DriverModeViewState extends State<DriverModeView> {
       ),
     );
     return GpsFix(lat: match.lat, lng: match.lng);
+  }
+
+  Future<void> _selectOperatingHub(String locId) async {
+    final loc = widget.locations.where((l) => l.id == locId).firstOrNull;
+    if (loc == null) return;
+    final newFix = GpsFix(lat: loc.lat, lng: loc.lng);
+    setState(() {
+      _selectedHubId = locId;
+      _lastFix = newFix;
+      _statusMessage =
+          'Operating location set to ${loc.name} (${loc.city}: ${loc.lat.toStringAsFixed(4)}, ${loc.lng.toStringAsFixed(4)})';
+    });
+    try {
+      await widget.apiClient.updateProfile(selectedLocationId: locId);
+      if (_isOnline) {
+        await widget.apiClient.setDriverAvailability(
+          isOnline: true,
+          lat: loc.lat,
+          lng: loc.lng,
+        );
+        await _refreshDriverRequests();
+      }
+      widget.onProfileUpdated();
+    } catch (_) {}
   }
 
   Future<void> _startLiveGpsStream() async {
@@ -469,6 +496,37 @@ class _DriverModeViewState extends State<DriverModeView> {
                           style: const TextStyle(
                               fontSize: 11, color: AppTheme.foodGreen),
                         ),
+                      if (widget.locations.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        DropdownButtonFormField<String>(
+                          key: ValueKey(_selectedHubId),
+                          initialValue: widget.locations.any(
+                                  (l) => l.id == _selectedHubId)
+                              ? _selectedHubId
+                              : widget.locations.first.id,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Operating City / GPS Hub',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: widget.locations
+                              .map(
+                                (loc) => DropdownMenuItem<String>(
+                                  value: loc.id,
+                                  child: Text(
+                                    '${loc.city} · ${loc.name}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) _selectOperatingHub(v);
+                          },
+                        ),
+                      ],
                       const SizedBox(height: 10),
                       DropdownButtonFormField<VehicleTypeId>(
                         initialValue: _vehicleType,

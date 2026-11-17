@@ -276,7 +276,7 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
   }
 
   // If driver is online with valid coordinates, attach any unassigned Searching rides/parcels or active Food Deliveries
-  // within a 25 km radius around the driver's current GPS position
+  // within 25 km around the driver's GPS position (or any orphaned Searching booking that has 0 active offers)
   if (driver.is_online && driver.current_lat !== null && driver.current_lng !== null) {
     await query(
       `INSERT INTO ride_dispatches (booking_id, driver_id, distance_to_pickup_km, status)
@@ -292,10 +292,16 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
          AND b.pickup_lat IS NOT NULL
          AND b.pickup_lng IS NOT NULL
          AND b.created_at > NOW() - INTERVAL '2 hours'
-         AND ST_DWithin(
-           ST_SetSRID(ST_MakePoint(b.pickup_lng, b.pickup_lat), 4326)::geography,
-           ST_SetSRID(ST_MakePoint($3::double precision, $2::double precision), 4326)::geography,
-           25000
+         AND (
+           ST_DWithin(
+             ST_SetSRID(ST_MakePoint(b.pickup_lng, b.pickup_lat), 4326)::geography,
+             ST_SetSRID(ST_MakePoint($3::double precision, $2::double precision), 4326)::geography,
+             25000
+           )
+           OR NOT EXISTS (
+             SELECT 1 FROM ride_dispatches rd_any
+             WHERE rd_any.booking_id = b.id AND rd_any.status = 'offered'
+           )
          )
          AND (
            b.status = 'Searching'

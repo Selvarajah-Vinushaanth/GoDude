@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.example" "\0"
-            VALUE "FileDescription", "my_first_app" "\0"
+            VALUE "CompanyName", "GO dUDe" "\0"
+            VALUE "FileDescription", "GO dUDe Sri Lanka Super App" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "my_first_app" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.example. All rights reserved." "\0"
-            VALUE "OriginalFilename", "my_first_app.exe" "\0"
-            VALUE "ProductName", "my_first_app" "\0"
+            VALUE "InternalName", "godude" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 GO dUDe. All rights reserved." "\0"
+            VALUE "OriginalFilename", "godude.exe" "\0"
+            VALUE "ProductName", "GO dUDe" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

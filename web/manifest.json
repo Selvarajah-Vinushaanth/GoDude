@@ -1,11 +1,11 @@
 {
-    "name": "my_first_app",
-    "short_name": "my_first_app",
+    "name": "GO dUDe — Sri Lanka Super App",
+    "short_name": "GO dUDe",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#071529",
+    "theme_color": "#071529",
+    "description": "Ride-Hailing, Courier, GoDude Eats & 10% Savings across Sri Lanka.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

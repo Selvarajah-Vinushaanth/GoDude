@@ -43,12 +43,19 @@ class LocationService {
     try {
       final ok = await ensurePermission();
       if (!ok) return null;
-      final pos = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 6),
-        ),
-      );
+      Position? pos;
+      try {
+        pos = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            timeLimit: Duration(seconds: 12),
+          ),
+        );
+      } catch (_) {
+        // Fallback to cached OS/fused GPS fix if indoor satellite lock times out.
+        pos = await Geolocator.getLastKnownPosition();
+      }
+      if (pos == null) return null;
       return GpsFix(
         lat: pos.latitude,
         lng: pos.longitude,

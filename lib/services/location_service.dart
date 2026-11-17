@@ -1,5 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
 import '../types/godude.dart';
 
 class GpsFix {
@@ -27,7 +32,14 @@ class GpsFix {
   LatLngCoord toCoord() => LatLngCoord(lat: lat, lng: lng);
 }
 
-enum GpsFixStatus { ok, serviceDisabled, permissionDenied, permissionDeniedForever, timeout }
+enum GpsFixStatus {
+  ok,
+  serviceDisabled,
+  permissionDenied,
+  permissionDeniedForever,
+  pluginUnavailable,
+  timeout,
+}
 
 class GpsFixResult {
   final GpsFix? fix;
@@ -40,20 +52,45 @@ class GpsFixResult {
     this.errorMessage,
   });
 
-  bool get isOk => fix != null && fix!.isValidCoordinate && status == GpsFixStatus.ok;
+  bool get isOk =>
+      fix != null && fix!.isValidCoordinate && status == GpsFixStatus.ok;
 }
 
 class LocationService {
   StreamSubscription<Position>? _sub;
 
-  Future<bool> openLocationSettings() => Geolocator.openLocationSettings();
+  bool get _isDesktopHost =>
+      !kIsWeb && (Platform.isLinux || Platform.isWindows || Platform.isMacOS);
 
-  Future<bool> openAppSettings() => Geolocator.openAppSettings();
+  bool get _isFlutterTest =>
+      !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+
+  Future<bool> openLocationSettings() async {
+    try {
+      return await Geolocator.openLocationSettings();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> openAppSettings() async {
+    try {
+      return await Geolocator.openAppSettings();
+    } catch (_) {
+      return false;
+    }
+  }
 
   Future<bool> ensurePermission() async {
     try {
-      final enabled = await Geolocator.isLocationServiceEnabled();
-      if (!enabled) return false;
+      try {
+        final enabled = await Geolocator.isLocationServiceEnabled();
+        if (!enabled) return false;
+      } on MissingPluginException {
+        return false;
+      } on UnimplementedError {
+        // Proceed to permission check on platforms where service check is omitted
+      }
 
       var permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
@@ -66,32 +103,84 @@ class LocationService {
     }
   }
 
+  Future<GpsFix?> _desktopHostGeoFallback() async {
+    if (!_isDesktopHost || _isFlutterTest) return null;
+    try {
+      final resp = await http
+          .get(Uri.parse('https://ipwho.is/'))
+          .timeout(const Duration(seconds: 4));
+      if (resp.statusCode == 200) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        final success = data['success'] == true;
+        final lat = (data['latitude'] as num?)?.toDouble();
+        final lng = (data['longitude'] as num?)?.toDouble();
+        if (success && lat != null && lng != null) {
+          final fix = GpsFix(lat: lat, lng: lng, accuracyM: 500);
+          if (fix.isValidCoordinate) return fix;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<GpsFixResult> getCurrentFixDetailed() async {
     try {
-      final enabled = await Geolocator.isLocationServiceEnabled();
-      if (!enabled) {
+      bool? serviceEnabled;
+      try {
+        serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      } on MissingPluginException {
+        final hostFix = await _desktopHostGeoFallback();
+        if (hostFix != null) {
+          return GpsFixResult(fix: hostFix, status: GpsFixStatus.ok);
+        }
+        return const GpsFixResult(
+          status: GpsFixStatus.pluginUnavailable,
+          errorMessage:
+              'Native GPS plugin is not loaded in this desktop build. Run a full app restart (stop and run `flutter run`), or install the Android Partner APK on your phone.',
+        );
+      } on UnimplementedError {
+        serviceEnabled = true;
+      }
+
+      if (serviceEnabled == false) {
         return const GpsFixResult(
           status: GpsFixStatus.serviceDisabled,
-          errorMessage: 'Device GPS / Location Services are turned off. Please enable GPS to continue.',
+          errorMessage:
+              'Device GPS / Location Services are turned off. Please enable GPS to continue.',
         );
       }
 
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.deniedForever) {
+      try {
+        var permission = await Geolocator.checkPermission();
+        if (permission == LocationPermission.denied) {
+          permission = await Geolocator.requestPermission();
+        }
+        if (permission == LocationPermission.deniedForever) {
+          return const GpsFixResult(
+            status: GpsFixStatus.permissionDeniedForever,
+            errorMessage:
+                'Location permission is permanently denied. Open App Settings to allow GPS.',
+          );
+        }
+        if (permission != LocationPermission.always &&
+            permission != LocationPermission.whileInUse) {
+          return const GpsFixResult(
+            status: GpsFixStatus.permissionDenied,
+            errorMessage: 'Location permission is required for live GPS dispatch.',
+          );
+        }
+      } on MissingPluginException {
+        final hostFix = await _desktopHostGeoFallback();
+        if (hostFix != null) {
+          return GpsFixResult(fix: hostFix, status: GpsFixStatus.ok);
+        }
         return const GpsFixResult(
-          status: GpsFixStatus.permissionDeniedForever,
-          errorMessage: 'Location permission is permanently denied. Open App Settings to allow GPS.',
+          status: GpsFixStatus.pluginUnavailable,
+          errorMessage:
+              'Native GPS plugin is not loaded in this desktop build. Stop and rebuild with `flutter run`, or test on the Android Partner APK.',
         );
-      }
-      if (permission != LocationPermission.always &&
-          permission != LocationPermission.whileInUse) {
-        return const GpsFixResult(
-          status: GpsFixStatus.permissionDenied,
-          errorMessage: 'Location permission is required for live GPS dispatch.',
-        );
+      } on UnimplementedError {
+        // Proceed to getCurrentPosition on platforms without runtime permission API
       }
 
       Position? pos;
@@ -102,14 +191,33 @@ class LocationService {
             timeLimit: Duration(seconds: 12),
           ),
         );
+      } on MissingPluginException {
+        final hostFix = await _desktopHostGeoFallback();
+        if (hostFix != null) {
+          return GpsFixResult(fix: hostFix, status: GpsFixStatus.ok);
+        }
+        return const GpsFixResult(
+          status: GpsFixStatus.pluginUnavailable,
+          errorMessage:
+              'Native GPS plugin is unavailable on this desktop session. Rebuild cleanly (`flutter clean && flutter run`) or use the Android Partner APK.',
+        );
       } catch (_) {
-        pos = await Geolocator.getLastKnownPosition();
+        try {
+          pos = await Geolocator.getLastKnownPosition();
+        } catch (_) {
+          pos = null;
+        }
       }
 
       if (pos == null) {
+        final hostFix = await _desktopHostGeoFallback();
+        if (hostFix != null) {
+          return GpsFixResult(fix: hostFix, status: GpsFixStatus.ok);
+        }
         return const GpsFixResult(
           status: GpsFixStatus.timeout,
-          errorMessage: 'Unable to acquire a GPS lock yet. Move outdoors or retry GPS.',
+          errorMessage:
+              'Unable to acquire a GPS lock yet. Move outdoors or retry GPS.',
         );
       }
 
@@ -130,6 +238,17 @@ class LocationService {
 
       return GpsFixResult(fix: fix, status: GpsFixStatus.ok);
     } catch (e) {
+      if (_isDesktopHost) {
+        final hostFix = await _desktopHostGeoFallback();
+        if (hostFix != null) {
+          return GpsFixResult(fix: hostFix, status: GpsFixStatus.ok);
+        }
+        return const GpsFixResult(
+          status: GpsFixStatus.pluginUnavailable,
+          errorMessage:
+              'Desktop GPS service is unavailable. Rebuild cleanly with `flutter clean && flutter run` or install the Android Partner APK.',
+        );
+      }
       return GpsFixResult(
         status: GpsFixStatus.timeout,
         errorMessage: 'GPS lookup failed: $e',
@@ -150,22 +269,27 @@ class LocationService {
     final ok = await ensurePermission();
     if (!ok) return;
 
-    _sub = Geolocator.getPositionStream(
-      locationSettings: LocationSettings(
-        accuracy: LocationAccuracy.bestForNavigation,
-        distanceFilter: distanceFilterMeters,
-      ),
-    ).listen((pos) {
-      onFix(
-        GpsFix(
-          lat: pos.latitude,
-          lng: pos.longitude,
-          heading: pos.heading.isNaN ? 0 : pos.heading,
-          speedKmh: pos.speed.isNaN ? 0 : (pos.speed * 3.6).clamp(0, 180),
-          accuracyM: pos.accuracy,
+    try {
+      _sub = Geolocator.getPositionStream(
+        locationSettings: LocationSettings(
+          accuracy: LocationAccuracy.bestForNavigation,
+          distanceFilter: distanceFilterMeters,
         ),
+      ).listen(
+        (pos) {
+          onFix(
+            GpsFix(
+              lat: pos.latitude,
+              lng: pos.longitude,
+              heading: pos.heading.isNaN ? 0 : pos.heading,
+              speedKmh: pos.speed.isNaN ? 0 : (pos.speed * 3.6).clamp(0, 180),
+              accuracyM: pos.accuracy,
+            ),
+          );
+        },
+        onError: (_) {},
       );
-    });
+    } catch (_) {}
   }
 
   Future<void> stopLiveStream() async {

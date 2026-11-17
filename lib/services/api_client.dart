@@ -135,23 +135,37 @@ class SavingsSummaryResponse {
 }
 
 class ApiClient {
-  static const _accessKey = 'godude_access_token';
-  static const _refreshKey = 'godude_refresh_token';
+  static const _baseAccessKey = 'godude_access_token';
+  static const _baseRefreshKey = 'godude_refresh_token';
   static const Duration _timeout = Duration(seconds: 10);
 
   final http.Client _http;
+  final String storagePrefix;
+  void Function(String newAccessToken)? onTokenRefreshed;
   String? _accessToken;
   String? _refreshToken;
+  Future<bool>? _refreshInFlight;
 
-  ApiClient({http.Client? httpClient}) : _http = httpClient ?? http.Client();
+  ApiClient({
+    http.Client? httpClient,
+    this.storagePrefix = '',
+    this.onTokenRefreshed,
+  }) : _http = httpClient ?? http.Client();
+
+  String get _accessKey =>
+      storagePrefix.isEmpty ? _baseAccessKey : 'godude_${storagePrefix}access_token';
+  String get _refreshKey =>
+      storagePrefix.isEmpty ? _baseRefreshKey : 'godude_${storagePrefix}refresh_token';
 
   String? get accessToken => _accessToken;
   bool get hasSession => _accessToken != null && _accessToken!.isNotEmpty;
 
   Future<void> restoreSession() async {
     final prefs = await SharedPreferences.getInstance();
-    _accessToken = prefs.getString(_accessKey);
-    _refreshToken = prefs.getString(_refreshKey);
+    _accessToken =
+        prefs.getString(_accessKey) ?? prefs.getString(_baseAccessKey);
+    _refreshToken =
+        prefs.getString(_refreshKey) ?? prefs.getString(_baseRefreshKey);
   }
 
   Future<void> _saveTokens(String access, String refresh) async {
@@ -181,6 +195,20 @@ class ApiClient {
   }
 
   Future<bool> _refreshAccessToken() async {
+    if (_refreshInFlight != null) {
+      return _refreshInFlight!;
+    }
+    if (_refreshToken == null || _refreshToken!.isEmpty) return false;
+    final future = _doRefreshAccessToken();
+    _refreshInFlight = future;
+    try {
+      return await future;
+    } finally {
+      _refreshInFlight = null;
+    }
+  }
+
+  Future<bool> _doRefreshAccessToken() async {
     if (_refreshToken == null || _refreshToken!.isEmpty) return false;
     final resp = await _http
         .post(
@@ -191,10 +219,10 @@ class ApiClient {
         .timeout(_timeout);
     if (resp.statusCode == 200) {
       final data = jsonDecode(resp.body) as Map<String, dynamic>;
-      await _saveTokens(
-        data['accessToken'] as String,
-        data['refreshToken'] as String,
-      );
+      final newAccess = data['accessToken'] as String;
+      final newRefresh = data['refreshToken'] as String;
+      await _saveTokens(newAccess, newRefresh);
+      onTokenRefreshed?.call(newAccess);
       return true;
     }
     await clearSession();

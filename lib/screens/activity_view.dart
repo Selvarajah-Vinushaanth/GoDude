@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../components/visual_assets.dart';
 import '../theme/app_theme.dart';
@@ -9,6 +10,7 @@ class ActivityView extends StatefulWidget {
   final SriLankaLocation? currentLocation;
   final ValueChanged<String> onCancelBooking;
   final void Function(String bookingId, int rating)? onRateBooking;
+  final Future<void> Function()? onRefreshBookings;
   final Function(ActiveServiceView service) onBookNewService;
 
   const ActivityView({
@@ -17,6 +19,7 @@ class ActivityView extends StatefulWidget {
     this.currentLocation,
     required this.onCancelBooking,
     this.onRateBooking,
+    this.onRefreshBookings,
     required this.onBookNewService,
   });
 
@@ -32,6 +35,27 @@ class _ActivityViewState extends State<ActivityView> {
     return b.status != 'Delivered' &&
         b.status != 'Completed' &&
         b.status != 'Cancelled';
+  }
+
+  int _effectiveProgressStep(ActivityBooking b) {
+    switch (b.status) {
+      case 'Searching':
+        return math.max(b.progressStep, 1);
+      case 'Confirmed':
+      case 'Preparing':
+      case 'Ready for Pickup':
+        return math.max(b.progressStep, 2);
+      case 'Rider Assigned':
+      case 'Arrived':
+        return math.max(b.progressStep, 3);
+      case 'On the Way':
+        return math.max(b.progressStep, 4);
+      case 'Completed':
+      case 'Delivered':
+        return 5;
+      default:
+        return b.progressStep;
+    }
   }
 
   String _inferBookingCity(ActivityBooking b, String? fallbackCity) {
@@ -122,24 +146,39 @@ class _ActivityViewState extends State<ActivityView> {
                           ),
                         ],
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFACC15).withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                              color: const Color(0xFFFACC15)
-                                  .withValues(alpha: 0.4)),
-                        ),
-                        child: Text(
-                          '$activeCount Active',
-                          style: const TextStyle(
-                            color: AppTheme.foodYellow,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w900,
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (widget.onRefreshBookings != null)
+                            IconButton(
+                              tooltip: 'Refresh Live Status',
+                              onPressed: () => widget.onRefreshBookings!(),
+                              icon: const Icon(
+                                Icons.refresh,
+                                color: AppTheme.skyBlue,
+                                size: 20,
+                              ),
+                            ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFACC15).withValues(alpha: 0.2),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                  color: const Color(0xFFFACC15)
+                                      .withValues(alpha: 0.4)),
+                            ),
+                            child: Text(
+                              '$activeCount Active',
+                              style: const TextStyle(
+                                color: AppTheme.foodYellow,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
                       ),
                     ],
                   ),
@@ -419,13 +458,57 @@ class _ActivityViewState extends State<ActivityView> {
                                   isTripActive: b.status == 'On the Way',
                                   routePolyline: b.routePolyline,
                                   liveDriverPosition: driverPos,
-                                  progressPercent: (b.progressStep / 5.0) * 100.0,
+                                  progressPercent:
+                                      (_effectiveProgressStep(b) / 5.0) * 100.0,
                                 ),
                               ],
                               const SizedBox(height: 12),
-                              _buildStepProgress(b.progressStep),
+                              _buildStepProgress(_effectiveProgressStep(b)),
                               const SizedBox(height: 12),
-                              if (b.driverOrRider != null)
+                              if (b.driverOrRider != null) ...[
+                                Container(
+                                  margin: const EdgeInsets.only(bottom: 8),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 8),
+                                  decoration: BoxDecoration(
+                                    color: b.status == 'Arrived'
+                                        ? const Color(0xFFDCFCE7)
+                                        : const Color(0xFFDBEAFE),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        b.status == 'Arrived'
+                                            ? Icons.where_to_vote
+                                            : b.status == 'On the Way'
+                                                ? Icons.navigation
+                                                : Icons.directions_car,
+                                        size: 16,
+                                        color: b.status == 'Arrived'
+                                            ? const Color(0xFF15803D)
+                                            : const Color(0xFF1D4ED8),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          b.status == 'Arrived'
+                                              ? 'Driver Arrived at Pickup! Please meet your driver.'
+                                              : b.status == 'On the Way'
+                                                  ? 'Trip In Progress · Heading to destination (ETA ~${b.etaMins} min)'
+                                                  : 'Driver Assigned · Heading to pickup (ETA ~${b.etaMins} min)',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800,
+                                            color: b.status == 'Arrived'
+                                                ? const Color(0xFF15803D)
+                                                : const Color(0xFF1E40AF),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                                 Container(
                                   padding: const EdgeInsets.all(10),
                                   decoration: BoxDecoration(
@@ -471,8 +554,8 @@ class _ActivityViewState extends State<ActivityView> {
                                       ),
                                     ],
                                   ),
-                                )
-                              else
+                                ),
+                              ] else
                                 Container(
                                   padding: const EdgeInsets.all(10),
                                   decoration: BoxDecoration(
@@ -642,9 +725,12 @@ class _ActivityViewState extends State<ActivityView> {
     } else if (status == 'Cancelled') {
       bg = const Color(0xFFFEE2E2);
       fg = const Color(0xFFB91C1C);
-    } else if (status == 'On the Way') {
+    } else if (status == 'On the Way' || status == 'Rider Assigned') {
       bg = const Color(0xFFDBEAFE);
       fg = const Color(0xFF1D4ED8);
+    } else if (status == 'Arrived') {
+      bg = const Color(0xFFCCFBF1);
+      fg = const Color(0xFF0F766E);
     }
 
     return Container(

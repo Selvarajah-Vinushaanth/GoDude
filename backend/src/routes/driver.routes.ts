@@ -6,6 +6,7 @@ import { getBookingByIdForApi } from '../services/bookings.service.js';
 import {
   acceptRideDispatch,
   completeRideTrip,
+  expireTimedOutDispatchOffers,
   markDriverArrived,
   recordTripGpsPoint,
   rejectRideDispatch,
@@ -259,14 +260,17 @@ driverRouter.post('/location', async (req: AuthenticatedRequest, res) => {
 });
 
 driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
+  await expireTimedOutDispatchOffers({ timeoutSeconds: 60 }).catch(() => {});
+
   const dRes = await query<{
     id: string;
     vehicle_type: string;
     is_online: boolean;
+    is_available: boolean;
     current_lat: number | null;
     current_lng: number | null;
   }>(
-    'SELECT id, vehicle_type, is_online, current_lat, current_lng FROM drivers WHERE user_id = $1',
+    'SELECT id, vehicle_type, is_online, is_available, current_lat, current_lng FROM drivers WHERE user_id = $1',
     [req.user!.sub]
   );
   const driver = dRes.rows[0];
@@ -275,9 +279,14 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
     return;
   }
 
-  // If driver is online with valid coordinates, attach any unassigned Searching rides/parcels or active Food Deliveries
+  // If driver is online & available with valid coordinates, attach any unassigned Searching rides/parcels or active Food Deliveries
   // within 25 km around the driver's GPS position (or any orphaned Searching booking that has 0 active offers)
-  if (driver.is_online && driver.current_lat !== null && driver.current_lng !== null) {
+  if (
+    driver.is_online &&
+    driver.is_available &&
+    driver.current_lat !== null &&
+    driver.current_lng !== null
+  ) {
     await query(
       `INSERT INTO ride_dispatches (booking_id, driver_id, distance_to_pickup_km, status)
        SELECT b.id,

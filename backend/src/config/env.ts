@@ -15,7 +15,7 @@ export const env = {
   jwtRefreshSecret:
     process.env.JWT_REFRESH_SECRET ??
     'dev_godude_refresh_secret_replace_in_production_32chars',
-  accessTokenTtl: process.env.ACCESS_TOKEN_TTL ?? '15m',
+  accessTokenTtl: process.env.ACCESS_TOKEN_TTL ?? '24h',
   refreshTokenTtlDays: Number(process.env.REFRESH_TOKEN_TTL_DAYS ?? 30),
   otpMode: (process.env.OTP_MODE ?? 'log') as 'log' | 'sms',
   smsProviderUrl: process.env.SMS_PROVIDER_URL ?? '',

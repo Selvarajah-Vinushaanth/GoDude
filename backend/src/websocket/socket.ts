@@ -5,6 +5,7 @@ import { env } from '../config/env.js';
 import { getRedis } from '../config/redis.js';
 import { query } from '../db/pool.js';
 import { verifyAccessToken } from '../services/auth.service.js';
+import { getBookingByIdForApi } from '../services/bookings.service.js';
 import {
   recordTripGpsPoint,
   registerSocketIo,
@@ -108,6 +109,22 @@ export async function createSocketServer(httpServer: HttpServer): Promise<Socket
       socket.join(`restaurant:${socket.data.restaurantId}`);
     }
 
+    // Automatically subscribe user to all their active booking rooms on connect/reconnect
+    query<{ id: string }>(
+      `SELECT b.id
+       FROM bookings b
+       LEFT JOIN drivers d ON d.id = b.driver_id
+       WHERE (b.customer_id = $1 OR d.user_id = $1)
+         AND b.status NOT IN ('Completed', 'Delivered', 'Cancelled')`,
+      [socket.data.userId]
+    )
+      .then((res) => {
+        for (const r of res.rows) {
+          socket.join(`booking:${r.id}`);
+        }
+      })
+      .catch(() => {});
+
     socket.on('booking:subscribe', async (payload: { bookingId?: string }) => {
       const bookingId = payload?.bookingId?.trim();
       if (!bookingId) return;
@@ -123,6 +140,10 @@ export async function createSocketServer(httpServer: HttpServer): Promise<Socket
       if (check.rows[0]) {
         socket.join(`booking:${bookingId}`);
         socket.emit('booking:subscribed', { bookingId });
+        const latest = await getBookingByIdForApi(bookingId).catch(() => null);
+        if (latest) {
+          socket.emit('booking:status:updated', latest);
+        }
       }
     });
 

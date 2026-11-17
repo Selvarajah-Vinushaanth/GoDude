@@ -351,11 +351,24 @@ export async function rotateRefreshToken(rawRefreshToken: string) {
     );
 
     const row = res.rows[0];
-    if (!row || row.revoked || row.expired) {
+    if (!row || row.expired) {
       throw new Error('Refresh token invalid or expired');
     }
 
-    await client.query('UPDATE refresh_tokens SET revoked = TRUE WHERE id = $1', [row.id]);
+    if (row.revoked) {
+      // Grace window for concurrent parallel requests refreshing with the same token simultaneously
+      const recentRes = await client.query<{ id: string }>(
+        `SELECT id FROM refresh_tokens
+         WHERE user_id = $1 AND revoked = FALSE AND created_at > NOW() - INTERVAL '15 seconds'
+         ORDER BY created_at DESC LIMIT 1`,
+        [row.user_id]
+      );
+      if (!recentRes.rows[0]) {
+        throw new Error('Refresh token invalid or expired');
+      }
+    } else {
+      await client.query('UPDATE refresh_tokens SET revoked = TRUE WHERE id = $1', [row.id]);
+    }
 
     const newRefresh = crypto.randomBytes(48).toString('hex');
     await client.query(

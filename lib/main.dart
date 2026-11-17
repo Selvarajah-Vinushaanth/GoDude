@@ -100,16 +100,32 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
   final List<String> _bookmarkedIds = [];
   PromotionalOffer? _appliedOffer;
   String? _toastMessage;
+  Timer? _bookingSyncTimer;
 
   @override
   void initState() {
     super.initState();
     _apiClient = widget.apiClient ?? ApiClient();
+    _apiClient.onTokenRefreshed = (_) {
+      if (mounted) _connectSocket();
+    };
     _bootstrap();
+    _bookingSyncTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (!mounted || !_authenticated) return;
+      if (!_socketService.isConnected && _apiClient.accessToken != null) {
+        _connectSocket();
+      }
+      if (_activeBookings.isNotEmpty ||
+          _activeTab == MainTab.activity ||
+          _activeService == ActiveServiceView.pickdrop) {
+        unawaited(_syncBookingsFromServer());
+      }
+    });
   }
 
   @override
   void dispose() {
+    _bookingSyncTimer?.cancel();
     _socketService.disconnect();
     _locationService.stopLiveStream();
     super.dispose();
@@ -275,10 +291,20 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
     final token = _apiClient.accessToken;
     if (token == null) return;
 
+    for (final b in _activeBookings) {
+      _socketService.subscribeToBooking(b.id);
+    }
+
     _socketService.connect(
       token,
       onConnectionChanged: (connected) {
         if (mounted) setState(() => _socketConnected = connected);
+        if (connected && mounted) {
+          for (final b in _activeBookings) {
+            _socketService.subscribeToBooking(b.id);
+          }
+          unawaited(_syncBookingsFromServer());
+        }
       },
       onCatalogUpdated: (_) {
         unawaited(_refreshCatalog());
@@ -286,13 +312,24 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
       onBookingStatusUpdated: (raw) {
         final updated = ActivityBooking.fromJson(raw);
         if (!mounted) return;
+        final prevStatus = _bookings
+            .where((b) => b.id == updated.id)
+            .map((b) => b.status)
+            .firstOrNull;
         setState(() {
           _upsertBooking(updated);
         });
+        if (updated.status != 'Completed' &&
+            updated.status != 'Delivered' &&
+            updated.status != 'Cancelled') {
+          _socketService.subscribeToBooking(updated.id);
+        }
         if (updated.status == 'Completed' || updated.status == 'Delivered') {
           _refreshSavingsAndProfile();
         }
-        _showToast('${updated.id}: ${updated.status}');
+        if (prevStatus != updated.status) {
+          _showToast('${updated.id}: ${updated.status}');
+        }
       },
       onBookingLocationUpdated: (telemetry) {
         final bookingId = telemetry['bookingId'] as String?;
@@ -301,12 +338,11 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
           final idx = _bookings.indexWhere((b) => b.id == bookingId);
           if (idx >= 0) {
             final b = _bookings[idx];
-            b.actualDistanceKm =
-                (telemetry['actualDistanceKm'] as num?)?.toDouble() ??
-                    b.actualDistanceKm;
-            b.distanceKm = b.actualDistanceKm > 0
-                ? double.parse(b.actualDistanceKm.toStringAsFixed(2))
-                : b.distanceKm;
+            final actualKm = (telemetry['actualDistanceKm'] as num?)?.toDouble();
+            if (actualKm != null && actualKm > 0) {
+              b.actualDistanceKm = actualKm;
+              b.distanceKm = double.parse(actualKm.toStringAsFixed(2));
+            }
             b.elapsedSeconds =
                 (telemetry['elapsedSeconds'] as num?)?.toInt() ??
                     b.elapsedSeconds;
@@ -338,10 +374,37 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
         });
       },
     );
+  }
 
-    for (final b in _activeBookings) {
-      _socketService.subscribeToBooking(b.id);
-    }
+  Future<void> _syncBookingsFromServer() async {
+    try {
+      final latest = await _apiClient.fetchBookings();
+      if (!mounted || latest.isEmpty && _bookings.isEmpty) return;
+      bool completedJustNow = false;
+      String? statusToast;
+      setState(() {
+        for (final incoming in latest.reversed) {
+          final prev = _bookings.where((b) => b.id == incoming.id).firstOrNull;
+          if (prev != null && prev.status != incoming.status) {
+            statusToast = '${incoming.id}: ${incoming.status}';
+            if (incoming.status == 'Completed' ||
+                incoming.status == 'Delivered') {
+              completedJustNow = true;
+            }
+          }
+          _upsertBooking(incoming);
+        }
+      });
+      for (final b in _activeBookings) {
+        _socketService.subscribeToBooking(b.id);
+      }
+      if (completedJustNow) {
+        unawaited(_refreshSavingsAndProfile());
+      }
+      if (statusToast != null) {
+        _showToast(statusToast!);
+      }
+    } catch (_) {}
   }
 
   Future<void> _refreshCatalog() async {
@@ -430,6 +493,9 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
       _activeService = ActiveServiceView.none;
       _activeTab = tab;
     });
+    if (tab == MainTab.activity) {
+      unawaited(_syncBookingsFromServer());
+    }
   }
 
   void _handleAddToCart(CartItem newItem) {
@@ -507,6 +573,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
       });
       _showToast('Booking $bookingId cancelled & marked for refund.');
     } catch (e) {
+      unawaited(_syncBookingsFromServer());
       _showToast(e.toString());
     }
   }
@@ -988,6 +1055,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
           currentLocation: _currentLocation,
           onCancelBooking: _handleCancelBooking,
           onRateBooking: _handleRateBooking,
+          onRefreshBookings: _syncBookingsFromServer,
           onBookNewService: (srv) => _handleOpenService(srv),
         );
       case MainTab.offers:

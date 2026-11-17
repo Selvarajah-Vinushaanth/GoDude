@@ -935,8 +935,333 @@ test('Driver registration without licenseNumber, location search/reverse geocode
   });
   assert.equal(jaffnaAccept.status, 200);
   assert.equal((jaffnaAccept.json.booking as { status: string }).status, 'Rider Assigned');
+  await api(`/api/driver/rides/${jaffnaRideId}/arrive`, { method: 'POST', token: drvToken });
+  await api(`/api/driver/rides/${jaffnaRideId}/start`, { method: 'POST', token: drvToken });
   await api(`/api/driver/rides/${jaffnaRideId}/complete`, {
     method: 'POST',
     token: drvToken,
   });
+});
+
+test('Passenger Ride Scenarios B, C, D, E, F: rejection & reassignment, timeout expiration, WebSocket reconnect recovery, concurrency locks & strict state transitions', async () => {
+  const custToken = sharedCustomerToken;
+  const drv1Token = sharedDriverToken;
+
+  // Register a second online driver (Driver 2) in Jaffna
+  const drv2Phone = `+9471${Math.floor(1000000 + Math.random() * 8999999)}`;
+  const drv2Otp = await api('/api/auth/request-otp', {
+    method: 'POST',
+    body: { phone: drv2Phone },
+  });
+  const drv2Auth = await api('/api/auth/verify-otp', {
+    method: 'POST',
+    body: {
+      phone: drv2Phone,
+      otp: drv2Otp.json.devOtp,
+      fullName: 'Suresh Jaffna Driver',
+      role: 'driver',
+    },
+  });
+  assert.equal(drv2Auth.status, 200);
+  const drv2Token = drv2Auth.json.accessToken as string;
+
+  await api('/api/driver/register', {
+    method: 'POST',
+    token: drv2Token,
+    body: {
+      vehicleType: 'tuktuk',
+      vehicleName: 'Red Bajaj Tuk-Tuk',
+      plateNumber: `NP BBB-${Math.floor(1000 + Math.random() * 8999)}`,
+      licenseNumber: 'NP998877',
+    },
+  });
+
+  // Put Driver 1 closer (9.6615, 80.0255) with 'bike' and Driver 2 slightly further (9.72, 80.08 ~ 8.8km away) with 'tuktuk'
+  await api('/api/driver/register', {
+    method: 'POST',
+    token: drv1Token,
+    body: {
+      vehicleType: 'bike',
+      vehicleName: 'Honda Dio Scooter',
+      plateNumber: `NP AAA-${Math.floor(1000 + Math.random() * 8999)}`,
+      licenseNumber: 'NP112233',
+    },
+  });
+  await api('/api/driver/availability', {
+    method: 'PATCH',
+    token: drv1Token,
+    body: { isOnline: true, lat: 9.6615, lng: 80.0255 },
+  });
+  await api('/api/driver/availability', {
+    method: 'PATCH',
+    token: drv2Token,
+    body: { isOnline: true, lat: 9.72, lng: 80.08 },
+  });
+
+  // --- SCENARIO B: Driver 1 rejects -> Driver 2 automatically notified & accepts; Driver 1 cannot accept after rejecting ---
+  const rideBRes = await api('/api/rides', {
+    method: 'POST',
+    token: custToken,
+    body: {
+      bookingMode: 'p2p',
+      isParcel: false,
+      vehicleType: 'bike',
+      pickupAddress: '128 Hospital Rd, Jaffna 40000',
+      pickupLat: 9.6615,
+      pickupLng: 80.0255,
+      destinationAddress: 'Manipay, Jaffna',
+      destLat: 9.7294,
+      destLng: 79.9922,
+      paymentMethod: 'Cash',
+    },
+  });
+  assert.equal(rideBRes.status, 201);
+  const rideBId = (rideBRes.json.booking as { id: string }).id;
+
+  // Driver 1 rejects
+  const rejRes = await api(`/api/driver/rides/${rideBId}/reject`, {
+    method: 'POST',
+    token: drv1Token,
+  });
+  assert.equal(rejRes.status, 200);
+  assert.equal(rejRes.json.rejected, true);
+
+  // Driver 1 cannot accept after rejecting
+  const drv1LateAccept = await api(`/api/driver/rides/${rideBId}/accept`, {
+    method: 'POST',
+    token: drv1Token,
+  });
+  assert.equal(drv1LateAccept.status, 409);
+
+  // Driver 2 accepts Ride B
+  const drv2AcceptB = await api(`/api/driver/rides/${rideBId}/accept`, {
+    method: 'POST',
+    token: drv2Token,
+  });
+  assert.equal(drv2AcceptB.status, 200);
+  assert.equal((drv2AcceptB.json.booking as { status: string }).status, 'Rider Assigned');
+
+  // Strict state machine: cannot complete before starting, and cannot start before arriving
+  const prematureComplete = await api(`/api/driver/rides/${rideBId}/complete`, {
+    method: 'POST',
+    token: drv2Token,
+  });
+  assert.equal(prematureComplete.status, 400);
+
+  const prematureStart = await api(`/api/driver/rides/${rideBId}/start`, {
+    method: 'POST',
+    token: drv2Token,
+  });
+  assert.equal(prematureStart.status, 400);
+
+  // Pre-pickup live GPS update from Driver 2 updates ETA and broadcasts to Customer
+  const prePickupLoc = await api('/api/driver/location', {
+    method: 'POST',
+    token: drv2Token,
+    body: {
+      lat: 9.665,
+      lng: 80.028,
+      heading: 180,
+      speedKmh: 28,
+      accuracyM: 8,
+      bookingId: rideBId,
+    },
+  });
+  assert.equal(prePickupLoc.status, 200);
+  assert.equal((prePickupLoc.json.tripTelemetry as { accepted: boolean }).accepted, true);
+
+  // --- SCENARIO E: Concurrency — Driver 2 already has Ride B active, so Driver 2 CANNOT accept a second ride ---
+  const rideConcurrentRes = await api('/api/rides', {
+    method: 'POST',
+    token: custToken,
+    body: {
+      bookingMode: 'p2p',
+      isParcel: false,
+      vehicleType: 'tuktuk',
+      pickupAddress: 'Nallur, Jaffna',
+      pickupLat: 9.6744,
+      pickupLng: 80.0294,
+      destinationAddress: 'Jaffna Fort',
+      destLat: 9.662,
+      destLng: 80.008,
+      paymentMethod: 'Cash',
+    },
+  });
+  assert.equal(rideConcurrentRes.status, 201);
+  const rideConcurrentId = (rideConcurrentRes.json.booking as { id: string }).id;
+
+  const drv2SecondRideAttempt = await api(`/api/driver/rides/${rideConcurrentId}/accept`, {
+    method: 'POST',
+    token: drv2Token,
+  });
+  assert.equal(drv2SecondRideAttempt.status, 409);
+
+  // Cancel rideConcurrentId and complete Ride B properly
+  const cancelConc = await api(`/api/bookings/${rideConcurrentId}/cancel`, {
+    method: 'POST',
+    token: custToken,
+  });
+  assert.equal(cancelConc.status, 200);
+  assert.equal((cancelConc.json.booking as { status: string }).status, 'Cancelled');
+
+  await api(`/api/driver/rides/${rideBId}/arrive`, { method: 'POST', token: drv2Token });
+  await api(`/api/driver/rides/${rideBId}/start`, { method: 'POST', token: drv2Token });
+  const completeB = await api(`/api/driver/rides/${rideBId}/complete`, {
+    method: 'POST',
+    token: drv2Token,
+  });
+  assert.equal(completeB.status, 200);
+  assert.equal((completeB.json.booking as { status: string }).status, 'Completed');
+
+  // Completed ride cannot be completed again or cancelled
+  const doubleComplete = await api(`/api/driver/rides/${rideBId}/complete`, {
+    method: 'POST',
+    token: drv2Token,
+  });
+  assert.equal(doubleComplete.status, 400);
+
+  const cancelCompleted = await api(`/api/bookings/${rideBId}/cancel`, {
+    method: 'POST',
+    token: custToken,
+  });
+  assert.equal(cancelCompleted.status, 400);
+
+  // --- SCENARIO C: Driver timeout -> Offer expires -> Expired driver cannot accept -> Next driver accepts ---
+  await api('/api/driver/availability', {
+    method: 'PATCH',
+    token: drv1Token,
+    body: { isOnline: true, lat: 9.6615, lng: 80.0255 },
+  });
+  await api('/api/driver/availability', {
+    method: 'PATCH',
+    token: drv2Token,
+    body: { isOnline: true, lat: 9.75, lng: 80.09 },
+  });
+
+  const rideCRes = await api('/api/rides', {
+    method: 'POST',
+    token: custToken,
+    body: {
+      bookingMode: 'p2p',
+      isParcel: false,
+      vehicleType: 'bike',
+      pickupAddress: 'Jaffna Teaching Hospital',
+      pickupLat: 9.6615,
+      pickupLng: 80.0255,
+      destinationAddress: 'Chunnakam, Jaffna',
+      destLat: 9.738,
+      destLng: 80.024,
+      paymentMethod: 'Cash',
+    },
+  });
+  assert.equal(rideCRes.status, 201);
+  const rideCId = (rideCRes.json.booking as { id: string }).id;
+
+  // Expire current offer (Driver 1 did not respond)
+  const expRes = await api(`/api/rides/${rideCId}/expire-offers`, {
+    method: 'POST',
+    token: custToken,
+    body: { timeoutSeconds: 0 },
+  });
+  assert.equal(expRes.status, 200);
+  assert.ok((expRes.json.expiredCount as number) >= 1);
+
+  // Expired Driver 1 cannot accept the expired offer
+  const expiredAccept = await api(`/api/driver/rides/${rideCId}/accept`, {
+    method: 'POST',
+    token: drv1Token,
+  });
+  assert.equal(expiredAccept.status, 409);
+
+  // Driver 2 accepts Ride C
+  const drv2AcceptC = await api(`/api/driver/rides/${rideCId}/accept`, {
+    method: 'POST',
+    token: drv2Token,
+  });
+  assert.equal(drv2AcceptC.status, 200);
+
+  // --- SCENARIO D & E: Simultaneous driver acceptance race + WebSocket reconnect state recovery ---
+  // Customer cancels Ride C after driver assignment -> Driver 2 freed
+  const cancelAfterAssign = await api(`/api/bookings/${rideCId}/cancel`, {
+    method: 'POST',
+    token: custToken,
+    body: { reason: 'Change of travel plan' },
+  });
+  assert.equal(cancelAfterAssign.status, 200);
+  assert.equal((cancelAfterAssign.json.booking as { status: string }).status, 'Cancelled');
+  assert.equal((cancelAfterAssign.json.booking as { paymentStatus: string }).paymentStatus, 'Refunded');
+
+  // Put both drivers at the same spot & same vehicle type, then race to accept the same ride simultaneously
+  await api('/api/driver/register', {
+    method: 'POST',
+    token: drv1Token,
+    body: {
+      vehicleType: 'tuktuk',
+      vehicleName: 'Green Tuk 1',
+      plateNumber: `NP RCE-${Math.floor(1000 + Math.random() * 8999)}`,
+      licenseNumber: '',
+    },
+  });
+  await api('/api/driver/availability', {
+    method: 'PATCH',
+    token: drv1Token,
+    body: { isOnline: true, lat: 9.6615, lng: 80.0255 },
+  });
+  await api('/api/driver/availability', {
+    method: 'PATCH',
+    token: drv2Token,
+    body: { isOnline: true, lat: 9.6616, lng: 80.0256 },
+  });
+
+  const raceRideRes = await api('/api/rides', {
+    method: 'POST',
+    token: custToken,
+    body: {
+      bookingMode: 'p2p',
+      isParcel: false,
+      vehicleType: 'tuktuk',
+      pickupAddress: 'Jaffna Central Bus Stand',
+      pickupLat: 9.6615,
+      pickupLng: 80.0255,
+      destinationAddress: 'Nallur Kovil',
+      destLat: 9.6744,
+      destLng: 80.0294,
+      paymentMethod: 'Cash',
+    },
+  });
+  assert.equal(raceRideRes.status, 201);
+  const raceRideId = (raceRideRes.json.booking as { id: string }).id;
+
+  const [race1, race2] = await Promise.all([
+    api(`/api/driver/rides/${raceRideId}/accept`, { method: 'POST', token: drv1Token }),
+    api(`/api/driver/rides/${raceRideId}/accept`, { method: 'POST', token: drv2Token }),
+  ]);
+  const statuses = [race1.status, race2.status].sort();
+  assert.deepEqual(statuses, [200, 409]);
+
+  const winnerToken = race1.status === 200 ? drv1Token : drv2Token;
+
+  // WebSocket reconnect recovery: connect a fresh customer socket and emit booking:subscribe -> immediately receives booking:status:updated
+  const reconnectedCustSocket = ioClient(baseUrl, { auth: { token: custToken } });
+  try {
+    await new Promise<void>((resolve) => reconnectedCustSocket.on('connect', () => resolve()));
+    const snapshotPromise = new Promise<Record<string, unknown>>((resolve) => {
+      reconnectedCustSocket.once('booking:status:updated', (b) => resolve(b));
+    });
+    reconnectedCustSocket.emit('booking:subscribe', { bookingId: raceRideId });
+    const recoveredBooking = await snapshotPromise;
+    assert.equal(recoveredBooking.id, raceRideId);
+    assert.equal(recoveredBooking.status, 'Rider Assigned');
+  } finally {
+    reconnectedCustSocket.disconnect();
+  }
+
+  // Finish raceRideId
+  await api(`/api/driver/rides/${raceRideId}/arrive`, { method: 'POST', token: winnerToken });
+  await api(`/api/driver/rides/${raceRideId}/start`, { method: 'POST', token: winnerToken });
+  const doneRace = await api(`/api/driver/rides/${raceRideId}/complete`, {
+    method: 'POST',
+    token: winnerToken,
+  });
+  assert.equal(doneRace.status, 200);
 });

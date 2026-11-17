@@ -9,6 +9,7 @@ import {
 import {
   cancelBooking,
   createRideBooking,
+  expireTimedOutDispatchOffers,
 } from '../services/dispatch.service.js';
 import {
   computeRoute,
@@ -186,6 +187,27 @@ ridesRouter.get('/rides/:id/breadcrumbs', async (req: AuthenticatedRequest, res)
       recordedAt: new Date(r.recorded_at).toISOString(),
     })),
   });
+});
+
+ridesRouter.post('/rides/:id/expire-offers', async (req: AuthenticatedRequest, res) => {
+  try {
+    const bookingId = String(req.params.id);
+    if (!(await canAccessBooking(bookingId, req.user!.sub))) {
+      res.status(403).json({ error: 'Forbidden' });
+      return;
+    }
+    const rawTimeout = (req.body as { timeoutSeconds?: number })?.timeoutSeconds;
+    const timeoutSeconds = typeof rawTimeout === 'number' ? rawTimeout : 0;
+    const result = await expireTimedOutDispatchOffers({
+      bookingId,
+      timeoutSeconds,
+    });
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to expire dispatch offers',
+    });
+  }
 });
 
 ridesRouter.post('/bookings/:id/cancel', async (req: AuthenticatedRequest, res) => {

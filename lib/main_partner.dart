@@ -107,7 +107,10 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
   @override
   void initState() {
     super.initState();
-    _apiClient = widget.apiClient ?? ApiClient();
+    _apiClient = widget.apiClient ?? ApiClient(storagePrefix: 'partner_');
+    _apiClient.onTokenRefreshed = (_) {
+      if (mounted) _connectSocket();
+    };
     _bootstrap();
   }
 
@@ -201,6 +204,11 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
         _showToast(
             'New Ride/Courier Offer ${offer['bookingId']} (${offer['distanceToPickupKm']} km)');
       },
+      onDriverRideOfferClosed: (_) {
+        if (mounted) {
+          setState(() => _driverOfferSignal++);
+        }
+      },
       onMerchantOrderNew: (raw) {
         final order = ActivityBooking.fromJson(raw);
         if (!mounted) return;
@@ -214,6 +222,7 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
         final updated = ActivityBooking.fromJson(raw);
         if (!mounted) return;
         setState(() {
+          _driverOfferSignal++;
           final idx = _bookings.indexWhere((b) => b.id == updated.id);
           if (idx >= 0) {
             _bookings[idx] = updated;
@@ -488,6 +497,7 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
             await _apiClient.cancelBooking(id);
             await _loadPartnerWorkspace();
           },
+          onRefreshBookings: _loadPartnerWorkspace,
           onBookNewService: (_) => setState(() {
             _activeTab =
                 _canAccessDriver ? PartnerTab.driver : PartnerTab.restaurant;

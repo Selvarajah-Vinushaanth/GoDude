@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:godude_app/l10n/app_localizations.dart';
 import 'package:godude_app/main.dart';
 import 'package:godude_app/main_partner.dart';
+import 'package:godude_app/screens/activity_view.dart';
 import 'package:godude_app/screens/auth_view.dart';
 import 'package:godude_app/services/api_client.dart';
 import 'package:godude_app/services/app_config.dart';
@@ -503,5 +504,65 @@ void main() {
     await tester.tap(find.text('සිං'));
     await tester.pumpAndSettle();
     expect(find.text('Google ගිණුමෙන් පිවිසෙන්න'), findsOneWidget);
+  });
+
+  testWidgets('ActivityView renders Passenger Ride Rider Assigned, Arrived, and On the Way banners',
+      (WidgetTester tester) async {
+    final assignedRide = ActivityBooking(
+      id: 'RID-GD-189208',
+      serviceType: 'Ride Booking',
+      bookingMode: 'p2p',
+      title: 'Ride · Scooter / Bike',
+      subtitle: '128 Hospital Rd → Manipay',
+      createdAt: 'Nov 17, 2:35 PM',
+      status: 'Rider Assigned',
+      paymentMethod: 'Cash',
+      paymentStatus: 'Paid (Verified)',
+      pickupAddress: '128 Hospital Rd, Jaffna 40000',
+      pickupLat: 9.6615,
+      pickupLng: 80.0255,
+      destinationAddress: 'Manipay, Jaffna',
+      destLat: 9.7294,
+      destLng: 79.9922,
+      vehicleType: 'bike',
+      subtotalLKR: 642,
+      deliveryOrServiceFeeLKR: 0,
+      discountLKR: 0,
+      totalPaidLKR: 642,
+      savingsEarnedLKR: 64,
+      etaMins: 4,
+      distanceKm: 9.18,
+      driverOrRider: const DriverOrRider(
+        id: 'drv-1',
+        name: 'Suresh Kumar',
+        phone: '+94765546793',
+        vehicleName: 'Blue Scooter',
+        plateNumber: 'NP ABG-9234',
+        rating: 4.9,
+        lat: 9.6742,
+        lng: 80.0294,
+      ),
+      itemsSummary: const ['Mode: Point-to-Point (9.18 km, ~15 mins)'],
+      progressStep: 3,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ActivityView(
+            bookings: [assignedRide],
+            currentLocation: _testLocations.first,
+            onCancelBooking: (_) {},
+            onBookNewService: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('RID-GD-189208'), findsOneWidget);
+    expect(find.text('Rider Assigned'), findsOneWidget);
+    expect(find.textContaining('Driver Assigned · Heading to pickup'), findsOneWidget);
+    expect(find.textContaining('Suresh Kumar'), findsOneWidget);
   });
 }

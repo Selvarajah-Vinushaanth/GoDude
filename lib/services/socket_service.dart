@@ -4,6 +4,7 @@ import 'app_config.dart';
 
 class SocketService {
   io.Socket? _socket;
+  final Set<String> _subscribedBookingIds = <String>{};
 
   bool get isConnected => _socket?.connected ?? false;
 
@@ -12,23 +13,31 @@ class SocketService {
     void Function(Map<String, dynamic> booking)? onBookingStatusUpdated,
     void Function(Map<String, dynamic> telemetry)? onBookingLocationUpdated,
     void Function(Map<String, dynamic> offer)? onDriverRideOffer,
+    void Function(Map<String, dynamic> closed)? onDriverRideOfferClosed,
     void Function(Map<String, dynamic> order)? onMerchantOrderNew,
     void Function(Map<String, dynamic> event)? onCatalogUpdated,
     void Function(bool connected)? onConnectionChanged,
   }) {
-    disconnect();
+    disconnect(clearSubscriptions: false);
 
     final socket = io.io(
       AppConfig.apiBaseUrl,
       io.OptionBuilder()
           .setTransports(['websocket', 'polling'])
           .setAuth({'token': accessToken})
+          .enableForceNew()
+          .enableForceNewConnection()
           .enableAutoConnect()
           .enableReconnection()
           .build(),
     );
 
-    socket.onConnect((_) => onConnectionChanged?.call(true));
+    socket.onConnect((_) {
+      for (final bookingId in _subscribedBookingIds) {
+        socket.emit('booking:subscribe', {'bookingId': bookingId});
+      }
+      onConnectionChanged?.call(true);
+    });
     socket.onDisconnect((_) => onConnectionChanged?.call(false));
 
     socket.on('booking:status:updated', (data) {
@@ -46,6 +55,12 @@ class SocketService {
     socket.on('driver:ride:offer', (data) {
       if (data is Map) {
         onDriverRideOffer?.call(Map<String, dynamic>.from(data));
+      }
+    });
+
+    socket.on('driver:ride:offer:closed', (data) {
+      if (data is Map) {
+        onDriverRideOfferClosed?.call(Map<String, dynamic>.from(data));
       }
     });
 
@@ -67,10 +82,13 @@ class SocketService {
   }
 
   void subscribeToBooking(String bookingId) {
+    if (bookingId.trim().isEmpty) return;
+    _subscribedBookingIds.add(bookingId);
     _socket?.emit('booking:subscribe', {'bookingId': bookingId});
   }
 
   void unsubscribeFromBooking(String bookingId) {
+    _subscribedBookingIds.remove(bookingId);
     _socket?.emit('booking:unsubscribe', {'bookingId': bookingId});
   }
 
@@ -93,7 +111,10 @@ class SocketService {
     }, ack: onAck);
   }
 
-  void disconnect() {
+  void disconnect({bool clearSubscriptions = true}) {
+    if (clearSubscriptions) {
+      _subscribedBookingIds.clear();
+    }
     _socket?.dispose();
     _socket = null;
   }

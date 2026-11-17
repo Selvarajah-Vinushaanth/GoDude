@@ -89,7 +89,7 @@ class _DriverModeViewState extends State<DriverModeView> {
       heading: fix.heading,
       speedKmh: fix.speedKmh,
       accuracyM: fix.accuracyM,
-      bookingId: _activeTrip?.status == 'On the Way' ? _activeTrip!.id : null,
+      bookingId: _activeTrip?.id,
     );
   }
 
@@ -155,8 +155,7 @@ class _DriverModeViewState extends State<DriverModeView> {
           heading: liveFix.heading,
           speedKmh: liveFix.speedKmh,
           accuracyM: liveFix.accuracyM,
-          bookingId:
-              _activeTrip?.status == 'On the Way' ? _activeTrip!.id : null,
+          bookingId: _activeTrip?.id,
           onAck: (ack) {
             if (ack is Map && ack['tripTelemetry'] is Map && mounted) {
               final t = Map<String, dynamic>.from(ack['tripTelemetry'] as Map);
@@ -287,11 +286,13 @@ class _DriverModeViewState extends State<DriverModeView> {
     setState(() => _isBusy = true);
     try {
       final trip = await widget.apiClient.acceptRide(bookingId);
+      widget.socketService.subscribeToBooking(trip.id);
       setState(() {
         _activeTrip = trip;
         _pendingOffers.removeWhere((o) => o['id'] == bookingId);
         _statusMessage = 'Accepted ${trip.serviceType} $bookingId! Head to pickup.';
       });
+      unawaited(_sendPeriodicGpsHeartbeat());
     } catch (e) {
       setState(() => _statusMessage = e.toString());
     } finally {

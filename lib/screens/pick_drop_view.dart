@@ -1334,6 +1334,16 @@ class _PickDropViewState extends State<PickDropView> {
   }
 
   Widget _buildActiveRideLiveBanner(ActivityBooking trip) {
+    final step = switch (trip.status) {
+      'Searching' => 1,
+      'Confirmed' || 'Preparing' || 'Ready for Pickup' => 2,
+      'Rider Assigned' || 'Arrived' => 3,
+      'On the Way' => 4,
+      'Completed' || 'Delivered' => 5,
+      _ => trip.progressStep,
+    };
+    const labels = ['Searching', 'Preparing', 'Assigned', 'On the Way', 'Done'];
+
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -1363,12 +1373,43 @@ class _PickDropViewState extends State<PickDropView> {
               ),
             ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 6),
           Text(
             trip.driverOrRider != null
-                ? '${trip.driverOrRider!.name} · ${trip.driverOrRider!.vehicleName} (${trip.driverOrRider!.plateNumber})'
+                ? '${trip.driverOrRider!.name} (${trip.driverOrRider!.rating} ★) · ${trip.driverOrRider!.vehicleName} (${trip.driverOrRider!.plateNumber})'
                 : 'Dispatching request to nearby online drivers...',
             style: const TextStyle(color: Colors.white, fontSize: 11),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: List.generate(5, (idx) {
+              final passed = (idx + 1) <= step;
+              return Expanded(
+                child: Column(
+                  children: [
+                    Container(
+                      height: 4,
+                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                      decoration: BoxDecoration(
+                        color: passed ? AppTheme.skyBlue : Colors.white24,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      labels[idx],
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 8,
+                        fontWeight: passed ? FontWeight.bold : FontWeight.normal,
+                        color: passed ? AppTheme.skyBlue : Colors.white54,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
           ),
         ],
       ),
@@ -1461,7 +1502,9 @@ class _PickDropViewState extends State<PickDropView> {
   }
 
   Widget _buildReceiptModal() {
-    final b = _completedBookingReceipt!;
+    final b = widget.activeRide?.id == _completedBookingReceipt?.id
+        ? widget.activeRide!
+        : _completedBookingReceipt!;
     return Container(
       color: Colors.black54,
       alignment: Alignment.center,

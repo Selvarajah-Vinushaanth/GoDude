@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/app_localizations.dart';
 import '../theme/app_theme.dart';
 import '../types/godude.dart';
 import '../utils/calculations.dart';
@@ -627,6 +628,48 @@ class _ProfileViewState extends State<ProfileView> {
                           ),
                         );
                       }),
+
+                    const SizedBox(height: 20),
+
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: AppTheme.slate200),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.translate,
+                              size: 20, color: AppTheme.primaryBlue),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  LocaleController.instance.tr('app_language'),
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppTheme.slate900,
+                                  ),
+                                ),
+                                Text(
+                                  LocaleController.instance.tr('language_sub'),
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    color: AppTheme.slate500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const LanguageSwitcherChip(),
+                        ],
+                      ),
+                    ),
 
                     const SizedBox(height: 20),
 

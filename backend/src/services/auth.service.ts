@@ -129,7 +129,9 @@ export async function verifyOtpAndIssueTokens(params: {
     ]);
 
     let user = existingUser.rows[0];
+    let isNewUser = false;
     if (!user) {
+      isNewUser = true;
       const accountSuffix = crypto.randomInt(100000, 999999);
       const accountId = `GD-LK-${accountSuffix}`;
       const defaultName = params.fullName?.trim() || `GoDude User ${phone.slice(-4)}`;
@@ -152,34 +154,156 @@ export async function verifyOtpAndIssueTokens(params: {
         [accountId, phone, defaultName, params.email?.trim() || '', role]
       );
       user = inserted.rows[0];
+    } else if (
+      params.role &&
+      (params.role === 'driver' || params.role === 'merchant') &&
+      user.role !== params.role
+    ) {
+      await client.query('UPDATE users SET role = $2, updated_at = NOW() WHERE id = $1', [
+        user.id,
+        params.role,
+      ]);
+      user = { ...user, role: params.role };
     }
 
-    const accessToken = signAccessToken({
-      sub: user.id,
-      accountId: user.account_id,
-      phone: user.phone,
-      role: user.role,
-    });
+    const session = await issueUserSession(client, user);
+    return {
+      ...session,
+      isNewUser: isNewUser || user.full_name.startsWith('GoDude User '),
+    };
+  });
+}
 
-    const rawRefresh = crypto.randomBytes(48).toString('hex');
-    await client.query(
-      `INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
-       VALUES ($1, $2, NOW() + ($3 || ' days')::INTERVAL)`,
-      [user.id, sha256(rawRefresh), String(env.refreshTokenTtlDays)]
+async function issueUserSession(
+  client: { query: typeof query },
+  user: {
+    id: string;
+    account_id: string;
+    phone: string | null;
+    full_name: string;
+    email: string;
+    role: string;
+  }
+) {
+  const accessToken = signAccessToken({
+    sub: user.id,
+    accountId: user.account_id,
+    phone: user.phone ?? '',
+    role: user.role,
+  });
+
+  const rawRefresh = crypto.randomBytes(48).toString('hex');
+  await client.query(
+    `INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
+     VALUES ($1, $2, NOW() + ($3 || ' days')::INTERVAL)`,
+    [user.id, sha256(rawRefresh), String(env.refreshTokenTtlDays)]
+  );
+
+  return {
+    accessToken,
+    refreshToken: rawRefresh,
+    user: {
+      id: user.id,
+      accountId: user.account_id,
+      phone: user.phone ?? '',
+      fullName: user.full_name,
+      email: user.email,
+      role: user.role,
+    },
+  };
+}
+
+export async function verifyGoogleAndIssueTokens(params: {
+  idToken: string;
+  role?: 'customer' | 'driver' | 'merchant';
+}) {
+  const tokenResp = await fetch(
+    `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(params.idToken)}`
+  );
+  if (!tokenResp.ok) {
+    throw new Error('Google ID token verification failed.');
+  }
+
+  const claims = (await tokenResp.json()) as {
+    sub?: string;
+    email?: string;
+    email_verified?: string;
+    name?: string;
+    picture?: string;
+    aud?: string;
+  };
+
+  const googleId = claims.sub;
+  const googleEmail = claims.email;
+  if (!googleId || !googleEmail || claims.email_verified !== 'true') {
+    throw new Error('Google account email is missing or not verified.');
+  }
+  if (env.googleClientId && claims.aud !== env.googleClientId) {
+    throw new Error('Google ID token audience mismatch.');
+  }
+
+  return withTransaction(async (client) => {
+    const existing = await client.query<{
+      id: string;
+      account_id: string;
+      phone: string | null;
+      full_name: string;
+      email: string;
+      role: string;
+    }>(
+      `SELECT id, account_id, phone, full_name, email, role
+       FROM users
+       WHERE google_id = $1 OR (LOWER(email) = LOWER($2) AND email != '')
+       LIMIT 1`,
+      [googleId, googleEmail]
     );
 
-    return {
-      accessToken,
-      refreshToken: rawRefresh,
-      user: {
-        id: user.id,
-        accountId: user.account_id,
-        phone: user.phone,
-        fullName: user.full_name,
-        email: user.email,
-        role: user.role,
-      },
-    };
+    const role =
+      params.role === 'driver' || params.role === 'merchant'
+        ? params.role
+        : 'customer';
+
+    let user = existing.rows[0];
+    let isNewUser = false;
+
+    if (!user) {
+      isNewUser = true;
+      const accountSuffix = crypto.randomInt(100000, 999999);
+      const accountId = `GD-LK-${accountSuffix}`;
+      const inserted = await client.query<{
+        id: string;
+        account_id: string;
+        phone: string | null;
+        full_name: string;
+        email: string;
+        role: string;
+      }>(
+        `INSERT INTO users (account_id, phone, full_name, email, google_id, avatar_url, role)
+         VALUES ($1, NULL, $2, $3, $4, $5, $6)
+         RETURNING id, account_id, phone, full_name, email, role`,
+        [
+          accountId,
+          claims.name?.trim() || googleEmail.split('@')[0],
+          googleEmail,
+          googleId,
+          claims.picture ?? '',
+          role,
+        ]
+      );
+      user = inserted.rows[0];
+    } else {
+      await client.query(
+        `UPDATE users
+         SET google_id = COALESCE(google_id, $2),
+             avatar_url = CASE WHEN avatar_url = '' THEN $3 ELSE avatar_url END,
+             updated_at = NOW()
+         WHERE id = $1`,
+        [user.id, googleId, claims.picture ?? '']
+      );
+    }
+
+    const session = await issueUserSession(client, user);
+    return { ...session, isNewUser };
   });
 }
 

@@ -24,6 +24,7 @@ export const env = {
   corsOrigins: process.env.CORS_ORIGINS ?? '*',
   payhereMerchantId: process.env.PAYHERE_MERCHANT_ID ?? '',
   payhereMerchantSecret: process.env.PAYHERE_MERCHANT_SECRET ?? '',
+  googleClientId: process.env.GOOGLE_CLIENT_ID ?? '',
   runMigrationsOnStart: (process.env.RUN_MIGRATIONS_ON_START ?? 'true') === 'true',
   runSeedOnStart: (process.env.RUN_SEED_ON_START ?? 'true') === 'true',
 };

@@ -3,6 +3,8 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 class AppConfig {
   static const String _dartDefineApiUrl = String.fromEnvironment('API_BASE_URL');
   static const String _dartDefineTileUrl = String.fromEnvironment('MAP_TILE_URL');
+  static const String _dartDefineGoogleClientId =
+      String.fromEnvironment('GOOGLE_WEB_CLIENT_ID');
 
   /// Loads `app.env` packaged with the Flutter apps before `runApp`.
   static Future<void> load() async {
@@ -31,5 +33,12 @@ class AppConfig {
     throw StateError(
       'MAP_TILE_URL is not configured. Set MAP_TILE_URL in app.env or pass --dart-define=MAP_TILE_URL=...',
     );
+  }
+
+  static String get googleWebClientId {
+    if (_dartDefineGoogleClientId.isNotEmpty) return _dartDefineGoogleClientId;
+    final id =
+        dotenv.isInitialized ? (dotenv.env['GOOGLE_WEB_CLIENT_ID'] ?? '') : '';
+    return id.trim();
   }
 }

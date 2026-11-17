@@ -1,6 +1,8 @@
 import 'dart:convert';
+
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../types/godude.dart';
 import 'app_config.dart';
 
@@ -135,6 +137,7 @@ class SavingsSummaryResponse {
 class ApiClient {
   static const _accessKey = 'godude_access_token';
   static const _refreshKey = 'godude_refresh_token';
+  static const Duration _timeout = Duration(seconds: 10);
 
   final http.Client _http;
   String? _accessToken;
@@ -167,6 +170,7 @@ class ApiClient {
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({'refreshToken': _refreshToken}),
           )
+          .timeout(const Duration(seconds: 3))
           .catchError((_) => http.Response('', 200));
     }
     _accessToken = null;
@@ -178,11 +182,13 @@ class ApiClient {
 
   Future<bool> _refreshAccessToken() async {
     if (_refreshToken == null || _refreshToken!.isEmpty) return false;
-    final resp = await _http.post(
-      Uri.parse('${AppConfig.apiBaseUrl}/api/auth/refresh'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'refreshToken': _refreshToken}),
-    );
+    final resp = await _http
+        .post(
+          Uri.parse('${AppConfig.apiBaseUrl}/api/auth/refresh'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'refreshToken': _refreshToken}),
+        )
+        .timeout(_timeout);
     if (resp.statusCode == 200) {
       final data = jsonDecode(resp.body) as Map<String, dynamic>;
       await _saveTokens(
@@ -211,24 +217,28 @@ class ApiClient {
     late http.Response resp;
     switch (method) {
       case 'GET':
-        resp = await _http.get(uri, headers: headers);
+        resp = await _http.get(uri, headers: headers).timeout(_timeout);
         break;
       case 'POST':
-        resp = await _http.post(
-          uri,
-          headers: headers,
-          body: body != null ? jsonEncode(body) : null,
-        );
+        resp = await _http
+            .post(
+              uri,
+              headers: headers,
+              body: body != null ? jsonEncode(body) : null,
+            )
+            .timeout(_timeout);
         break;
       case 'PATCH':
-        resp = await _http.patch(
-          uri,
-          headers: headers,
-          body: body != null ? jsonEncode(body) : null,
-        );
+        resp = await _http
+            .patch(
+              uri,
+              headers: headers,
+              body: body != null ? jsonEncode(body) : null,
+            )
+            .timeout(_timeout);
         break;
       case 'DELETE':
-        resp = await _http.delete(uri, headers: headers);
+        resp = await _http.delete(uri, headers: headers).timeout(_timeout);
         break;
       default:
         throw UnsupportedError('Unsupported method $method');
@@ -264,7 +274,7 @@ class ApiClient {
     );
   }
 
-  Future<void> verifyOtp({
+  Future<bool> verifyOtp({
     required String phone,
     required String otp,
     String? fullName,
@@ -288,6 +298,24 @@ class ApiClient {
       res['accessToken'] as String,
       res['refreshToken'] as String,
     );
+    return res['isNewUser'] as bool? ?? false;
+  }
+
+  Future<bool> signInWithGoogle({
+    required String idToken,
+    String role = 'customer',
+  }) async {
+    final res = await _request(
+      'POST',
+      '/api/auth/google',
+      body: {'idToken': idToken, 'role': role},
+      auth: false,
+    );
+    await _saveTokens(
+      res['accessToken'] as String,
+      res['refreshToken'] as String,
+    );
+    return res['isNewUser'] as bool? ?? false;
   }
 
   // ==================== BOOTSTRAP & PROFILE ====================
@@ -313,8 +341,9 @@ class ApiClient {
           .map((e) => PromotionalOffer.fromJson(e as Map<String, dynamic>))
           .toList(),
       membershipPlans: (res['membershipPlans'] as List<dynamic>)
-          .map((e) =>
-              BusinessMembershipPlan.fromJson(e as Map<String, dynamic>))
+          .map(
+            (e) => BusinessMembershipPlan.fromJson(e as Map<String, dynamic>),
+          )
           .toList(),
     );
   }
@@ -329,11 +358,15 @@ class ApiClient {
     String? email,
     String? selectedLocationId,
   }) async {
-    final res = await _request('PATCH', '/api/me', body: {
-      'fullName': ?fullName,
-      'email': ?email,
-      'selectedLocationId': ?selectedLocationId,
-    });
+    final res = await _request(
+      'PATCH',
+      '/api/me',
+      body: {
+        'fullName': ?fullName,
+        'email': ?email,
+        'selectedLocationId': ?selectedLocationId,
+      },
+    );
     return CustomerProfile.fromJson(res);
   }
 
@@ -345,14 +378,18 @@ class ApiClient {
     double? lat,
     double? lng,
   }) async {
-    final res = await _request('POST', '/api/me/addresses', body: {
-      'label': label,
-      'addressLine': addressLine,
-      'city': city,
-      'landmark': landmark,
-      'lat': ?lat,
-      'lng': ?lng,
-    });
+    final res = await _request(
+      'POST',
+      '/api/me/addresses',
+      body: {
+        'label': label,
+        'addressLine': addressLine,
+        'city': city,
+        'landmark': landmark,
+        'lat': ?lat,
+        'lng': ?lng,
+      },
+    );
     return SavedAddress.fromJson(res);
   }
 
@@ -362,12 +399,16 @@ class ApiClient {
     required String accountHolder,
     required String accountNumber,
   }) async {
-    final res = await _request('POST', '/api/me/bank-accounts', body: {
-      'bankName': bankName,
-      'branchName': branchName,
-      'accountHolder': accountHolder,
-      'accountNumber': accountNumber,
-    });
+    final res = await _request(
+      'POST',
+      '/api/me/bank-accounts',
+      body: {
+        'bankName': bankName,
+        'branchName': branchName,
+        'accountHolder': accountHolder,
+        'accountNumber': accountNumber,
+      },
+    );
     return BankAccount.fromJson(res);
   }
 
@@ -379,13 +420,17 @@ class ApiClient {
     required double destLng,
     bool isParcel = false,
   }) async {
-    final res = await _request('POST', '/api/rides/estimate', body: {
-      'originLat': originLat,
-      'originLng': originLng,
-      'destLat': destLat,
-      'destLng': destLng,
-      'isParcel': isParcel,
-    });
+    final res = await _request(
+      'POST',
+      '/api/rides/estimate',
+      body: {
+        'originLat': originLat,
+        'originLng': originLng,
+        'destLat': destLat,
+        'destLng': destLng,
+        'isParcel': isParcel,
+      },
+    );
     return RideEstimateResponse.fromJson(res);
   }
 
@@ -396,7 +441,8 @@ class ApiClient {
     String? vehicleType,
   }) async {
     final q = StringBuffer(
-        '/api/drivers/nearby?lat=$lat&lng=$lng&radiusKm=$radiusKm');
+      '/api/drivers/nearby?lat=$lat&lng=$lng&radiusKm=$radiusKm',
+    );
     if (vehicleType != null) q.write('&vehicleType=$vehicleType');
     final res = await _request('GET', q.toString());
     return (res['drivers'] as List<dynamic>? ?? [])
@@ -418,45 +464,63 @@ class ApiClient {
     required String paymentMethod,
     String? promoCode,
   }) async {
-    final res = await _request('POST', '/api/rides', body: {
-      'bookingMode': bookingMode,
-      'isParcel': isParcel,
-      'vehicleType': vehicleType.name,
-      'pickupAddress': pickupAddress,
-      'pickupLat': pickupLat,
-      'pickupLng': pickupLng,
-      'destinationAddress': ?destinationAddress,
-      'destLat': ?destLat,
-      'destLng': ?destLng,
-      if (parcelNote != null && parcelNote.isNotEmpty) 'parcelNote': parcelNote,
-      'paymentMethod': paymentMethod,
-      if (promoCode != null && promoCode.isNotEmpty) 'promoCode': promoCode,
-    });
+    final res = await _request(
+      'POST',
+      '/api/rides',
+      body: {
+        'bookingMode': bookingMode,
+        'isParcel': isParcel,
+        'vehicleType': vehicleType.name,
+        'pickupAddress': pickupAddress,
+        'pickupLat': pickupLat,
+        'pickupLng': pickupLng,
+        'destinationAddress': ?destinationAddress,
+        'destLat': ?destLat,
+        'destLng': ?destLng,
+        if (parcelNote != null && parcelNote.isNotEmpty)
+          'parcelNote': parcelNote,
+        'paymentMethod': paymentMethod,
+        if (promoCode != null && promoCode.isNotEmpty) 'promoCode': promoCode,
+      },
+    );
     return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
   }
 
   Future<List<ActivityBooking>> fetchBookings({String? status}) async {
-    final path =
-        status != null ? '/api/bookings?status=$status' : '/api/bookings';
+    final path = status != null
+        ? '/api/bookings?status=$status'
+        : '/api/bookings';
     final res = await _request('GET', path);
     return (res['bookings'] as List<dynamic>? ?? [])
         .map((e) => ActivityBooking.fromJson(e as Map<String, dynamic>))
         .toList();
   }
 
-  Future<ActivityBooking> cancelBooking(String bookingId,
-      {String? reason}) async {
-    final res = await _request('POST', '/api/bookings/$bookingId/cancel',
-        body: {'reason': ?reason});
+  Future<ActivityBooking> cancelBooking(
+    String bookingId, {
+    String? reason,
+  }) async {
+    final res = await _request(
+      'POST',
+      '/api/bookings/$bookingId/cancel',
+      body: {'reason': ?reason},
+    );
     return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
   }
 
-  Future<ActivityBooking> rateBooking(String bookingId, int rating,
-      {String? review}) async {
-    final res = await _request('POST', '/api/bookings/$bookingId/rate', body: {
-      'rating': rating,
-      if (review != null && review.isNotEmpty) 'review': review,
-    });
+  Future<ActivityBooking> rateBooking(
+    String bookingId,
+    int rating, {
+    String? review,
+  }) async {
+    final res = await _request(
+      'POST',
+      '/api/bookings/$bookingId/rate',
+      body: {
+        'rating': rating,
+        if (review != null && review.isNotEmpty) 'review': review,
+      },
+    );
     return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
   }
 
@@ -467,12 +531,16 @@ class ApiClient {
     required String plateNumber,
     String licenseNumber = '',
   }) async {
-    final res = await _request('POST', '/api/driver/register', body: {
-      'vehicleType': vehicleType.name,
-      'vehicleName': vehicleName,
-      'plateNumber': plateNumber,
-      'licenseNumber': licenseNumber,
-    });
+    final res = await _request(
+      'POST',
+      '/api/driver/register',
+      body: {
+        'vehicleType': vehicleType.name,
+        'vehicleName': vehicleName,
+        'plateNumber': plateNumber,
+        'licenseNumber': licenseNumber,
+      },
+    );
     return DriverProfileInfo.fromJson(res['driver'] as Map<String, dynamic>);
   }
 
@@ -481,11 +549,11 @@ class ApiClient {
     double? lat,
     double? lng,
   }) async {
-    await _request('PATCH', '/api/driver/availability', body: {
-      'isOnline': isOnline,
-      'lat': ?lat,
-      'lng': ?lng,
-    });
+    await _request(
+      'PATCH',
+      '/api/driver/availability',
+      body: {'isOnline': isOnline, 'lat': ?lat, 'lng': ?lng},
+    );
   }
 
   Future<Map<String, dynamic>> fetchDriverRequests() {
@@ -507,10 +575,15 @@ class ApiClient {
     return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
   }
 
-  Future<ActivityBooking> completeRide(String bookingId,
-      {String? paymentMethod}) async {
-    final res = await _request('POST', '/api/driver/rides/$bookingId/complete',
-        body: {'paymentMethod': ?paymentMethod});
+  Future<ActivityBooking> completeRide(
+    String bookingId, {
+    String? paymentMethod,
+  }) async {
+    final res = await _request(
+      'POST',
+      '/api/driver/rides/$bookingId/complete',
+      body: {'paymentMethod': ?paymentMethod},
+    );
     return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
   }
 
@@ -524,24 +597,30 @@ class ApiClient {
     String? promoCode,
     required List<CartItem> cartItems,
   }) async {
-    final res = await _request('POST', '/api/foods/orders', body: {
-      'restaurantId': restaurantId,
-      'deliveryAddress': deliveryAddress,
-      'deliveryLat': ?deliveryLat,
-      'deliveryLng': ?deliveryLng,
-      'paymentMethod': paymentMethod,
-      if (promoCode != null && promoCode.isNotEmpty) 'promoCode': promoCode,
-      'items': cartItems
-          .map((c) => {
+    final res = await _request(
+      'POST',
+      '/api/foods/orders',
+      body: {
+        'restaurantId': restaurantId,
+        'deliveryAddress': deliveryAddress,
+        'deliveryLat': ?deliveryLat,
+        'deliveryLng': ?deliveryLng,
+        'paymentMethod': paymentMethod,
+        if (promoCode != null && promoCode.isNotEmpty) 'promoCode': promoCode,
+        'items': cartItems
+            .map(
+              (c) => {
                 'foodItemId': c.foodItem.id,
                 'quantity': c.quantity,
                 'portion': c.portion,
                 'spiceLevel': c.spiceLevel,
                 'addonIds': c.selectedAddons.map((a) => a.id).toList(),
                 'specialInstructions': c.specialInstructions,
-              })
-          .toList(),
-    });
+              },
+            )
+            .toList(),
+      },
+    );
     return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
   }
 
@@ -555,20 +634,22 @@ class ApiClient {
     required int amountLKR,
     required String bankAccountId,
   }) {
-    return _request('POST', '/api/savings/withdraw', body: {
-      'amountLKR': amountLKR,
-      'bankAccountId': bankAccountId,
-    });
+    return _request(
+      'POST',
+      '/api/savings/withdraw',
+      body: {'amountLKR': amountLKR, 'bankAccountId': bankAccountId},
+    );
   }
 
   Future<Map<String, dynamic>> donateToCharity({
     required int amountLKR,
     required String charityId,
   }) {
-    return _request('POST', '/api/savings/donate', body: {
-      'amountLKR': amountLKR,
-      'charityId': charityId,
-    });
+    return _request(
+      'POST',
+      '/api/savings/donate',
+      body: {'amountLKR': amountLKR, 'charityId': charityId},
+    );
   }
 
   Future<PromotionalOffer> publishOffer({
@@ -580,15 +661,19 @@ class ApiClient {
     required String promoCode,
     required String description,
   }) async {
-    final res = await _request('POST', '/api/offers', body: {
-      'title': title,
-      'businessName': businessName,
-      'category': category,
-      'city': city,
-      'discountLabel': discountLabel,
-      'promoCode': promoCode,
-      'description': description,
-    });
+    final res = await _request(
+      'POST',
+      '/api/offers',
+      body: {
+        'title': title,
+        'businessName': businessName,
+        'category': category,
+        'city': city,
+        'discountLabel': discountLabel,
+        'promoCode': promoCode,
+        'description': description,
+      },
+    );
     return PromotionalOffer.fromJson(res['offer'] as Map<String, dynamic>);
   }
 
@@ -606,15 +691,19 @@ class ApiClient {
     int? deliveryTimeMins,
     int? deliveryFeeLKR,
   }) async {
-    final res = await _request('POST', '/api/merchant/restaurant', body: {
-      'claimRestaurantId': ?claimRestaurantId,
-      'name': ?name,
-      'tagline': ?tagline,
-      'city': ?city,
-      'address': ?address,
-      'deliveryTimeMins': ?deliveryTimeMins,
-      'deliveryFeeLKR': ?deliveryFeeLKR,
-    });
+    final res = await _request(
+      'POST',
+      '/api/merchant/restaurant',
+      body: {
+        'claimRestaurantId': ?claimRestaurantId,
+        'name': ?name,
+        'tagline': ?tagline,
+        'city': ?city,
+        'address': ?address,
+        'deliveryTimeMins': ?deliveryTimeMins,
+        'deliveryFeeLKR': ?deliveryFeeLKR,
+      },
+    );
     return Restaurant.fromJson(res['restaurant'] as Map<String, dynamic>);
   }
 
@@ -624,12 +713,16 @@ class ApiClient {
     int? deliveryFeeLKR,
     String? featuredPromo,
   }) async {
-    final res = await _request('PATCH', '/api/merchant/restaurant', body: {
-      'isOpen': ?isOpen,
-      'deliveryTimeMins': ?deliveryTimeMins,
-      'deliveryFeeLKR': ?deliveryFeeLKR,
-      'featuredPromo': ?featuredPromo,
-    });
+    final res = await _request(
+      'PATCH',
+      '/api/merchant/restaurant',
+      body: {
+        'isOpen': ?isOpen,
+        'deliveryTimeMins': ?deliveryTimeMins,
+        'deliveryFeeLKR': ?deliveryFeeLKR,
+        'featuredPromo': ?featuredPromo,
+      },
+    );
     return Restaurant.fromJson(res['restaurant'] as Map<String, dynamic>);
   }
 
@@ -648,22 +741,30 @@ class ApiClient {
     int largePriceDeltaLKR = 350,
     bool isSpicy = false,
   }) async {
-    final res = await _request('POST', '/api/merchant/menu', body: {
-      'name': name,
-      'category': category,
-      'description': description,
-      'priceLKR': priceLKR,
-      'largePriceDeltaLKR': largePriceDeltaLKR,
-      'isSpicy': isSpicy,
-    });
+    final res = await _request(
+      'POST',
+      '/api/merchant/menu',
+      body: {
+        'name': name,
+        'category': category,
+        'description': description,
+        'priceLKR': priceLKR,
+        'largePriceDeltaLKR': largePriceDeltaLKR,
+        'isSpicy': isSpicy,
+      },
+    );
     return Map<String, dynamic>.from(res['item'] as Map);
   }
 
   Future<void> toggleMenuItemAvailability(
-      String itemId, bool isAvailable) async {
-    await _request('PATCH', '/api/merchant/menu/$itemId/availability', body: {
-      'isAvailable': isAvailable,
-    });
+    String itemId,
+    bool isAvailable,
+  ) async {
+    await _request(
+      'PATCH',
+      '/api/merchant/menu/$itemId/availability',
+      body: {'isAvailable': isAvailable},
+    );
   }
 
   Future<List<ActivityBooking>> fetchMerchantOrders() async {
@@ -674,9 +775,14 @@ class ApiClient {
   }
 
   Future<ActivityBooking> updateMerchantOrderStatus(
-      String bookingId, String status) async {
-    final res = await _request('POST', '/api/merchant/orders/$bookingId/status',
-        body: {'status': status});
+    String bookingId,
+    String status,
+  ) async {
+    final res = await _request(
+      'POST',
+      '/api/merchant/orders/$bookingId/status',
+      body: {'status': status},
+    );
     return ActivityBooking.fromJson(res['order'] as Map<String, dynamic>);
   }
 }

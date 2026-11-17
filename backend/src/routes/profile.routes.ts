@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth.js';
+import { normalizeSriLankaPhone } from '../services/auth.service.js';
 
 export const profileRouter = Router();
 profileRouter.use(requireAuth);
@@ -85,7 +86,7 @@ async function buildFullProfile(userId: string) {
     id: u.id,
     accountId: u.account_id,
     fullName: u.full_name,
-    phone: u.phone,
+    phone: u.phone ?? '',
     email: u.email,
     role: u.role,
     memberSince: u.member_since.trim(),
@@ -143,6 +144,7 @@ profileRouter.get('/me', async (req: AuthenticatedRequest, res) => {
 const updateProfileSchema = z.object({
   fullName: z.string().min(2).max(100).optional(),
   email: z.string().email().optional().or(z.literal('')),
+  phone: z.string().min(9).max(16).optional(),
   selectedLocationId: z.string().min(2).max(80).optional(),
   notificationsEnabled: z.boolean().optional(),
   locationConsentEnabled: z.boolean().optional(),
@@ -151,19 +153,22 @@ const updateProfileSchema = z.object({
 profileRouter.patch('/me', async (req: AuthenticatedRequest, res) => {
   try {
     const data = updateProfileSchema.parse(req.body);
+    const normalizedPhone = data.phone ? normalizeSriLankaPhone(data.phone) : null;
     await query(
       `UPDATE users
        SET full_name = COALESCE($2, full_name),
            email = COALESCE($3, email),
-           selected_location_id = COALESCE($4, selected_location_id),
-           notifications_enabled = COALESCE($5, notifications_enabled),
-           location_consent_enabled = COALESCE($6, location_consent_enabled),
+           phone = COALESCE($4, phone),
+           selected_location_id = COALESCE($5, selected_location_id),
+           notifications_enabled = COALESCE($6, notifications_enabled),
+           location_consent_enabled = COALESCE($7, location_consent_enabled),
            updated_at = NOW()
        WHERE id = $1`,
       [
         req.user!.sub,
         data.fullName ?? null,
         data.email ?? null,
+        normalizedPhone,
         data.selectedLocationId ?? null,
         data.notificationsEnabled ?? null,
         data.locationConsentEnabled ?? null,

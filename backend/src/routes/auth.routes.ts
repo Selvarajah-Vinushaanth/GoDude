@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   requestOtp,
   rotateRefreshToken,
+  verifyGoogleAndIssueTokens,
   verifyOtpAndIssueTokens,
 } from '../services/auth.service.js';
 import { query } from '../db/pool.js';
@@ -25,6 +26,11 @@ const refreshSchema = z.object({
   refreshToken: z.string().min(20),
 });
 
+const googleAuthSchema = z.object({
+  idToken: z.string().min(20),
+  role: z.enum(['customer', 'driver', 'merchant']).optional(),
+});
+
 authRouter.post('/request-otp', async (req, res) => {
   try {
     const parsed = requestOtpSchema.parse(req.body);
@@ -45,6 +51,18 @@ authRouter.post('/verify-otp', async (req, res) => {
   } catch (err) {
     res.status(400).json({
       error: err instanceof Error ? err.message : 'OTP verification failed',
+    });
+  }
+});
+
+authRouter.post('/google', async (req, res) => {
+  try {
+    const parsed = googleAuthSchema.parse(req.body);
+    const result = await verifyGoogleAndIssueTokens(parsed);
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(401).json({
+      error: err instanceof Error ? err.message : 'Google authentication failed',
     });
   }
 });

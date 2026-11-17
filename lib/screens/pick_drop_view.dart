@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../components/visual_assets.dart';
+import '../l10n/app_localizations.dart';
 import '../services/api_client.dart';
 import '../services/location_service.dart';
 import '../services/socket_service.dart';
@@ -418,9 +419,33 @@ class _PickDropViewState extends State<PickDropView> {
                       child: Column(
                         children: [
                           Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Icon(Icons.circle,
-                                  size: 12, color: AppTheme.deepSky),
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Column(
+                                  children: [
+                                    const Icon(Icons.trip_origin,
+                                        size: 16, color: AppTheme.foodGreen),
+                                    if (_bookingMode == 'p2p') ...[
+                                      Container(
+                                          width: 2,
+                                          height: 10,
+                                          color: AppTheme.slate300),
+                                      const SizedBox(height: 2),
+                                      Container(
+                                          width: 2,
+                                          height: 10,
+                                          color: AppTheme.slate300),
+                                      const SizedBox(height: 2),
+                                      Container(
+                                          width: 2,
+                                          height: 10,
+                                          color: AppTheme.slate300),
+                                    ],
+                                  ],
+                                ),
+                              ),
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Column(
@@ -430,8 +455,10 @@ class _PickDropViewState extends State<PickDropView> {
                                       mainAxisAlignment:
                                           MainAxisAlignment.spaceBetween,
                                       children: [
-                                        const Text('Pickup Location',
-                                            style: TextStyle(
+                                        Text(
+                                            LocaleController.instance
+                                                .tr('pickup_point'),
+                                            style: const TextStyle(
                                                 fontSize: 10,
                                                 color: AppTheme.slate500)),
                                         InkWell(
@@ -506,20 +533,20 @@ class _PickDropViewState extends State<PickDropView> {
                             ],
                           ),
                           if (_bookingMode == 'p2p') ...[
-                            const Divider(height: 18),
+                            const Divider(height: 14),
                             Row(
                               children: [
-                                const Icon(Icons.location_on,
-                                    size: 16, color: AppTheme.savingsOrange),
-                                const SizedBox(width: 10),
+                                const Icon(Icons.place,
+                                    size: 18, color: AppTheme.savingsOrange),
+                                const SizedBox(width: 8),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      const Text(
-                                          'Destination (or tap map below)',
-                                          style: TextStyle(
+                                      Text(
+                                          '${LocaleController.instance.tr('dropoff_point')} (or tap map)',
+                                          style: const TextStyle(
                                               fontSize: 10,
                                               color: AppTheme.slate500)),
                                       if (_customDestPin != null)

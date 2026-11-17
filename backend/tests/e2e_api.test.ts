@@ -416,3 +416,16 @@ test('Merchant / Restaurant Partner API: register restaurant, add menu item, rec
 
   merchSocket.disconnect();
 });
+
+test('Islandwide bootstrap includes Jaffna and /api/auth/google validates ID tokens', async () => {
+  const boot = await api('/api/bootstrap');
+  assert.equal(boot.status, 200);
+  const locs = boot.json.locations as Array<{ id: string; city: string }>;
+  assert.ok(locs.some((l) => l.id === 'loc-jaffna' && l.city === 'Jaffna'));
+
+  const badGoogle = await api('/api/auth/google', {
+    method: 'POST',
+    body: { idToken: 'invalid_google_token_string_123456' },
+  });
+  assert.equal(badGoogle.status, 401);
+});

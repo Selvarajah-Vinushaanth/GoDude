@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/app_localizations.dart';
 import '../types/godude.dart';
 import '../theme/app_theme.dart';
 import '../utils/calculations.dart';
@@ -8,6 +9,7 @@ class HomeView extends StatefulWidget {
   final SriLankaLocation currentLocation;
   final List<SriLankaLocation> locations;
   final ValueChanged<String> onSelectLocation;
+  final VoidCallback? onDetectLiveGps;
   final List<Restaurant> restaurants;
   final List<FoodItem> foodItems;
   final List<ActivityBooking> activeBookings;
@@ -31,6 +33,7 @@ class HomeView extends StatefulWidget {
     required this.currentLocation,
     required this.locations,
     required this.onSelectLocation,
+    this.onDetectLiveGps,
     required this.restaurants,
     this.foodItems = const [],
     required this.activeBookings,
@@ -184,6 +187,8 @@ class _HomeViewState extends State<HomeView> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                         children: [
+                          const LanguageSwitcherChip(darkBackground: true),
+                          const SizedBox(width: 6),
                           // Quick Wallet Pill
                           InkWell(
                             onTap: () => widget.onOpenService(ActiveServiceView.savings),
@@ -262,9 +267,9 @@ class _HomeViewState extends State<HomeView> {
                               const Icon(Icons.location_on,
                                   size: 16, color: AppTheme.skyBlue),
                               const SizedBox(width: 4),
-                              const Text(
-                                'Deliver to ',
-                                style: TextStyle(
+                              Text(
+                                '${LocaleController.instance.tr('deliver_to')}: ',
+                                style: const TextStyle(
                                   color: AppTheme.slate300,
                                   fontSize: 11,
                                 ),
@@ -338,30 +343,67 @@ class _HomeViewState extends State<HomeView> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text(
-                                'Select Sri Lanka Location',
-                                style: TextStyle(
-                                  color: AppTheme.skyBlue,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Text(
+                                  'Select Sri Lanka Location',
+                                  style: TextStyle(
+                                    color: AppTheme.skyBlue,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (widget.onDetectLiveGps != null)
+                                      TextButton.icon(
+                                        style: TextButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 6, vertical: 2),
+                                          minimumSize: Size.zero,
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                          foregroundColor: const Color(0xFF86EFAC),
+                                        ),
+                                        onPressed: () {
+                                          widget.onDetectLiveGps!();
+                                          setState(() =>
+                                              _showLocationPicker = false);
+                                        },
+                                        icon: const Icon(Icons.my_location,
+                                            size: 13),
+                                        label: Text(
+                                          LocaleController.instance
+                                              .tr('use_live_gps'),
+                                          style: const TextStyle(fontSize: 10),
+                                        ),
+                                      ),
+                                    const SizedBox(width: 4),
+                                    IconButton(
+                                      constraints: const BoxConstraints(),
+                                      padding: EdgeInsets.zero,
+                                      icon: const Icon(Icons.close,
+                                          size: 16, color: Colors.white70),
+                                      onPressed: () {
+                                        setState(() {
+                                          _showLocationPicker = false;
+                                        });
+                                      },
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4, bottom: 4),
+                              child: Text(
+                                LocaleController.instance.tr('gps_laptop_note'),
+                                style: const TextStyle(
+                                    fontSize: 9.5, color: Colors.white54),
                               ),
-                              IconButton(
-                                constraints: const BoxConstraints(),
-                                padding: EdgeInsets.zero,
-                                icon: const Icon(Icons.close,
-                                    size: 16, color: Colors.white70),
-                                onPressed: () {
-                                  setState(() {
-                                    _showLocationPicker = false;
-                                  });
-                                },
-                              ),
-                            ],
-                          ),
+                            ),
                           const SizedBox(height: 6),
                           ConstrainedBox(
                             constraints: const BoxConstraints(maxHeight: 180),
@@ -526,8 +568,9 @@ class _HomeViewState extends State<HomeView> {
                         Color(0xFF22C55E),
                         Color(0xFF84CC16),
                       ],
-                      title: 'Food\nDelivery',
-                      actionLabel: 'Order Now →',
+                      title: LocaleController.instance.tr('service_food'),
+                      actionLabel:
+                          '${LocaleController.instance.tr('service_food_sub')} →',
                       icon: Icons.restaurant,
                       onTap: () => widget.onOpenService(ActiveServiceView.foods),
                       darkText: true,
@@ -540,8 +583,9 @@ class _HomeViewState extends State<HomeView> {
                         Color(0xFF2563EB),
                         Color(0xFF1D4ED8),
                       ],
-                      title: 'Pick &\nDrop',
-                      actionLabel: 'Courier & Parcels',
+                      title: LocaleController.instance.tr('service_pickdrop'),
+                      actionLabel:
+                          '${LocaleController.instance.tr('service_pickdrop_sub')} →',
                       icon: Icons.local_shipping,
                       onTap: () => widget.onOpenService(
                         ActiveServiceView.pickdrop,
@@ -557,8 +601,9 @@ class _HomeViewState extends State<HomeView> {
                         Color(0xFF0F294A),
                         Color(0xFF1E3A8A),
                       ],
-                      title: 'Ride\nBooking',
-                      actionLabel: 'Book a Ride →',
+                      title: LocaleController.instance.tr('service_ride'),
+                      actionLabel:
+                          '${LocaleController.instance.tr('service_ride_sub')} →',
                       icon: Icons.directions_car,
                       onTap: () => widget.onOpenService(
                         ActiveServiceView.pickdrop,
@@ -574,8 +619,9 @@ class _HomeViewState extends State<HomeView> {
                         Color(0xFFF97316),
                         Color(0xFFFB923C),
                       ],
-                      title: 'Savings &\nDeals',
-                      actionLabel: 'Save 10% Every Order',
+                      title: LocaleController.instance.tr('service_savings'),
+                      actionLabel:
+                          '${LocaleController.instance.tr('service_savings_sub')} →',
                       icon: Icons.savings,
                       onTap: () => widget.onOpenService(ActiveServiceView.savings),
                     ),

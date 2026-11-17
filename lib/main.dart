@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'components/visual_assets.dart';
+import 'l10n/app_localizations.dart';
 import 'screens/activity_view.dart';
 import 'screens/auth_view.dart';
 import 'screens/foods_view.dart';
@@ -19,6 +21,7 @@ import 'utils/calculations.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppConfig.load();
+  await LocaleController.instance.load();
   runApp(const GoDudeApp());
 }
 
@@ -32,13 +35,18 @@ class GoDudeApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'GO dUDe – Sri Lanka Super App',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme,
-      home: GoDudeRootShell(
-        apiClient: apiClient,
-      ),
+    return AnimatedBuilder(
+      animation: LocaleController.instance,
+      builder: (context, _) {
+        return MaterialApp(
+          title: 'GO dUDe – Sri Lanka Super App',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.lightTheme,
+          home: GoDudeRootShell(
+            apiClient: apiClient,
+          ),
+        );
+      },
     );
   }
 }
@@ -178,15 +186,85 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
       });
 
       _connectSocket();
+      unawaited(_detectLiveGps(silent: true));
     } catch (e) {
-      await _apiClient.clearSession();
-      if (mounted) {
+      if (e is ApiException && (e.statusCode == 401 || e.statusCode == 403)) {
+        await _apiClient.clearSession();
+        if (mounted) {
+          setState(() {
+            _authenticated = false;
+            _loadError = e.toString();
+          });
+        }
+      } else if (mounted) {
         setState(() {
-          _authenticated = false;
           _loadError = e.toString();
         });
       }
     }
+  }
+
+  Future<void> _detectLiveGps({bool silent = false}) async {
+    final fix = await _locationService.getCurrentFix();
+    if (fix == null) {
+      if (!silent) {
+        _showToast(
+            'GPS unavailable on this device. Please select your Sri Lankan city.');
+      }
+      return;
+    }
+
+    // Ignore coarse IP-based estimates (>2.5 km accuracy) on auto-detect so
+    // desktop ISP routing in Colombo doesn't override Jaffna/Kandy/Galle picks.
+    if (silent && fix.accuracyM > 2500) return;
+
+    const minLat = 5.8, maxLat = 9.95, minLng = 79.4, maxLng = 82.1;
+    if (fix.lat < minLat ||
+        fix.lat > maxLat ||
+        fix.lng < minLng ||
+        fix.lng > maxLng) {
+      if (!silent) {
+        _showToast(
+            'Location (${fix.lat.toStringAsFixed(2)}, ${fix.lng.toStringAsFixed(2)}) is outside Sri Lanka. Pick your city manually.');
+      }
+      return;
+    }
+
+    if (_locations.isEmpty || !mounted) return;
+    final gpsPoint = SriLankaLocation(
+      id: '_gps_probe',
+      name: 'GPS',
+      area: '',
+      city: '',
+      address: '',
+      lat: fix.lat,
+      lng: fix.lng,
+    );
+    SriLankaLocation nearest = _locations.first;
+    double bestKm = double.infinity;
+    for (final loc in _locations) {
+      final km = calculateRouteMetrics(gpsPoint, loc).distanceKm;
+      if (km < bestKm) {
+        bestKm = km;
+        nearest = loc;
+      }
+    }
+
+    if (!silent && fix.accuracyM > 2500) {
+      _showToast(
+          'Coarse network location detected (${nearest.city}, ±${(fix.accuracyM / 1000).toStringAsFixed(1)} km). Pick your exact city if needed.');
+    } else if (!silent) {
+      _showToast('Live GPS matched: ${nearest.name}');
+    }
+
+    setState(() {
+      _profile?.selectedLocationId = nearest.id;
+    });
+    unawaited(
+      _apiClient
+          .updateProfile(selectedLocationId: nearest.id)
+          .catchError((_) => _profile!),
+    );
   }
 
   void _connectSocket() {
@@ -432,6 +510,37 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
     }
 
     if (!_authenticated || _profile == null) {
+      if (_apiClient.hasSession && _loadError != null) {
+        return Scaffold(
+          backgroundColor: AppTheme.darkNavy,
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const GoDudeBrandLogo(size: 'lg'),
+                  const SizedBox(height: 16),
+                  Text(
+                    _loadError!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white70, fontSize: 13),
+                  ),
+                  const SizedBox(height: 16),
+                  ElevatedButton(
+                    onPressed: _bootstrap,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.skyBlue,
+                      foregroundColor: AppTheme.darkNavy,
+                    ),
+                    child: Text(LocaleController.instance.tr('retry_connection')),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
       return AuthView(
         apiClient: _apiClient,
         onAuthenticated: _loadAuthenticatedWorkspace,
@@ -665,22 +774,24 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
             children: [
               _buildBottomNavBtn(
                 tab: MainTab.home,
-                label: 'Home',
+                label: LocaleController.instance.tr('nav_home'),
                 icon: Icons.home,
               ),
               _buildBottomNavBtn(
                 tab: MainTab.activity,
-                label: 'Activity (${_activeBookings.length})',
+                label: _activeBookings.isEmpty
+                    ? LocaleController.instance.tr('nav_activity')
+                    : '${LocaleController.instance.tr('nav_activity')} (${_activeBookings.length})',
                 icon: Icons.assignment,
               ),
               _buildBottomNavBtn(
                 tab: MainTab.offers,
-                label: 'Offers',
+                label: LocaleController.instance.tr('nav_offers'),
                 icon: Icons.local_offer,
               ),
               _buildBottomNavBtn(
                 tab: MainTab.profile,
-                label: 'Profile',
+                label: LocaleController.instance.tr('nav_profile'),
                 icon: Icons.person,
               ),
             ],
@@ -814,6 +925,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
                 .updateProfile(selectedLocationId: locId)
                 .catchError((_) => _profile!);
           },
+          onDetectLiveGps: () => _detectLiveGps(silent: false),
           restaurants: _restaurants,
           foodItems: _foodItems,
           activeBookings: _activeBookings,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'components/visual_assets.dart';
+import 'l10n/app_localizations.dart';
 import 'screens/activity_view.dart';
 import 'screens/auth_view.dart';
 import 'screens/driver_mode_view.dart';
@@ -14,6 +15,7 @@ import 'types/godude.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppConfig.load();
+  await LocaleController.instance.load();
   runApp(const GoDudePartnerApp());
 }
 
@@ -27,13 +29,18 @@ class GoDudePartnerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'GO dUDe Partner – Driver & Restaurant Console',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme,
-      home: PartnerRootShell(
-        apiClient: apiClient,
-      ),
+    return AnimatedBuilder(
+      animation: LocaleController.instance,
+      builder: (context, _) {
+        return MaterialApp(
+          title: 'GO dUDe Partner – Driver & Restaurant Console',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.lightTheme,
+          home: PartnerRootShell(
+            apiClient: apiClient,
+          ),
+        );
+      },
     );
   }
 }
@@ -127,11 +134,13 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
 
       _connectSocket();
     } catch (e) {
-      await _apiClient.clearSession();
-      if (mounted) {
-        setState(() {
-          _authenticated = false;
-        });
+      if (e is ApiException && (e.statusCode == 401 || e.statusCode == 403)) {
+        await _apiClient.clearSession();
+        if (mounted) {
+          setState(() => _authenticated = false);
+        }
+      } else if (mounted) {
+        _showToast(e.toString());
       }
     }
   }
@@ -287,6 +296,7 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
               setState(() => _activeTab = PartnerTab.driver),
         );
       case PartnerTab.account:
+        final l10n = LocaleController.instance;
         return SafeArea(
           child: ListView(
             padding: const EdgeInsets.all(20),
@@ -300,7 +310,13 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const GoDudeBrandLogo(size: 'sm'),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: const [
+                        GoDudeBrandLogo(size: 'sm'),
+                        LanguageSwitcherChip(darkBackground: true),
+                      ],
+                    ),
                     const SizedBox(height: 10),
                     Text(
                       profile.fullName,
@@ -337,8 +353,8 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
                     borderRadius: BorderRadius.circular(14)),
                 leading:
                     const Icon(Icons.local_taxi, color: AppTheme.primaryBlue),
-                title: const Text('Driver Dispatch Console',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
+                title: Text(l10n.tr('driver_console'),
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
                 subtitle: Text(profile.driverProfile != null
                     ? '${profile.driverProfile!.vehicleName} (${profile.driverProfile!.plateNumber})'
                     : 'Not registered as a driver yet'),
@@ -351,8 +367,8 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
                     borderRadius: BorderRadius.circular(14)),
                 leading:
                     const Icon(Icons.storefront, color: AppTheme.foodGreen),
-                title: const Text('Restaurant Partner Console',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
+                title: Text(l10n.tr('restaurant_console'),
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
                 subtitle: const Text('Manage orders, store status & menu'),
                 onTap: () => setState(() => _activeTab = PartnerTab.restaurant),
               ),
@@ -375,7 +391,7 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
                   padding: const EdgeInsets.symmetric(vertical: 12),
                 ),
                 icon: const Icon(Icons.logout, size: 16),
-                label: const Text('Sign Out Partner Account'),
+                label: Text('${l10n.tr('sign_out')} Partner Account'),
               ),
             ],
           ),
@@ -384,6 +400,7 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
   }
 
   Widget _buildBottomNav() {
+    final l10n = LocaleController.instance;
     return Container(
       height: 64,
       decoration: const BoxDecoration(
@@ -392,10 +409,10 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
       ),
       child: Row(
         children: [
-          _navBtn(PartnerTab.driver, 'Driver', Icons.directions_car),
-          _navBtn(PartnerTab.restaurant, 'Restaurant', Icons.storefront),
-          _navBtn(PartnerTab.history, 'History', Icons.assignment),
-          _navBtn(PartnerTab.account, 'Partner', Icons.person),
+          _navBtn(PartnerTab.driver, l10n.tr('nav_driver'), Icons.directions_car),
+          _navBtn(PartnerTab.restaurant, l10n.tr('nav_restaurant'), Icons.storefront),
+          _navBtn(PartnerTab.history, l10n.tr('nav_history'), Icons.assignment),
+          _navBtn(PartnerTab.account, l10n.tr('nav_partner'), Icons.person),
         ],
       ),
     );

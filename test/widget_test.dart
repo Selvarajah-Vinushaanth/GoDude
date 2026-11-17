@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:godude_app/l10n/app_localizations.dart';
 import 'package:godude_app/main.dart';
 import 'package:godude_app/main_partner.dart';
 import 'package:godude_app/screens/auth_view.dart';
@@ -183,6 +185,8 @@ class _FakeApiClient extends ApiClient {
 }
 
 void main() {
+  SharedPreferences.setMockInitialValues({});
+
   testWidgets('GoDudeApp unauthenticated launch displays OTP Sign-In screen',
       (WidgetTester tester) async {
     await tester.pumpWidget(
@@ -369,5 +373,44 @@ void main() {
     await AppConfig.load();
     expect(AppConfig.apiBaseUrl, startsWith('http'));
     expect(AppConfig.mapTileUrl, contains('{z}'));
+  });
+
+  testWidgets('AuthView renders Google sign-in and switches EN / Tamil / Sinhala live',
+      (WidgetTester tester) async {
+    await LocaleController.instance.setLanguage(AppLanguage.en);
+    addTearDown(() {
+      LocaleController.instance.setLanguage(AppLanguage.en);
+    });
+
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AnimatedBuilder(
+          animation: LocaleController.instance,
+          builder: (_, _) => AuthView(
+            apiClient: ApiClient(),
+            onAuthenticated: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Continue with Google'), findsOneWidget);
+    expect(find.text('Continue with Mobile OTP'), findsOneWidget);
+
+    await tester.tap(find.text('தமிழ்'));
+    await tester.pumpAndSettle();
+    expect(find.text('Google மூலம் தொடரவும்'), findsOneWidget);
+
+    await tester.tap(find.text('සිං'));
+    await tester.pumpAndSettle();
+    expect(find.text('Google ගිණුමෙන් පිවිසෙන්න'), findsOneWidget);
   });
 }

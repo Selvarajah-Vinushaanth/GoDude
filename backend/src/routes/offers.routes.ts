@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth.js';
+import { getSocketIo } from '../services/dispatch.service.js';
 
 export const offersRouter = Router();
 
@@ -71,6 +72,10 @@ offersRouter.post('/', requireAuth, async (req: AuthenticatedRequest, res) => {
       ]
     );
     const o = ins.rows[0];
+    getSocketIo()?.emit('catalog:updated', {
+      reason: 'offer_created',
+      offerId: o.id,
+    });
     res.status(201).json({
       offer: {
         id: o.id,

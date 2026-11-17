@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTransaction } from '../db/pool.js';
-import { AuthenticatedRequest, requireAuth } from '../middleware/auth.js';
+import { AuthenticatedRequest, requireAuth, requireRole } from '../middleware/auth.js';
 import { getBookingByIdForApi } from '../services/bookings.service.js';
 import {
   acceptRideDispatch,
@@ -16,7 +16,7 @@ import {
 } from '../services/geo.service.js';
 
 export const driverRouter = Router();
-driverRouter.use(requireAuth);
+driverRouter.use(requireAuth, requireRole('driver', 'partner', 'admin'));
 
 const registerDriverSchema = z.object({
   vehicleType: z.enum(['bike', 'tuktuk', 'car']),

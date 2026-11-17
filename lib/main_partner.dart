@@ -67,7 +67,35 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
   bool _initializing = true;
   bool _authenticated = false;
   bool _socketConnected = false;
+  bool _upgradingDualRole = false;
   PartnerTab _activeTab = PartnerTab.driver;
+
+  bool get _canAccessDriver {
+    final role = _profile?.role;
+    return role == 'driver' || role == 'partner' || role == 'admin';
+  }
+
+  bool get _canAccessRestaurant {
+    final role = _profile?.role;
+    return role == 'merchant' || role == 'partner' || role == 'admin';
+  }
+
+  bool get _isDualPartner {
+    final role = _profile?.role;
+    return role == 'partner' || role == 'admin';
+  }
+
+  String _roleBadgeLabel(String role) {
+    switch (role) {
+      case 'merchant':
+        return 'Restaurant Partner';
+      case 'partner':
+      case 'admin':
+        return 'Dual Partner · Driver + Restaurant';
+      default:
+        return 'Driver Partner';
+    }
+  }
 
   List<SriLankaLocation> _locations = [];
   CustomerProfile? _profile;
@@ -117,7 +145,7 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
       final profile = results[0] as CustomerProfile;
       final bookings = results[1] as List<ActivityBooking>;
       final boot = results[2] as BootstrapPayload?;
-      final role = preferredRole ?? profile.role;
+      final effectiveRole = profile.role;
 
       if (!mounted) return;
       setState(() {
@@ -125,10 +153,16 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
         _profile = profile;
         _bookings = bookings;
         _authenticated = true;
-        if (role == 'merchant') {
+        if (effectiveRole == 'merchant') {
           _activeTab = PartnerTab.restaurant;
-        } else {
+        } else if (effectiveRole == 'driver') {
           _activeTab = PartnerTab.driver;
+        } else if (preferredRole == 'merchant') {
+          _activeTab = PartnerTab.restaurant;
+        } else if (effectiveRole == 'partner' || effectiveRole == 'admin') {
+          _activeTab = PartnerTab.driver;
+        } else {
+          _activeTab = PartnerTab.account;
         }
       });
 
@@ -266,9 +300,58 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
     );
   }
 
+  Future<void> _confirmAndEnableDualPartner() async {
+    final role = _profile?.role ?? 'driver';
+    final missingRoleLabel =
+        role == 'driver' ? 'Restaurant Partner' : 'Driver Partner';
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Enable Dual Partner Mode?'),
+        content: Text(
+          'Unlock $missingRoleLabel tools on this same account so you can manage both driving rides/deliveries and a restaurant from one login.\n\nIf a separate staff member runs your restaurant, we recommend creating a separate Restaurant Partner login instead.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Unlock Both'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+    setState(() => _upgradingDualRole = true);
+    try {
+      final updated = await _apiClient.enableDualPartnerRole();
+      if (!mounted) return;
+      setState(() {
+        _profile = updated;
+        _upgradingDualRole = false;
+      });
+      _showToast('Dual Partner Mode enabled! Both Driver & Restaurant tools are unlocked.');
+    } catch (e) {
+      if (mounted) {
+        setState(() => _upgradingDualRole = false);
+        _showToast(e.toString());
+      }
+    }
+  }
+
   Widget _renderTab() {
     final profile = _profile!;
-    switch (_activeTab) {
+    final resolvedTab = (_activeTab == PartnerTab.driver && !_canAccessDriver)
+        ? (_canAccessRestaurant ? PartnerTab.restaurant : PartnerTab.account)
+        : (_activeTab == PartnerTab.restaurant && !_canAccessRestaurant)
+            ? (_canAccessDriver ? PartnerTab.driver : PartnerTab.account)
+            : _activeTab;
+
+    switch (resolvedTab) {
       case PartnerTab.driver:
         return DriverModeView(
           apiClient: _apiClient,
@@ -292,8 +375,10 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
             await _apiClient.cancelBooking(id);
             await _loadPartnerWorkspace();
           },
-          onBookNewService: (_) =>
-              setState(() => _activeTab = PartnerTab.driver),
+          onBookNewService: (_) => setState(() {
+            _activeTab =
+                _canAccessDriver ? PartnerTab.driver : PartnerTab.restaurant;
+          }),
         );
       case PartnerTab.account:
         final l10n = LocaleController.instance;
@@ -318,6 +403,23 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
                       ],
                     ),
                     const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: AppTheme.skyBlue.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        _roleBadgeLabel(profile.role),
+                        style: const TextStyle(
+                          color: AppTheme.skyBlue,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
                     Text(
                       profile.fullName,
                       style: const TextStyle(
@@ -326,7 +428,7 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
                           fontWeight: FontWeight.w900),
                     ),
                     Text(
-                      '${profile.phone} · ${profile.accountId}',
+                      '${profile.phone.isNotEmpty ? profile.phone : profile.email} · ${profile.accountId}',
                       style: const TextStyle(
                           color: AppTheme.skyBlue, fontSize: 12),
                     ),
@@ -347,32 +449,87 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
                 ),
               ),
               const SizedBox(height: 16),
-              ListTile(
-                tileColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14)),
-                leading:
-                    const Icon(Icons.local_taxi, color: AppTheme.primaryBlue),
-                title: Text(l10n.tr('driver_console'),
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(profile.driverProfile != null
-                    ? '${profile.driverProfile!.vehicleName} (${profile.driverProfile!.plateNumber})'
-                    : 'Not registered as a driver yet'),
-                onTap: () => setState(() => _activeTab = PartnerTab.driver),
-              ),
-              const SizedBox(height: 10),
-              ListTile(
-                tileColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14)),
-                leading:
-                    const Icon(Icons.storefront, color: AppTheme.foodGreen),
-                title: Text(l10n.tr('restaurant_console'),
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: const Text('Manage orders, store status & menu'),
-                onTap: () => setState(() => _activeTab = PartnerTab.restaurant),
-              ),
-              const SizedBox(height: 24),
+              if (_canAccessDriver) ...[
+                ListTile(
+                  tileColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14)),
+                  leading:
+                      const Icon(Icons.local_taxi, color: AppTheme.primaryBlue),
+                  title: Text(l10n.tr('driver_console'),
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text(profile.driverProfile != null
+                      ? '${profile.driverProfile!.vehicleName} (${profile.driverProfile!.plateNumber})'
+                      : 'Not registered as a driver yet'),
+                  onTap: () => setState(() => _activeTab = PartnerTab.driver),
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (_canAccessRestaurant) ...[
+                ListTile(
+                  tileColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14)),
+                  leading:
+                      const Icon(Icons.storefront, color: AppTheme.foodGreen),
+                  title: Text(l10n.tr('restaurant_console'),
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: const Text('Manage orders, store status & menu'),
+                  onTap: () =>
+                      setState(() => _activeTab = PartnerTab.restaurant),
+                ),
+                const SizedBox(height: 10),
+              ],
+              if (!_isDualPartner &&
+                  (profile.role == 'driver' || profile.role == 'merchant')) ...[
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppTheme.slate200),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Need Both Driver & Restaurant?',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13,
+                          color: AppTheme.slate900,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        profile.role == 'driver'
+                            ? 'Own a kitchen too? Unlock Restaurant Partner tools on this account, or sign in with a separate business phone for store staff.'
+                            : 'Also deliver or drive rides yourself? Unlock Driver Partner tools on this account, or use a separate driver phone.',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppTheme.slate600,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: _upgradingDualRole
+                            ? null
+                            : _confirmAndEnableDualPartner,
+                        icon: const Icon(Icons.swap_horiz, size: 16),
+                        label: Text(
+                          _upgradingDualRole
+                              ? 'Unlocking...'
+                              : (profile.role == 'driver'
+                                  ? 'Enable Restaurant + Driver Mode'
+                                  : 'Enable Driver + Restaurant Mode'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+              const SizedBox(height: 14),
               OutlinedButton.icon(
                 onPressed: () async {
                   _socketService.disconnect();
@@ -409,8 +566,12 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
       ),
       child: Row(
         children: [
-          _navBtn(PartnerTab.driver, l10n.tr('nav_driver'), Icons.directions_car),
-          _navBtn(PartnerTab.restaurant, l10n.tr('nav_restaurant'), Icons.storefront),
+          if (_canAccessDriver)
+            _navBtn(
+                PartnerTab.driver, l10n.tr('nav_driver'), Icons.directions_car),
+          if (_canAccessRestaurant)
+            _navBtn(PartnerTab.restaurant, l10n.tr('nav_restaurant'),
+                Icons.storefront),
           _navBtn(PartnerTab.history, l10n.tr('nav_history'), Icons.assignment),
           _navBtn(PartnerTab.account, l10n.tr('nav_partner'), Icons.person),
         ],

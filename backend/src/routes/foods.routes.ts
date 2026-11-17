@@ -17,8 +17,8 @@ foodsRouter.get('/restaurants', async (req, res) => {
   const city = (req.query.city as string | undefined)?.trim();
   const rows = await query(
     city && city !== 'All'
-      ? 'SELECT * FROM restaurants WHERE city = $1 ORDER BY rating DESC, review_count DESC'
-      : 'SELECT * FROM restaurants ORDER BY rating DESC, review_count DESC',
+      ? 'SELECT * FROM restaurants WHERE is_open = TRUE AND city = $1 ORDER BY rating DESC, review_count DESC'
+      : 'SELECT * FROM restaurants WHERE is_open = TRUE ORDER BY rating DESC, review_count DESC',
     city && city !== 'All' ? [city] : []
   );
   res.json({ restaurants: rows.rows });
@@ -28,8 +28,12 @@ foodsRouter.get('/items', async (req, res) => {
   const restaurantId = (req.query.restaurantId as string | undefined)?.trim();
   const items = await query(
     restaurantId
-      ? 'SELECT * FROM food_items WHERE restaurant_id = $1 AND is_available = TRUE'
-      : 'SELECT * FROM food_items WHERE is_available = TRUE',
+      ? `SELECT fi.* FROM food_items fi
+         INNER JOIN restaurants r ON r.id = fi.restaurant_id
+         WHERE fi.restaurant_id = $1 AND fi.is_available = TRUE AND r.is_open = TRUE`
+      : `SELECT fi.* FROM food_items fi
+         INNER JOIN restaurants r ON r.id = fi.restaurant_id
+         WHERE fi.is_available = TRUE AND r.is_open = TRUE`,
     restaurantId ? [restaurantId] : []
   );
   res.json({ foodItems: items.rows });
@@ -70,11 +74,15 @@ foodsRouter.post('/orders', requireAuth, async (req: AuthenticatedRequest, res) 
         delivery_fee_lkr: number;
         delivery_time_mins: number;
         distance_km: string;
+        is_open: boolean;
       }>('SELECT * FROM restaurants WHERE id = $1', [data.restaurantId]);
 
       const restaurant = restRes.rows[0];
       if (!restaurant) {
         throw new Error('Selected restaurant not found.');
+      }
+      if (!restaurant.is_open) {
+        throw new Error(`${restaurant.name} is currently closed for new orders.`);
       }
 
       let subtotalLKR = 0;

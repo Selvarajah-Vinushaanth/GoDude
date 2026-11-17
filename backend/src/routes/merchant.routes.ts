@@ -2,13 +2,13 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { query, withTransaction } from '../db/pool.js';
-import { AuthenticatedRequest, requireAuth } from '../middleware/auth.js';
+import { AuthenticatedRequest, requireAuth, requireRole } from '../middleware/auth.js';
 import { getBookingByIdForApi } from '../services/bookings.service.js';
 import { getSocketIo } from '../services/dispatch.service.js';
 import { findNearbyDrivers } from '../services/geo.service.js';
 
 export const merchantRouter = Router();
-merchantRouter.use(requireAuth);
+merchantRouter.use(requireAuth, requireRole('merchant', 'partner', 'admin'));
 
 function mapRestaurantRow(r: Record<string, unknown>) {
   return {
@@ -130,6 +130,10 @@ merchantRouter.post('/restaurant', async (req: AuthenticatedRequest, res) => {
       return inserted.rows[0];
     });
 
+    getSocketIo()?.emit('catalog:updated', {
+      reason: 'restaurant_registered',
+      restaurantId: restaurant.id,
+    });
     res.status(201).json({ restaurant: mapRestaurantRow(restaurant) });
   } catch (err) {
     res.status(400).json({
@@ -171,7 +175,13 @@ merchantRouter.patch('/restaurant', async (req: AuthenticatedRequest, res) => {
       res.status(404).json({ error: 'No restaurant registered for this partner account.' });
       return;
     }
-    res.json({ restaurant: mapRestaurantRow(updated.rows[0]) });
+    const mapped = mapRestaurantRow(updated.rows[0]);
+    getSocketIo()?.emit('catalog:updated', {
+      reason: 'restaurant_updated',
+      restaurantId: mapped.id,
+      isOpen: mapped.isOpen,
+    });
+    res.json({ restaurant: mapped });
   } catch (err) {
     res.status(400).json({
       error: err instanceof Error ? err.message : 'Failed to update restaurant',
@@ -264,6 +274,11 @@ merchantRouter.post('/menu', async (req: AuthenticatedRequest, res) => {
     );
 
     const f = ins.rows[0];
+    getSocketIo()?.emit('catalog:updated', {
+      reason: 'menu_item_created',
+      restaurantId: f.restaurant_id,
+      itemId: f.id,
+    });
     res.status(201).json({
       item: {
         id: f.id,
@@ -302,6 +317,11 @@ merchantRouter.patch('/menu/:itemId/availability', async (req: AuthenticatedRequ
     res.status(404).json({ error: 'Menu item not found for your restaurant.' });
     return;
   }
+  getSocketIo()?.emit('catalog:updated', {
+    reason: 'menu_item_toggled',
+    itemId: upd.rows[0].id,
+    isAvailable: Boolean(upd.rows[0].is_available),
+  });
   res.json({ id: upd.rows[0].id, isAvailable: Boolean(upd.rows[0].is_available) });
 });
 

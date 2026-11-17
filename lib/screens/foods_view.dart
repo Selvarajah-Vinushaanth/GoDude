@@ -73,12 +73,19 @@ class _FoodsViewState extends State<FoodsView> {
   bool _isProcessingPayment = false;
   ActivityBooking? _confirmedReceipt;
 
-  List<String> get _popularDishes => widget.foodItems
-      .map((f) => f.category.isNotEmpty ? f.category : f.name)
-      .where((c) => c.isNotEmpty)
-      .toSet()
-      .take(10)
-      .toList();
+  List<String> get _popularDishes {
+    final openIds = widget.restaurants
+        .where((r) => r.isOpen)
+        .map((r) => r.id)
+        .toSet();
+    return widget.foodItems
+        .where((f) => openIds.contains(f.restaurantId))
+        .map((f) => f.category.isNotEmpty ? f.category : f.name)
+        .where((c) => c.isNotEmpty)
+        .toSet()
+        .take(10)
+        .toList();
+  }
 
   @override
   void initState() {
@@ -101,9 +108,11 @@ class _FoodsViewState extends State<FoodsView> {
 
   Restaurant? get _activeRestaurant {
     if (_selectedRestaurantId == null || widget.restaurants.isEmpty) return null;
-    return widget.restaurants
+    final found = widget.restaurants
         .cast<Restaurant?>()
         .firstWhere((r) => r?.id == _selectedRestaurantId, orElse: () => null);
+    if (found == null || !found.isOpen) return null;
+    return found;
   }
 
   Restaurant? get _cartRestaurant {

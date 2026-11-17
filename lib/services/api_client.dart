@@ -370,6 +370,13 @@ class ApiClient {
     return CustomerProfile.fromJson(res);
   }
 
+  Future<CustomerProfile> enableDualPartnerRole() async {
+    final res = await _request('POST', '/api/me/enable-dual-partner');
+    return CustomerProfile.fromJson(
+      Map<String, dynamic>.from(res['profile'] as Map),
+    );
+  }
+
   Future<SavedAddress> addSavedAddress({
     required String label,
     required String addressLine,

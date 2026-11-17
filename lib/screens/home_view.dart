@@ -56,15 +56,22 @@ class _HomeViewState extends State<HomeView> {
   bool _showLocationPicker = false;
   int _activeBannerIdx = 0;
 
+  Set<String> get _openRestaurantIds => widget.restaurants
+      .where((r) => r.isOpen)
+      .map((r) => r.id)
+      .toSet();
+
   List<String> get _quickFoodSearches {
+    final openIds = _openRestaurantIds;
     final fromDb = widget.foodItems
+        .where((f) => openIds.contains(f.restaurantId) && f.name.isNotEmpty)
         .map((f) => f.name)
-        .where((name) => name.isNotEmpty)
         .toSet()
         .take(8)
         .toList();
     if (fromDb.isNotEmpty) return fromDb;
     return widget.restaurants
+        .where((r) => r.isOpen)
         .expand((r) => r.cuisineTags)
         .where((t) => t.isNotEmpty)
         .toSet()
@@ -119,7 +126,9 @@ class _HomeViewState extends State<HomeView> {
         .clamp(0.0, 100.0)
         .toInt();
 
-    final trending = List<Restaurant>.from(widget.restaurants)
+    final openRestaurants =
+        widget.restaurants.where((r) => r.isOpen).toList();
+    final trending = List<Restaurant>.from(openRestaurants)
       ..sort((a, b) => b.rating.compareTo(a.rating));
 
     return SingleChildScrollView(
@@ -1008,7 +1017,7 @@ class _HomeViewState extends State<HomeView> {
                     InkWell(
                       onTap: () => widget.onOpenService(ActiveServiceView.foods),
                       child: Text(
-                        'See All (${widget.restaurants.length})',
+                        'See All (${openRestaurants.length})',
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,

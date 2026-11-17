@@ -138,6 +138,9 @@ List<MatchedRestaurantResult> searchRestaurantsByFood(
   final results = <MatchedRestaurantResult>[];
 
   for (final restaurant in restaurants) {
+    if (!restaurant.isOpen) {
+      continue;
+    }
     if (cityFilter != 'All' && restaurant.city != cityFilter) {
       continue;
     }

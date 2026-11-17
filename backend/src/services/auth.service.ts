@@ -74,6 +74,26 @@ export async function requestOtp(phoneInput: string): Promise<{
   };
 }
 
+function resolveExistingUserRole(
+  currentRole: string,
+  requestedRole?: 'customer' | 'driver' | 'merchant'
+): string {
+  if (!requestedRole || requestedRole === 'customer') {
+    return currentRole;
+  }
+  if (currentRole === 'customer') {
+    return requestedRole;
+  }
+  if (currentRole === 'partner' || currentRole === 'admin' || currentRole === requestedRole) {
+    return currentRole;
+  }
+  const registeredLabel =
+    currentRole === 'driver' ? 'Driver Partner' : 'Restaurant Partner';
+  throw new Error(
+    `This account is registered as a ${registeredLabel}. Sign in under ${registeredLabel}, use a separate phone/Google account, or enable Dual Partner Mode in Account settings.`
+  );
+}
+
 export async function verifyOtpAndIssueTokens(params: {
   phone: string;
   otp: string;
@@ -154,16 +174,15 @@ export async function verifyOtpAndIssueTokens(params: {
         [accountId, phone, defaultName, params.email?.trim() || '', role]
       );
       user = inserted.rows[0];
-    } else if (
-      params.role &&
-      (params.role === 'driver' || params.role === 'merchant') &&
-      user.role !== params.role
-    ) {
-      await client.query('UPDATE users SET role = $2, updated_at = NOW() WHERE id = $1', [
-        user.id,
-        params.role,
-      ]);
-      user = { ...user, role: params.role };
+    } else {
+      const nextRole = resolveExistingUserRole(user.role, params.role);
+      if (nextRole !== user.role) {
+        await client.query('UPDATE users SET role = $2, updated_at = NOW() WHERE id = $1', [
+          user.id,
+          nextRole,
+        ]);
+        user = { ...user, role: nextRole };
+      }
     }
 
     const session = await issueUserSession(client, user);
@@ -292,14 +311,17 @@ export async function verifyGoogleAndIssueTokens(params: {
       );
       user = inserted.rows[0];
     } else {
+      const nextRole = resolveExistingUserRole(user.role, params.role);
       await client.query(
         `UPDATE users
          SET google_id = COALESCE(google_id, $2),
              avatar_url = CASE WHEN avatar_url = '' THEN $3 ELSE avatar_url END,
+             role = $4,
              updated_at = NOW()
          WHERE id = $1`,
-        [user.id, googleId, claims.picture ?? '']
+        [user.id, googleId, claims.picture ?? '', nextRole]
       );
+      user = { ...user, role: nextRole };
     }
 
     const session = await issueUserSession(client, user);

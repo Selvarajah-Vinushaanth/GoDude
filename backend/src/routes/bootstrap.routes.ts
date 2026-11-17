@@ -17,8 +17,14 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
     ] = await Promise.all([
       query('SELECT id, name, area, city, address, lat, lng FROM locations_catalog ORDER BY name'),
       query('SELECT * FROM vehicle_types ORDER BY base_fare_lkr ASC'),
-      query('SELECT * FROM restaurants ORDER BY rating DESC, review_count DESC'),
-      query('SELECT * FROM food_items WHERE is_available = TRUE ORDER BY is_popular DESC, name ASC'),
+      query('SELECT * FROM restaurants WHERE is_open = TRUE ORDER BY rating DESC, review_count DESC'),
+      query(
+        `SELECT fi.*
+         FROM food_items fi
+         INNER JOIN restaurants r ON r.id = fi.restaurant_id
+         WHERE fi.is_available = TRUE AND r.is_open = TRUE
+         ORDER BY fi.is_popular DESC, fi.name ASC`
+      ),
       query('SELECT * FROM food_addons'),
       query('SELECT * FROM charity_organizations ORDER BY total_raised_on_platform_lkr DESC'),
       query('SELECT * FROM promotional_offers ORDER BY is_sponsored DESC, created_at DESC'),

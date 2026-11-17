@@ -13,6 +13,10 @@ import { createSocketServer } from '../src/websocket/socket.js';
 let server: http.Server;
 let ioServer: SocketIOServer;
 let baseUrl: string;
+let sharedCustomerToken = '';
+let sharedDriverToken = '';
+let sharedDriverPhone = '';
+let sharedMerchantToken = '';
 
 test.before(async () => {
   await runMigrations();
@@ -261,6 +265,11 @@ test('Full end-to-end ride hailing + GPS tracking + Eats + 10% Savings flow', as
   });
   const eatsMerchToken = eatsMerchAuth.json.accessToken as string;
 
+  sharedCustomerToken = custToken;
+  sharedDriverToken = drvToken;
+  sharedDriverPhone = drvPhone;
+  sharedMerchantToken = eatsMerchToken;
+
   const restCreate = await api('/api/merchant/restaurant', {
     method: 'POST',
     token: eatsMerchToken,
@@ -407,16 +416,7 @@ test('Merchant / Restaurant Partner API: register restaurant, add menu item, rec
   });
 
   // Customer places order at this new restaurant
-  const custPhone = `+9472${Math.floor(1000000 + Math.random() * 8999999)}`;
-  const custOtp = await api('/api/auth/request-otp', {
-    method: 'POST',
-    body: { phone: custPhone },
-  });
-  const custAuth = await api('/api/auth/verify-otp', {
-    method: 'POST',
-    body: { phone: custPhone, otp: custOtp.json.devOtp },
-  });
-  const custToken = custAuth.json.accessToken as string;
+  const custToken = sharedCustomerToken;
 
   const orderRes = await api('/api/foods/orders', {
     method: 'POST',
@@ -475,28 +475,8 @@ test('Islandwide bootstrap includes Jaffna and /api/auth/google validates ID tok
 });
 
 test('IDOR protection blocks unauthorized users from viewing other users bookings or GPS breadcrumbs', async () => {
-  const victimPhone = `+9477${Math.floor(1000000 + Math.random() * 8999999)}`;
-  const attackerPhone = `+9477${Math.floor(1000000 + Math.random() * 8999999)}`;
-
-  const otp1 = await api('/api/auth/request-otp', {
-    method: 'POST',
-    body: { phone: victimPhone },
-  });
-  const auth1 = await api('/api/auth/verify-otp', {
-    method: 'POST',
-    body: { phone: victimPhone, otp: otp1.json.devOtp, role: 'customer' },
-  });
-  const victimToken = auth1.json.accessToken as string;
-
-  const otp2 = await api('/api/auth/request-otp', {
-    method: 'POST',
-    body: { phone: attackerPhone },
-  });
-  const auth2 = await api('/api/auth/verify-otp', {
-    method: 'POST',
-    body: { phone: attackerPhone, otp: otp2.json.devOtp, role: 'customer' },
-  });
-  const attackerToken = auth2.json.accessToken as string;
+  const victimToken = sharedCustomerToken;
+  const attackerToken = sharedDriverToken;
 
   const ride = await api('/api/rides', {
     method: 'POST',
@@ -519,4 +499,168 @@ test('IDOR protection blocks unauthorized users from viewing other users booking
 
   const stolenCrumbs = await api(`/api/rides/${bookingId}/breadcrumbs`, { token: attackerToken });
   assert.equal(stolenCrumbs.status, 403);
+});
+
+test('Closed restaurants disappear from customer catalog in real time and reject new orders', async () => {
+  const merchPhone = `+9476${Math.floor(1000000 + Math.random() * 8999999)}`;
+  const merchOtp = await api('/api/auth/request-otp', {
+    method: 'POST',
+    body: { phone: merchPhone },
+  });
+  const merchAuth = await api('/api/auth/verify-otp', {
+    method: 'POST',
+    body: { phone: merchPhone, otp: merchOtp.json.devOtp, role: 'merchant' },
+  });
+  assert.equal(merchAuth.status, 200);
+  const merchToken = merchAuth.json.accessToken as string;
+
+  const regRest = await api('/api/merchant/restaurant', {
+    method: 'POST',
+    token: merchToken,
+    body: {
+      name: 'Toggle Open Kitchen',
+      city: 'Jaffna',
+      address: '15 Hospital Road, Jaffna',
+    },
+  });
+  assert.equal(regRest.status, 201);
+  const restId = (regRest.json.restaurant as { id: string }).id;
+
+  const addItem = await api('/api/merchant/menu', {
+    method: 'POST',
+    token: merchToken,
+    body: {
+      name: 'Toggle Kottu',
+      category: 'Kottu & Roti',
+      description: 'Spicy toggle test kottu',
+      priceLKR: 1100,
+    },
+  });
+  assert.equal(addItem.status, 201);
+  const itemId = (addItem.json.item as { id: string }).id;
+
+  const bootOpen = await api('/api/bootstrap');
+  assert.ok(
+    (bootOpen.json.restaurants as Array<{ id: string }>).some((r) => r.id === restId)
+  );
+  assert.ok(
+    (bootOpen.json.foodItems as Array<{ id: string }>).some((f) => f.id === itemId)
+  );
+
+  // Connect a customer socket and wait for real-time catalog:updated on store close
+  const custToken = sharedCustomerToken;
+
+  const custSocket = ioClient(baseUrl, { auth: { token: custToken } });
+  try {
+    await new Promise<void>((resolve) => custSocket.on('connect', () => resolve()));
+    const catalogUpdatedPromise = new Promise<Record<string, unknown>>((resolve) => {
+      custSocket.once('catalog:updated', (p) => resolve(p));
+    });
+
+    const closeRes = await api('/api/merchant/restaurant', {
+      method: 'PATCH',
+      token: merchToken,
+      body: { isOpen: false },
+    });
+    assert.equal(closeRes.status, 200);
+    const catalogEvent = await catalogUpdatedPromise;
+    assert.equal(catalogEvent.restaurantId, restId);
+    assert.equal(catalogEvent.isOpen, false);
+
+    // Closed restaurant + its items must NOT appear in /api/bootstrap or /api/foods/restaurants
+    const bootClosed = await api('/api/bootstrap');
+    assert.ok(
+      !(bootClosed.json.restaurants as Array<{ id: string }>).some((r) => r.id === restId)
+    );
+    assert.ok(
+      !(bootClosed.json.foodItems as Array<{ id: string }>).some((f) => f.id === itemId)
+    );
+
+    const foodsClosed = await api('/api/foods/restaurants', { token: custToken });
+    assert.equal(foodsClosed.status, 200);
+    assert.ok(
+      !(foodsClosed.json.restaurants as Array<{ id: string }>).some((r) => r.id === restId)
+    );
+
+    // Orders against closed restaurant must fail
+    const blockedOrder = await api('/api/foods/orders', {
+      method: 'POST',
+      token: custToken,
+      body: {
+        restaurantId: restId,
+        deliveryAddress: '10 Jaffna Town',
+        paymentMethod: 'Cash',
+        items: [
+          {
+            foodItemId: itemId,
+            quantity: 1,
+            portion: 'Regular',
+            spiceLevel: 'Medium Spicy',
+            addonIds: [],
+          },
+        ],
+      },
+    });
+    assert.equal(blockedOrder.status, 400);
+
+    // Re-opening restores visibility
+    const reopenRes = await api('/api/merchant/restaurant', {
+      method: 'PATCH',
+      token: merchToken,
+      body: { isOpen: true },
+    });
+    assert.equal(reopenRes.status, 200);
+    const bootReopened = await api('/api/bootstrap');
+    assert.ok(
+      (bootReopened.json.restaurants as Array<{ id: string }>).some((r) => r.id === restId)
+    );
+  } finally {
+    custSocket.disconnect();
+  }
+});
+
+test('Partner role isolation blocks driver/merchant cross-access until Dual Partner Mode is enabled', async () => {
+  const drvPhone = sharedDriverPhone;
+  const drvToken = sharedDriverToken;
+
+  // Driver cannot access Restaurant Partner routes
+  const drvToMerchant = await api('/api/merchant/restaurant', { token: drvToken });
+  assert.equal(drvToMerchant.status, 403);
+
+  // Existing Driver logging in while picking Merchant role is rejected with clear message
+  const crossOtp = await api('/api/auth/request-otp', {
+    method: 'POST',
+    body: { phone: drvPhone },
+  });
+  assert.equal(crossOtp.status, 200);
+  const crossLogin = await api('/api/auth/verify-otp', {
+    method: 'POST',
+    body: { phone: drvPhone, otp: crossOtp.json.devOtp, role: 'merchant' },
+  });
+  assert.equal(crossLogin.status, 400);
+
+  // Separate Merchant cannot access Driver Partner routes
+  const merchToken = sharedMerchantToken;
+  const merchToDriver = await api('/api/driver/requests', { token: merchToken });
+  assert.equal(merchToDriver.status, 403);
+
+  // Customer cannot self-enable Dual Partner Mode
+  const custDualAttempt = await api('/api/me/enable-dual-partner', {
+    method: 'POST',
+    token: sharedCustomerToken,
+  });
+  assert.equal(custDualAttempt.status, 403);
+
+  // Driver explicitly enables Dual Partner Mode -> now accesses both Driver and Restaurant APIs
+  const upgradeRes = await api('/api/me/enable-dual-partner', {
+    method: 'POST',
+    token: drvToken,
+  });
+  assert.equal(upgradeRes.status, 200);
+  assert.equal((upgradeRes.json.profile as { role: string }).role, 'partner');
+
+  const dualMerchant = await api('/api/merchant/restaurant', { token: drvToken });
+  assert.equal(dualMerchant.status, 200);
+  const dualDriver = await api('/api/driver/requests', { token: drvToken });
+  assert.equal(dualDriver.status, 200);
 });

@@ -100,8 +100,13 @@ const _testPlans = [
 class _FakeApiClient extends ApiClient {
   final bool authenticated;
   final String role;
+  final List<Restaurant> restaurants;
 
-  _FakeApiClient({this.authenticated = true, this.role = 'customer'});
+  _FakeApiClient({
+    this.authenticated = true,
+    this.role = 'customer',
+    this.restaurants = const [],
+  });
 
   @override
   bool get hasSession => authenticated;
@@ -116,12 +121,12 @@ class _FakeApiClient extends ApiClient {
   Future<void> clearSession() async {}
 
   @override
-  Future<BootstrapPayload> fetchBootstrap() async => const BootstrapPayload(
+  Future<BootstrapPayload> fetchBootstrap() async => BootstrapPayload(
         locations: _testLocations,
         vehicles: _testVehicles,
-        restaurants: [],
-        foodItems: [],
-        charities: [],
+        restaurants: restaurants,
+        foodItems: const [],
+        charities: const [],
         offers: _testOffers,
         membershipPlans: _testPlans,
       );
@@ -332,7 +337,7 @@ void main() {
     expect(find.text('Switch to Driver Partner Mode'), findsNothing);
   });
 
-  testWidgets('Partner App exposes Driver and Restaurant roles on auth and partner shell nav',
+  testWidgets('Partner App enforces strict role separation with opt-in Dual Partner mode',
       (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -354,10 +359,39 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
 
+    // Driver login: sees Driver tabs ONLY (no Restaurant tab)
     await tester.pumpWidget(
       GoDudePartnerApp(
-        key: const ValueKey('partner-authed'),
+        key: const ValueKey('partner-driver-only'),
         apiClient: _FakeApiClient(role: 'driver'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Driver'), findsWidgets);
+    expect(find.text('Restaurant'), findsNothing);
+    expect(find.text('History'), findsOneWidget);
+    expect(find.text('Partner'), findsOneWidget);
+
+    // Merchant login: sees Restaurant tabs ONLY (no Driver tab)
+    await tester.pumpWidget(
+      GoDudePartnerApp(
+        key: const ValueKey('partner-merchant-only'),
+        apiClient: _FakeApiClient(role: 'merchant'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Restaurant'), findsWidgets);
+    expect(find.text('Driver'), findsNothing);
+    expect(find.text('History'), findsOneWidget);
+    expect(find.text('Partner'), findsOneWidget);
+
+    // Dual Partner ('partner'): sees BOTH Driver and Restaurant tabs
+    await tester.pumpWidget(
+      GoDudePartnerApp(
+        key: const ValueKey('partner-dual-role'),
+        apiClient: _FakeApiClient(role: 'partner'),
       ),
     );
     await tester.pumpAndSettle();
@@ -366,6 +400,63 @@ void main() {
     expect(find.text('Restaurant'), findsWidgets);
     expect(find.text('History'), findsOneWidget);
     expect(find.text('Partner'), findsOneWidget);
+  });
+
+  testWidgets('Customer App hides closed restaurants (isOpen: false) and shows open ones',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    const openRest = Restaurant(
+      id: 'rest-open',
+      name: 'Open Kitchen Colombo',
+      tagline: 'Fresh Kottu',
+      city: 'Colombo',
+      address: 'Galle Rd',
+      rating: 4.8,
+      reviewCount: 40,
+      deliveryTimeMins: 20,
+      deliveryFeeLKR: 120,
+      distanceKm: 1.5,
+      isOpen: true,
+      cuisineTags: ['Sri Lankan'],
+      bannerColor: '#16A34A',
+      illustrationType: 'kottu',
+    );
+    const closedRest = Restaurant(
+      id: 'rest-closed',
+      name: 'Closed Night Kitchen',
+      tagline: 'Closed Now',
+      city: 'Colombo',
+      address: 'Duplication Rd',
+      rating: 4.9,
+      reviewCount: 99,
+      deliveryTimeMins: 25,
+      deliveryFeeLKR: 150,
+      distanceKm: 2.0,
+      isOpen: false,
+      cuisineTags: ['Seafood'],
+      bannerColor: '#0F172A',
+      illustrationType: 'seafood',
+    );
+
+    await tester.pumpWidget(
+      GoDudeApp(
+        key: const ValueKey('customer-open-filter'),
+        apiClient: _FakeApiClient(
+          restaurants: const [openRest, closedRest],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Open Kitchen Colombo'), findsOneWidget);
+    expect(find.text('Closed Night Kitchen'), findsNothing);
+    expect(find.text('See All (1)'), findsOneWidget);
   });
 
   test('AppConfig loads API_BASE_URL and MAP_TILE_URL strictly from app.env', () async {

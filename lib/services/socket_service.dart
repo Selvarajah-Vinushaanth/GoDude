@@ -1,4 +1,5 @@
 import 'package:socket_io_client/socket_io_client.dart' as io;
+
 import 'app_config.dart';
 
 class SocketService {
@@ -12,6 +13,7 @@ class SocketService {
     void Function(Map<String, dynamic> telemetry)? onBookingLocationUpdated,
     void Function(Map<String, dynamic> offer)? onDriverRideOffer,
     void Function(Map<String, dynamic> order)? onMerchantOrderNew,
+    void Function(Map<String, dynamic> event)? onCatalogUpdated,
     void Function(bool connected)? onConnectionChanged,
   }) {
     disconnect();
@@ -53,6 +55,14 @@ class SocketService {
       }
     });
 
+    socket.on('catalog:updated', (data) {
+      if (data is Map) {
+        onCatalogUpdated?.call(Map<String, dynamic>.from(data));
+      } else {
+        onCatalogUpdated?.call({});
+      }
+    });
+
     _socket = socket;
   }
 
@@ -73,18 +83,14 @@ class SocketService {
     String? bookingId,
     void Function(dynamic ack)? onAck,
   }) {
-    _socket?.emitWithAck(
-      'driver:location:update',
-      {
-        'lat': lat,
-        'lng': lng,
-        'heading': heading,
-        'speedKmh': speedKmh,
-        'accuracyM': accuracyM,
-        'bookingId': ?bookingId,
-      },
-      ack: onAck,
-    );
+    _socket?.emitWithAck('driver:location:update', {
+      'lat': lat,
+      'lng': lng,
+      'heading': heading,
+      'speedKmh': speedKmh,
+      'accuracyM': accuracyM,
+      'bookingId': ?bookingId,
+    }, ack: onAck);
   }
 
   void disconnect() {

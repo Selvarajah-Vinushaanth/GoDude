@@ -58,6 +58,8 @@ const registerRestaurantSchema = z.object({
   tagline: z.string().min(2).max(200).optional(),
   city: z.string().min(2).max(80).optional(),
   address: z.string().min(4).max(250).optional(),
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
   deliveryTimeMins: z.number().int().min(10).max(90).optional(),
   deliveryFeeLKR: z.number().int().min(0).max(1500).optional(),
   cuisineTags: z.array(z.string()).optional(),
@@ -91,12 +93,25 @@ merchantRouter.post('/restaurant', async (req: AuthenticatedRequest, res) => {
         throw new Error('name, city, and address are required to register a new restaurant.');
       }
 
+      let restLat = data.lat ?? 6.9147;
+      let restLng = data.lng ?? 79.8501;
+      if (data.lat === undefined || data.lng === undefined) {
+        const cityCoords = await client.query<{ lat: number; lng: number }>(
+          'SELECT lat, lng FROM locations_catalog WHERE LOWER(city) = LOWER($1) LIMIT 1',
+          [data.city.trim()]
+        );
+        if (cityCoords.rows[0]) {
+          restLat = Number(cityCoords.rows[0].lat);
+          restLng = Number(cityCoords.rows[0].lng);
+        }
+      }
+
       const id = `rest-${crypto.randomUUID().slice(0, 8)}`;
       const inserted = await client.query(
         `INSERT INTO restaurants (
-          id, name, tagline, city, address, delivery_time_mins, delivery_fee_lkr,
+          id, name, tagline, city, address, lat, lng, delivery_time_mins, delivery_fee_lkr,
           cuisine_tags, owner_user_id
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11)
         RETURNING *`,
         [
           id,
@@ -104,6 +119,8 @@ merchantRouter.post('/restaurant', async (req: AuthenticatedRequest, res) => {
           data.tagline?.trim() || 'Authentic Sri Lankan Kitchen on GO dUDe Eats',
           data.city.trim(),
           data.address.trim(),
+          restLat,
+          restLng,
           data.deliveryTimeMins ?? 25,
           data.deliveryFeeLKR ?? 150,
           JSON.stringify(data.cuisineTags ?? ['Sri Lankan']),

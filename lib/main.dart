@@ -280,6 +280,9 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
       onConnectionChanged: (connected) {
         if (mounted) setState(() => _socketConnected = connected);
       },
+      onCatalogUpdated: (_) {
+        unawaited(_refreshCatalog());
+      },
       onBookingStatusUpdated: (raw) {
         final updated = ActivityBooking.fromJson(raw);
         if (!mounted) return;
@@ -346,6 +349,22 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
     }
   }
 
+  Future<void> _refreshCatalog() async {
+    try {
+      final boot = await _apiClient.fetchBootstrap();
+      if (!mounted) return;
+      setState(() {
+        _locations = boot.locations;
+        _vehicles = boot.vehicles;
+        _restaurants = boot.restaurants;
+        _foodItems = boot.foodItems;
+        _charities = boot.charities;
+        _offers = boot.offers;
+        _membershipPlans = boot.membershipPlans;
+      });
+    } catch (_) {}
+  }
+
   Future<void> _refreshSavingsAndProfile() async {
     try {
       final results = await Future.wait([
@@ -402,6 +421,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
       if (service == ActiveServiceView.foods) {
         _foodSearchSeed = foodQuery ?? '';
         _foodRestaurantSeed = restaurantId;
+        unawaited(_refreshCatalog());
       } else if (service == ActiveServiceView.pickdrop) {
         _pickDropModeSeed = pickDropMode ?? 'p2p';
         _pickDropParcelSeed = isParcel ?? false;

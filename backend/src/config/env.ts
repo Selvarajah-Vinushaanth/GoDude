@@ -28,9 +28,19 @@ export const env = {
     'dev_godude_refresh_secret_replace_in_production_32chars',
   accessTokenTtl: process.env.ACCESS_TOKEN_TTL ?? '24h',
   refreshTokenTtlDays: Number(process.env.REFRESH_TOKEN_TTL_DAYS ?? 30),
-  otpMode: (process.env.OTP_MODE ?? 'log') as 'log' | 'sms',
-  smsProviderUrl: process.env.SMS_PROVIDER_URL ?? '',
-  smsProviderApiKey: process.env.SMS_PROVIDER_API_KEY ?? '',
+  otpMode: (process.env.OTP_MODE ?? 'log').trim().toLowerCase() as 'log' | 'sms',
+  smsProviderUrl: (process.env.SMS_PROVIDER_URL ?? '').trim(),
+  smsProviderApiKey: (process.env.SMS_PROVIDER_API_KEY ?? '').trim(),
+  textLkApiUrl: (
+    process.env.TEXTLK_API_URL ||
+    process.env.SMS_PROVIDER_URL ||
+    'https://app.text.lk/api/v3/sms/send'
+  ).trim(),
+  textLkApiToken: (process.env.TEXTLK_API_TOKEN || process.env.SMS_PROVIDER_API_KEY || '').trim(),
+  textLkSenderId: (process.env.TEXTLK_SENDER_ID || '').trim(),
+  textLkTimeoutMs: Math.max(2000, Number(process.env.TEXTLK_SMS_TIMEOUT_MS ?? 8000)),
+  otpResendCooldownSeconds: Math.max(0, Number(process.env.OTP_RESEND_COOLDOWN_SECONDS ?? 30)),
+  otpMaxPerHour: Math.max(1, Number(process.env.OTP_MAX_PER_HOUR ?? 10)),
   osrmBaseUrl: (process.env.OSRM_BASE_URL ?? 'https://router.project-osrm.org').replace(/\/$/, ''),
   corsOrigins: process.env.CORS_ORIGINS ?? '*',
   payhereMerchantId: process.env.PAYHERE_MERCHANT_ID ?? '',

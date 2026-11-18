@@ -1,11 +1,13 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import {
+  OtpRateLimitError,
   requestOtp,
   rotateRefreshToken,
   verifyGoogleAndIssueTokens,
   verifyOtpAndIssueTokens,
 } from '../services/auth.service.js';
+import { SmsGatewayError } from '../services/sms.service.js';
 import { query } from '../db/pool.js';
 
 export const authRouter = Router();
@@ -37,6 +39,20 @@ authRouter.post('/request-otp', async (req, res) => {
     const result = await requestOtp(parsed.phone);
     res.json({ ok: true, ...result });
   } catch (err) {
+    if (err instanceof OtpRateLimitError) {
+      if (err.retryAfterSeconds) {
+        res.setHeader('Retry-After', String(err.retryAfterSeconds));
+      }
+      res.status(err.statusCode).json({
+        error: err.message,
+        retryAfterSeconds: err.retryAfterSeconds,
+      });
+      return;
+    }
+    if (err instanceof SmsGatewayError) {
+      res.status(err.statusCode).json({ error: err.message });
+      return;
+    }
     res.status(400).json({
       error: err instanceof Error ? err.message : 'Failed to request OTP',
     });

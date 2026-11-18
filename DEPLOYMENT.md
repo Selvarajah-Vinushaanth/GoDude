@@ -72,7 +72,7 @@ nano .env
 Fill `.env` with strong secrets:
 - `POSTGRES_PASSWORD`, `REDIS_PASSWORD`
 - `JWT_ACCESS_SECRET` & `JWT_REFRESH_SECRET` (generate with `openssl rand -hex 32`)
-- `OTP_MODE=sms`, `SMS_PROVIDER_URL`, `SMS_PROVIDER_API_KEY` (e.g. Notify.lk / Dialog eSMS)
+- `OTP_MODE=sms` with Text.lk credentials (`TEXTLK_API_URL=https://app.text.lk/api/v3/sms/send`, `TEXTLK_API_TOKEN=<your_textlk_bearer_token>`, `TEXTLK_SENDER_ID=<approved_sender_id>`, `TEXTLK_SMS_TIMEOUT_MS=8000`, `OTP_RESEND_COOLDOWN_SECONDS=30`, `OTP_MAX_PER_HOUR=10`)
 - `PAYHERE_MERCHANT_ID`, `PAYHERE_MERCHANT_SECRET`
 
 Place your Cloudflare Origin certs:

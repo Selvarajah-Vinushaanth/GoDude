@@ -51,6 +51,12 @@ services:
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-change_this_access_secret_min_32_chars_long}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-change_this_refresh_secret_min_32_chars_long}
       OTP_MODE: ${OTP_MODE:-log}
+      TEXTLK_API_URL: ${TEXTLK_API_URL:-https://app.text.lk/api/v3/sms/send}
+      TEXTLK_API_TOKEN: ${TEXTLK_API_TOKEN:-}
+      TEXTLK_SENDER_ID: ${TEXTLK_SENDER_ID:-}
+      TEXTLK_SMS_TIMEOUT_MS: ${TEXTLK_SMS_TIMEOUT_MS:-8000}
+      OTP_RESEND_COOLDOWN_SECONDS: ${OTP_RESEND_COOLDOWN_SECONDS:-30}
+      OTP_MAX_PER_HOUR: ${OTP_MAX_PER_HOUR:-10}
       SMS_PROVIDER_URL: ${SMS_PROVIDER_URL:-}
       SMS_PROVIDER_API_KEY: ${SMS_PROVIDER_API_KEY:-}
       OSRM_BASE_URL: ${OSRM_BASE_URL:-https://router.project-osrm.org}

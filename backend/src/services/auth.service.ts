@@ -2,6 +2,22 @@ import crypto from 'node:crypto';
 import jwt, { SignOptions } from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { query, withTransaction } from '../db/pool.js';
+import {
+  recordLoggedOtpDelivery,
+  sendOtpSms,
+  TextLkRuntimeConfig,
+} from './sms.service.js';
+
+export class OtpRateLimitError extends Error {
+  readonly statusCode: number;
+  readonly retryAfterSeconds?: number;
+  constructor(message: string, statusCode = 429, retryAfterSeconds?: number) {
+    super(message);
+    this.name = 'OtpRateLimitError';
+    this.statusCode = statusCode;
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
 
 export interface AuthTokenPayload {
   sub: string;
@@ -33,44 +49,102 @@ export function verifyAccessToken(token: string): AuthTokenPayload {
   return jwt.verify(token, env.jwtAccessSecret) as AuthTokenPayload;
 }
 
-export async function requestOtp(phoneInput: string): Promise<{
+export async function requestOtp(
+  phoneInput: string,
+  options?: {
+    forceOtpMode?: 'log' | 'sms';
+    smsOverride?: Partial<TextLkRuntimeConfig>;
+  }
+): Promise<{
   phone: string;
   expiresInSeconds: number;
+  smsDeliveryStatus: 'sent' | 'logged';
+  smsProvider: string;
+  messageId?: string | null;
+  resendAfterSeconds: number;
   devOtp?: string;
 }> {
   const phone = normalizeSriLankaPhone(phoneInput);
+
+  // Preserve anti-abuse security: enforce per-phone resend cooldown and hourly cap
+  const rateRes = await query<{
+    hourly_count: string;
+    latest_age_seconds: number | null;
+    latest_verified: boolean | null;
+    latest_expired: boolean | null;
+  }>(
+    `SELECT
+       COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '1 hour')::text AS hourly_count,
+       EXTRACT(EPOCH FROM (NOW() - MAX(created_at))) AS latest_age_seconds,
+       (ARRAY_AGG(verified ORDER BY created_at DESC))[1] AS latest_verified,
+       (ARRAY_AGG((expires_at < NOW()) ORDER BY created_at DESC))[1] AS latest_expired
+     FROM otp_codes
+     WHERE phone = $1`,
+    [phone]
+  );
+
+  const stats = rateRes.rows[0];
+  if (Number(stats?.hourly_count ?? 0) >= env.otpMaxPerHour) {
+    throw new OtpRateLimitError(
+      'Maximum hourly OTP limit reached for this mobile number. Please try again later.',
+      429
+    );
+  }
+  if (
+    env.otpResendCooldownSeconds > 0 &&
+    stats?.latest_age_seconds !== null &&
+    stats?.latest_age_seconds !== undefined &&
+    stats.latest_verified === false &&
+    stats.latest_expired === false &&
+    stats.latest_age_seconds < env.otpResendCooldownSeconds
+  ) {
+    const waitSec = Math.max(
+      1,
+      Math.ceil(env.otpResendCooldownSeconds - Number(stats.latest_age_seconds))
+    );
+    throw new OtpRateLimitError(
+      `Please wait ${waitSec}s before requesting another OTP code.`,
+      429,
+      waitSec
+    );
+  }
+
   const otp = String(crypto.randomInt(100000, 999999));
   const otpHash = sha256(`${phone}:${otp}`);
   const expiresInSeconds = 300;
 
-  await query(
+  const insertRes = await query<{ id: string }>(
     `INSERT INTO otp_codes (phone, otp_hash, expires_at)
-     VALUES ($1, $2, NOW() + INTERVAL '5 minutes')`,
+     VALUES ($1, $2, NOW() + INTERVAL '5 minutes')
+     RETURNING id`,
     [phone, otpHash]
   );
+  const otpCodeId = insertRes.rows[0].id;
 
-  if (env.otpMode === 'sms' && env.smsProviderUrl && env.smsProviderApiKey) {
-    const resp = await fetch(env.smsProviderUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${env.smsProviderApiKey}`,
-      },
-      body: JSON.stringify({
-        to: phone,
-        message: `Your GO dUDe verification code is ${otp}. Valid for 5 minutes.`,
-      }),
-    });
-    if (!resp.ok) {
-      console.error('[Auth] SMS gateway error:', resp.status, await resp.text());
-    }
-    return { phone, expiresInSeconds };
+  const activeOtpMode = options?.forceOtpMode ?? env.otpMode;
+  if (activeOtpMode === 'sms') {
+    const smsResult = await sendOtpSms(
+      { otpCodeId, phone, otp },
+      options?.smsOverride
+    );
+    return {
+      phone,
+      expiresInSeconds,
+      smsDeliveryStatus: smsResult.status,
+      smsProvider: smsResult.provider,
+      messageId: smsResult.messageId,
+      resendAfterSeconds: env.otpResendCooldownSeconds,
+    };
   }
 
+  await recordLoggedOtpDelivery({ otpCodeId, phone });
   console.log(`[OTP] Verification code for ${phone}: ${otp}`);
   return {
     phone,
     expiresInSeconds,
+    smsDeliveryStatus: 'logged',
+    smsProvider: 'log',
+    resendAfterSeconds: env.otpResendCooldownSeconds,
     devOtp: env.nodeEnv !== 'production' ? otp : undefined,
   };
 }

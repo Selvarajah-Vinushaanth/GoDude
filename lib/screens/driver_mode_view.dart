@@ -254,7 +254,8 @@ class _DriverModeViewState extends State<DriverModeView> {
         licenseNumber: _licenseController.text.trim(),
       );
       widget.onProfileUpdated();
-      setState(() => _statusMessage = 'Driver vehicle profile saved!');
+      setState(() => _statusMessage =
+          'Driver vehicle submitted! Admin approval is required before you can go online.');
     } catch (e) {
       setState(() => _statusMessage = e.toString());
     } finally {
@@ -263,6 +264,15 @@ class _DriverModeViewState extends State<DriverModeView> {
   }
 
   Future<void> _toggleOnline(bool value) async {
+    final driverProfile = widget.profile.driverProfile;
+    if (value && driverProfile != null && !driverProfile.isApprovedForWork) {
+      setState(() {
+        _isOnline = false;
+        _statusMessage =
+            'Your driver & vehicle account is pending GoDude Admin approval. You can go online once approved.';
+      });
+      return;
+    }
     setState(() {
       _isBusy = true;
       _statusMessage = null;
@@ -774,13 +784,26 @@ class _DriverModeViewState extends State<DriverModeView> {
                                                     ? 'AVAILABLE'
                                                     : drv.driverState))
                                             : 'OFFLINE');
-                                    return GlassStatusPill(
-                                      label:
-                                          GlassStatusPill.formatDriverStateLabel(
-                                              liveState),
-                                      color:
-                                          GlassStatusPill.colorForDriverState(
-                                              liveState),
+                                    return Wrap(
+                                      spacing: 6,
+                                      runSpacing: 6,
+                                      children: [
+                                        GlassStatusPill(
+                                          label: GlassStatusPill
+                                              .formatDriverStateLabel(
+                                                  liveState),
+                                          color: GlassStatusPill
+                                              .colorForDriverState(liveState),
+                                        ),
+                                        GlassStatusPill(
+                                          label: drv.isApprovedForWork
+                                              ? 'Approval: APPROVED'
+                                              : 'Approval: PENDING ADMIN',
+                                          color: drv.isApprovedForWork
+                                              ? AppTheme.foodGreen
+                                              : const Color(0xFFD97706),
+                                        ),
+                                      ],
                                     );
                                   }),
                                 ],
@@ -789,12 +812,54 @@ class _DriverModeViewState extends State<DriverModeView> {
                           ),
                           if (hasDriverProfile)
                             Switch(
-                              value: _isOnline,
+                              value: _isOnline &&
+                                  (widget.profile.driverProfile
+                                          ?.isApprovedForWork ??
+                                      false),
                               activeThumbColor: AppTheme.foodGreen,
-                              onChanged: _isBusy ? null : _toggleOnline,
+                              onChanged: (_isBusy ||
+                                      !(widget.profile.driverProfile
+                                              ?.isApprovedForWork ??
+                                          false))
+                                  ? null
+                                  : _toggleOnline,
                             ),
                         ],
                       ),
+                      if (hasDriverProfile &&
+                          !(widget.profile.driverProfile?.isApprovedForWork ??
+                              false)) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFFBEB),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: const Color(0xFFF59E0B)
+                                  .withValues(alpha: 0.45),
+                            ),
+                          ),
+                          child: const Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.verified_user_outlined,
+                                  size: 16, color: Color(0xFFB45309)),
+                              SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Admin approval required: your vehicle & driver profile must be approved in the GoDude Admin Panel before you can go online or accept trips.',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF92400E),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       if (hasDriverProfile) ...[
                         const SizedBox(height: 6),
                         if (_lastFix != null && _gpsIssue == null)

@@ -69,13 +69,15 @@ async function applyRecalculationOnClient(
     user_id: string;
     vehicle_type: string;
     is_online: boolean;
+    is_verified: boolean;
+    vehicle_approved: boolean;
     driver_state: UnifiedDriverState;
     current_lat: number | null;
     current_lng: number | null;
     last_location_at: Date | null;
     is_location_fresh: boolean;
   }>(
-    `SELECT id, user_id, vehicle_type, is_online, driver_state,
+    `SELECT id, user_id, vehicle_type, is_online, is_verified, vehicle_approved, driver_state,
             current_lat, current_lng, last_location_at,
             (last_location_at IS NOT NULL AND last_location_at >= NOW() - ($2 || ' seconds')::interval) AS is_location_fresh
      FROM drivers
@@ -134,6 +136,9 @@ async function applyRecalculationOnClient(
     isAvailable = false;
     activeBookingId = null;
     activeServiceType = activeOffer.service_type;
+  } else if (!driver.is_verified || !driver.vehicle_approved) {
+    nextState = driver.driver_state === 'UNAVAILABLE' ? 'UNAVAILABLE' : 'OFFLINE';
+    isAvailable = false;
   } else if (!driver.is_online) {
     nextState = 'OFFLINE';
     isAvailable = false;

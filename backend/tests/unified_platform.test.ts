@@ -83,6 +83,20 @@ async function createOnlineDriver(opts: {
   const driverId = (reg.json.driver as { id: string }).id;
   assert.equal((reg.json.driver as { driverState: string }).driverState, 'OFFLINE');
 
+  const bridgeToken = signAccessToken({
+    sub: 'ADM-ALLOWLIST',
+    accountId: 'ADM-ALLOWLIST',
+    phone: '',
+    role: 'admin',
+    adminBridge: true,
+  });
+  const appr = await api(`/api/admin/drivers/${driverId}/approval`, {
+    method: 'PATCH',
+    token: bridgeToken,
+    body: { approvalStatus: 'approved' },
+  });
+  assert.equal(appr.status, 200);
+
   const avail = await api('/api/driver/availability', {
     method: 'PATCH',
     token: drv.token,

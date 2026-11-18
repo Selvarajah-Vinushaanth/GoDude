@@ -133,6 +133,20 @@ async function createOnlineDriver(params: {
   assert.equal(reg.status, 201);
   const driverId = (reg.json.driver as { id: string }).id;
 
+  const adminToken = signAccessToken({
+    sub: 'ADM-ALLOWLIST',
+    accountId: 'ADM-ALLOWLIST',
+    phone: '',
+    role: 'admin',
+    adminBridge: true,
+  });
+  const appr = await api(`/api/admin/drivers/${driverId}/approval`, {
+    method: 'PATCH',
+    token: adminToken,
+    body: { approvalStatus: 'approved' },
+  });
+  assert.equal(appr.status, 200);
+
   const avail = await api('/api/driver/availability', {
     method: 'PATCH',
     token: u.token,
@@ -246,7 +260,7 @@ test('Scenario 1 & 2: Strict vehicle category matching & centralized alias norma
 
 test('Scenario 3 & 8: Automatic GPS reverse-geocodes operating city and rejects invalid GPS or missing GPS when going online', async () => {
   const newDrv = await createUser('driver', 'No GPS Driver');
-  await api('/api/driver/register', {
+  const newDrvReg = await api('/api/driver/register', {
     method: 'POST',
     token: newDrv.token,
     body: {
@@ -254,6 +268,28 @@ test('Scenario 3 & 8: Automatic GPS reverse-geocodes operating city and rejects 
       vehicleName: 'Green Bajaj RE',
       plateNumber: `NP NG-${Math.floor(1000 + Math.random() * 8999)}`,
     },
+  });
+  const newDrvId = (newDrvReg.json.driver as { id: string }).id;
+
+  // Trying to go online BEFORE admin approval returns 403
+  const unapprovedOnline = await api('/api/driver/availability', {
+    method: 'PATCH',
+    token: newDrv.token,
+    body: { isOnline: true, lat: 9.6615, lng: 80.0255 },
+  });
+  assert.equal(unapprovedOnline.status, 403);
+
+  const adminBridgeToken = signAccessToken({
+    sub: 'ADM-ALLOWLIST',
+    accountId: 'ADM-ALLOWLIST',
+    phone: '',
+    role: 'admin',
+    adminBridge: true,
+  });
+  await api(`/api/admin/drivers/${newDrvId}/approval`, {
+    method: 'PATCH',
+    token: adminBridgeToken,
+    body: { approvalStatus: 'approved' },
   });
 
   // Trying to go online WITHOUT live GPS coordinates returns 400

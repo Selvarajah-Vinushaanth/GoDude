@@ -235,6 +235,7 @@ export async function dispatchNextDriverForBooking(
              AND is_available = TRUE
              AND driver_state = 'AVAILABLE'
              AND active_booking_id IS NULL
+             AND is_verified = TRUE
              AND vehicle_approved = TRUE
              ${vehicleCategory ? 'AND vehicle_type = $4' : ''}
              AND last_location_at IS NOT NULL
@@ -620,13 +621,14 @@ export async function acceptRideDispatch(params: {
     const driverRes = await client.query<{
       id: string;
       vehicle_type: string;
+      is_verified: boolean;
       vehicle_approved: boolean;
       is_online: boolean;
       driver_state: string;
       current_lat: number | null;
       current_lng: number | null;
     }>(
-      `SELECT id, vehicle_type, vehicle_approved, is_online, driver_state, current_lat, current_lng
+      `SELECT id, vehicle_type, is_verified, vehicle_approved, is_online, driver_state, current_lat, current_lng
        FROM drivers WHERE user_id = $1 FOR UPDATE`,
       [params.driverUserId]
     );
@@ -634,8 +636,8 @@ export async function acceptRideDispatch(params: {
     if (!driver) {
       throw new Error('Driver profile not found. Please register as a driver first.');
     }
-    if (!driver.vehicle_approved) {
-      throw new DriverUnavailableError('Driver vehicle is not approved for dispatch.');
+    if (!driver.is_verified || !driver.vehicle_approved) {
+      throw new DriverUnavailableError('Driver account is pending admin approval before accepting trips.');
     }
     if (!driver.is_online || driver.driver_state === 'OFFLINE') {
       throw new DriverUnavailableError('Driver must be online with active GPS to accept rides.');

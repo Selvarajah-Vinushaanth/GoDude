@@ -66,15 +66,37 @@ driverRouter.post('/register', async (req: AuthenticatedRequest, res) => {
         [normalizedPlate, req.user!.sub]
       );
 
-      const existing = await client.query<{ id: string }>(
-        'SELECT id FROM drivers WHERE user_id = $1 FOR UPDATE',
+      const existing = await client.query<{
+        id: string;
+        vehicle_type: string;
+        vehicle_name: string;
+        plate_number: string;
+        is_verified: boolean;
+        vehicle_approved: boolean;
+      }>(
+        `SELECT id, vehicle_type, vehicle_name, plate_number, is_verified, vehicle_approved
+         FROM drivers
+         WHERE user_id = $1 FOR UPDATE`,
         [req.user!.sub]
       );
       if (existing.rows[0]) {
+        const prev = existing.rows[0];
+        const vehicleDetailsChanged =
+          prev.vehicle_type !== canonicalVehicleType ||
+          prev.plate_number.trim().toUpperCase() !== normalizedPlate ||
+          prev.vehicle_name.trim() !== data.vehicleName.trim();
+        const keepApproved =
+          !vehicleDetailsChanged && Boolean(prev.is_verified) && Boolean(prev.vehicle_approved);
         const up = await client.query(
           `UPDATE drivers
            SET vehicle_type = $2, vehicle_name = $3, plate_number = UPPER($4),
-               license_number = $5, vehicle_approved = TRUE, updated_at = NOW()
+               license_number = $5,
+               is_verified = $6,
+               vehicle_approved = $6,
+               is_online = CASE WHEN $6 = FALSE THEN FALSE ELSE is_online END,
+               is_available = CASE WHEN $6 = FALSE THEN FALSE ELSE is_available END,
+               driver_state = CASE WHEN $6 = FALSE THEN 'OFFLINE' ELSE driver_state END,
+               updated_at = NOW()
            WHERE user_id = $1
            RETURNING *`,
           [
@@ -83,14 +105,15 @@ driverRouter.post('/register', async (req: AuthenticatedRequest, res) => {
             data.vehicleName,
             data.plateNumber,
             data.licenseNumber,
+            keepApproved,
           ]
         );
         return up.rows[0];
       }
 
       const ins = await client.query(
-        `INSERT INTO drivers (user_id, vehicle_type, vehicle_name, plate_number, license_number, driver_state, vehicle_approved)
-         VALUES ($1, $2, $3, UPPER($4), $5, 'OFFLINE', TRUE)
+        `INSERT INTO drivers (user_id, vehicle_type, vehicle_name, plate_number, license_number, driver_state, is_verified, vehicle_approved, is_online, is_available)
+         VALUES ($1, $2, $3, UPPER($4), $5, 'OFFLINE', FALSE, FALSE, FALSE, FALSE)
          RETURNING *`,
         [
           req.user!.sub,
@@ -109,7 +132,8 @@ driverRouter.post('/register', async (req: AuthenticatedRequest, res) => {
         vehicleType: driver.vehicle_type,
         vehicleName: driver.vehicle_name,
         plateNumber: driver.plate_number,
-        vehicleApproved: Boolean(driver.vehicle_approved ?? true),
+        isVerified: Boolean(driver.is_verified),
+        vehicleApproved: Boolean(driver.vehicle_approved),
         driverState: driver.driver_state ?? 'OFFLINE',
         operatingCity: driver.operating_city ?? '',
         isOnline: driver.is_online,
@@ -140,11 +164,13 @@ driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
       id: string;
       vehicle_type: string;
       driver_state: string;
+      is_verified: boolean;
+      vehicle_approved: boolean;
       current_lat: number | null;
       current_lng: number | null;
       is_location_fresh: boolean;
     }>(
-      `SELECT id, vehicle_type, driver_state, current_lat, current_lng,
+      `SELECT id, vehicle_type, driver_state, is_verified, vehicle_approved, current_lat, current_lng,
               (last_location_at IS NOT NULL AND last_location_at >= NOW() - ($2 || ' seconds')::interval) AS is_location_fresh
        FROM drivers
        WHERE user_id = $1
@@ -154,6 +180,14 @@ driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
     const existing = existingRes.rows[0];
     if (!existing) {
       res.status(404).json({ error: 'Driver profile not found' });
+      return;
+    }
+
+    if (data.isOnline && (!existing.is_verified || !existing.vehicle_approved)) {
+      res.status(403).json({
+        error:
+          'Your driver & vehicle account is pending admin approval. You can go online once approved by GoDude Admin.',
+      });
       return;
     }
 
@@ -329,18 +363,27 @@ driverRouter.post('/location', async (req: AuthenticatedRequest, res) => {
     const dRes = await query<{
       id: string;
       vehicle_type: string;
+      is_verified: boolean;
+      vehicle_approved: boolean;
       is_online: boolean;
       is_available: boolean;
       driver_state: string;
       active_booking_id: string | null;
       operating_city: string;
     }>(
-      'SELECT id, vehicle_type, is_online, is_available, driver_state, active_booking_id, operating_city FROM drivers WHERE user_id = $1',
+      'SELECT id, vehicle_type, is_verified, vehicle_approved, is_online, is_available, driver_state, active_booking_id, operating_city FROM drivers WHERE user_id = $1',
       [req.user!.sub]
     );
     const driver = dRes.rows[0];
     if (!driver) {
       res.status(404).json({ error: 'Driver profile not found' });
+      return;
+    }
+
+    if (!driver.is_verified || !driver.vehicle_approved) {
+      res.status(403).json({
+        error: 'Driver account is awaiting admin approval.',
+      });
       return;
     }
 
@@ -392,6 +435,7 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
   const dRes = await query<{
     id: string;
     vehicle_type: string;
+    is_verified: boolean;
     vehicle_approved: boolean;
     driver_state: string;
     active_booking_id: string | null;
@@ -402,7 +446,7 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
     current_lng: number | null;
     is_location_fresh: boolean;
   }>(
-    `SELECT id, vehicle_type, vehicle_approved, driver_state, active_booking_id, active_service_type, is_online, is_available,
+    `SELECT id, vehicle_type, is_verified, vehicle_approved, driver_state, active_booking_id, active_service_type, is_online, is_available,
             current_lat, current_lng,
             (last_location_at IS NOT NULL AND last_location_at >= NOW() - ($2 || ' seconds')::interval) AS is_location_fresh
      FROM drivers WHERE user_id = $1`,
@@ -414,12 +458,27 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
     return;
   }
 
+  // Unapproved drivers must wait for Admin verification before receiving dispatches
+  if (!driver.is_verified || !driver.vehicle_approved) {
+    res.json({
+      offers: [],
+      activeTrip: null,
+      driverState: driver.driver_state,
+      isVerified: Boolean(driver.is_verified),
+      vehicleApproved: Boolean(driver.vehicle_approved),
+      activeBookingId: null,
+      activeServiceType: null,
+    });
+    return;
+  }
+
   // If this driver is AVAILABLE with valid fresh GPS and a compatible unassigned Searching booking currently has 0 active offers,
   // run the atomic single-driver sequential dispatcher on those bookings.
   if (
     driver.is_online &&
     driver.is_available &&
     driver.driver_state === 'AVAILABLE' &&
+    driver.is_verified &&
     driver.vehicle_approved &&
     driver.is_location_fresh &&
     driver.current_lat !== null &&

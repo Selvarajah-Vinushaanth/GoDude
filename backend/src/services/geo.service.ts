@@ -746,6 +746,7 @@ export async function findNearbyDrivers(params: {
        AND d.is_available = TRUE
        AND d.driver_state = 'AVAILABLE'
        AND d.active_booking_id IS NULL
+       AND d.is_verified = TRUE
        AND d.vehicle_approved = TRUE
        AND d.current_geom IS NOT NULL
        AND d.current_lat IS NOT NULL

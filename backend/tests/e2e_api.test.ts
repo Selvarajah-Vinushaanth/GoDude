@@ -50,6 +50,22 @@ async function approveRestaurant(restaurantId: string): Promise<void> {
   assert.equal(res.status, 200);
 }
 
+async function approveDriver(driverId: string): Promise<void> {
+  const bridgeToken = signAccessToken({
+    sub: 'ADM-ALLOWLIST',
+    accountId: 'ADM-ALLOWLIST',
+    phone: '',
+    role: 'admin',
+    adminBridge: true,
+  });
+  const res = await api(`/api/admin/drivers/${driverId}/approval`, {
+    method: 'PATCH',
+    token: bridgeToken,
+    body: { approvalStatus: 'approved' },
+  });
+  assert.equal(res.status, 200);
+}
+
 test.before(async () => {
   await runMigrations();
   await runCatalogSeed();
@@ -143,7 +159,7 @@ test('Full end-to-end ride hailing + GPS tracking + Eats + 10% Savings flow', as
   assert.equal(drvAuth.status, 200);
   const drvToken = drvAuth.json.accessToken as string;
 
-  // 4. Register Driver & go online at Kollupitiya
+  // 4. Register Driver -> blocked from going online until approved by Admin -> then goes online
   const drvReg = await api('/api/driver/register', {
     method: 'POST',
     token: drvToken,
@@ -155,6 +171,18 @@ test('Full end-to-end ride hailing + GPS tracking + Eats + 10% Savings flow', as
     },
   });
   assert.equal(drvReg.status, 201);
+  const regDriverObj = drvReg.json.driver as { id: string; isVerified: boolean; vehicleApproved: boolean };
+  assert.equal(regDriverObj.isVerified, false);
+  assert.equal(regDriverObj.vehicleApproved, false);
+
+  const blockedOnline = await api('/api/driver/availability', {
+    method: 'PATCH',
+    token: drvToken,
+    body: { isOnline: true, lat: 6.915, lng: 79.8505 },
+  });
+  assert.equal(blockedOnline.status, 403);
+
+  await approveDriver(regDriverObj.id);
 
   const onlineRes = await api('/api/driver/availability', {
     method: 'PATCH',
@@ -732,6 +760,7 @@ test('Driver registration without licenseNumber, location search/reverse geocode
     },
   });
   assert.equal(drvRegEmptyLicense.status, 201);
+  await approveDriver((drvRegEmptyLicense.json.driver as { id: string }).id);
 
   // Ensure driver is online at Kollupitiya
   await api('/api/driver/availability', {
@@ -923,7 +952,7 @@ test('Driver registration without licenseNumber, location search/reverse geocode
   assert.equal(shortMenuRes.status, 201);
 
   // 7. Jaffna Customer books a 'car' ride while 1 matching 'car' Driver is online -> matched & accepted
-  await api('/api/driver/register', {
+  const jaffnaDrvReg = await api('/api/driver/register', {
     method: 'POST',
     token: drvToken,
     body: {
@@ -933,6 +962,8 @@ test('Driver registration without licenseNumber, location search/reverse geocode
       licenseNumber: '',
     },
   });
+  assert.equal(jaffnaDrvReg.status, 201);
+  await approveDriver((jaffnaDrvReg.json.driver as { id: string }).id);
   await api('/api/driver/availability', {
     method: 'PATCH',
     token: drvToken,
@@ -1000,7 +1031,7 @@ test('Passenger Ride Scenarios B, C, D, E, F: rejection & reassignment, timeout 
   assert.equal(drv2Auth.status, 200);
   const drv2Token = drv2Auth.json.accessToken as string;
 
-  await api('/api/driver/register', {
+  const drv2BikeReg = await api('/api/driver/register', {
     method: 'POST',
     token: drv2Token,
     body: {
@@ -1010,9 +1041,10 @@ test('Passenger Ride Scenarios B, C, D, E, F: rejection & reassignment, timeout 
       licenseNumber: 'NP998877',
     },
   });
+  await approveDriver((drv2BikeReg.json.driver as { id: string }).id);
 
   // Put Driver 1 closer (9.6615, 80.0255) with 'bike' and Driver 2 slightly further (9.72, 80.08 ~ 8.8km away) with 'bike'
-  await api('/api/driver/register', {
+  const drv1BikeReg = await api('/api/driver/register', {
     method: 'POST',
     token: drv1Token,
     body: {
@@ -1022,6 +1054,7 @@ test('Passenger Ride Scenarios B, C, D, E, F: rejection & reassignment, timeout 
       licenseNumber: 'NP112233',
     },
   });
+  await approveDriver((drv1BikeReg.json.driver as { id: string }).id);
   await api('/api/driver/availability', {
     method: 'PATCH',
     token: drv1Token,
@@ -1227,7 +1260,7 @@ test('Passenger Ride Scenarios B, C, D, E, F: rejection & reassignment, timeout 
   assert.equal((cancelAfterAssign.json.booking as { paymentStatus: string }).paymentStatus, 'Refunded');
 
   // Put both drivers at the same spot & same vehicle type ('tuktuk'), then test concurrent acceptance
-  await api('/api/driver/register', {
+  const r1Tuk = await api('/api/driver/register', {
     method: 'POST',
     token: drv1Token,
     body: {
@@ -1237,7 +1270,8 @@ test('Passenger Ride Scenarios B, C, D, E, F: rejection & reassignment, timeout 
       licenseNumber: '',
     },
   });
-  await api('/api/driver/register', {
+  await approveDriver((r1Tuk.json.driver as { id: string }).id);
+  const r2Tuk = await api('/api/driver/register', {
     method: 'POST',
     token: drv2Token,
     body: {
@@ -1247,6 +1281,7 @@ test('Passenger Ride Scenarios B, C, D, E, F: rejection & reassignment, timeout 
       licenseNumber: '',
     },
   });
+  await approveDriver((r2Tuk.json.driver as { id: string }).id);
   await api('/api/driver/availability', {
     method: 'PATCH',
     token: drv1Token,

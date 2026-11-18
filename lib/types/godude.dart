@@ -104,10 +104,13 @@ class DriverProfileInfo {
   final String driverState;
   final String? activeBookingId;
   final String? activeServiceType;
+  final bool isVerified;
   final bool vehicleApproved;
   final String? operatingCity;
   final double rating;
   final int totalTrips;
+
+  bool get isApprovedForWork => isVerified && vehicleApproved;
 
   DriverProfileInfo({
     required this.id,
@@ -119,7 +122,8 @@ class DriverProfileInfo {
     this.driverState = 'OFFLINE',
     this.activeBookingId,
     this.activeServiceType,
-    this.vehicleApproved = true,
+    this.isVerified = false,
+    this.vehicleApproved = false,
     this.operatingCity,
     required this.rating,
     required this.totalTrips,
@@ -136,7 +140,8 @@ class DriverProfileInfo {
         driverState: json['driverState'] as String? ?? 'OFFLINE',
         activeBookingId: json['activeBookingId'] as String?,
         activeServiceType: json['activeServiceType'] as String?,
-        vehicleApproved: json['vehicleApproved'] as bool? ?? true,
+        isVerified: json['isVerified'] as bool? ?? (json['vehicleApproved'] as bool? ?? false),
+        vehicleApproved: json['vehicleApproved'] as bool? ?? false,
         operatingCity: json['operatingCity'] as String?,
         rating: (json['rating'] as num?)?.toDouble() ?? 4.9,
         totalTrips: (json['totalTrips'] as num?)?.toInt() ?? 0,

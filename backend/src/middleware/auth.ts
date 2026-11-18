@@ -37,6 +37,16 @@ export function requireRole(...allowedRoles: string[]) {
       return;
     }
 
+    // Signed Admin Panel bridge JWTs are minted exclusively with shared JWT_ACCESS_SECRET
+    if (
+      req.user.adminBridge === true &&
+      req.user.role === 'admin' &&
+      allowedRoles.includes('admin')
+    ) {
+      next();
+      return;
+    }
+
     try {
       const userRes = await query<{ role: string }>(
         'SELECT role FROM users WHERE id = $1 LIMIT 1',

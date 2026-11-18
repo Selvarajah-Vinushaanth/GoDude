@@ -8,6 +8,7 @@ export interface AuthTokenPayload {
   accountId: string;
   phone: string;
   role: string;
+  adminBridge?: boolean;
 }
 
 export function normalizeSriLankaPhone(raw: string): string {

@@ -5,6 +5,7 @@ import { AuthenticatedRequest, requireAuth, requireRole } from '../middleware/au
 import { getBookingByIdForApi } from '../services/bookings.service.js';
 import { recalculateDriverAvailability } from '../services/availability.service.js';
 import { cancelBooking, getSocketIo } from '../services/dispatch.service.js';
+import { removeDriverFromGeoIndex } from '../services/geo.service.js';
 
 export const adminRouter = Router();
 adminRouter.use(requireAuth, requireRole('admin', 'partner'));
@@ -261,14 +262,29 @@ const approvalSchema = z.object({
 adminRouter.patch('/restaurants/:id/approval', async (req: AuthenticatedRequest, res) => {
   try {
     const data = approvalSchema.parse(req.body);
-    const upd = await query(
+    const upd = await query<{
+      id: string;
+      name: string;
+      owner_user_id: string | null;
+      approval_status: string;
+      rejection_reason: string | null;
+      commission_pct: string;
+      is_open: boolean;
+      store_status: string;
+    }>(
       `UPDATE restaurants
        SET approval_status = $2,
-           rejection_reason = COALESCE($3, rejection_reason),
+           rejection_reason = CASE
+             WHEN $3::text IS NOT NULL THEN $3
+             WHEN $2 = 'approved' THEN NULL
+             ELSE rejection_reason
+           END,
            commission_pct = COALESCE($4, commission_pct),
+           is_open = CASE WHEN $2 IN ('rejected', 'suspended') THEN FALSE ELSE is_open END,
+           store_status = CASE WHEN $2 IN ('rejected', 'suspended') THEN 'CLOSED' ELSE store_status END,
            updated_at = NOW()
        WHERE id = $1
-       RETURNING id, name, approval_status, rejection_reason, commission_pct, is_open, store_status`,
+       RETURNING id, name, owner_user_id, approval_status, rejection_reason, commission_pct, is_open, store_status`,
       [
         String(req.params.id),
         data.approvalStatus,
@@ -280,15 +296,97 @@ adminRouter.patch('/restaurants/:id/approval', async (req: AuthenticatedRequest,
       res.status(404).json({ error: 'Restaurant not found.' });
       return;
     }
+    const r = upd.rows[0];
     getSocketIo()?.emit('catalog:updated', {
       reason: 'admin_restaurant_approval',
-      restaurantId: upd.rows[0].id,
-      approvalStatus: upd.rows[0].approval_status,
+      restaurantId: r.id,
+      approvalStatus: r.approval_status,
+      isOpen: Boolean(r.is_open),
     });
-    res.json({ restaurant: upd.rows[0] });
+    if (r.owner_user_id) {
+      getSocketIo()?.to(`user:${r.owner_user_id}`).emit('restaurant:approval:updated', {
+        restaurantId: r.id,
+        approvalStatus: r.approval_status,
+        isOpen: Boolean(r.is_open),
+      });
+    }
+    res.json({ restaurant: r });
   } catch (err) {
     res.status(400).json({
       error: err instanceof Error ? err.message : 'Failed to update restaurant approval',
+    });
+  }
+});
+
+const driverApprovalSchema = z.object({
+  approvalStatus: z.enum(['approved', 'rejected', 'pending']),
+  reason: z.string().max(400).optional(),
+});
+
+adminRouter.patch('/drivers/:id/approval', async (req: AuthenticatedRequest, res) => {
+  try {
+    const data = driverApprovalSchema.parse(req.body);
+    const driverId = String(req.params.id);
+    const isApproved = data.approvalStatus === 'approved';
+
+    const upd = await query<{
+      id: string;
+      user_id: string;
+      vehicle_type: string;
+      is_verified: boolean;
+      vehicle_approved: boolean;
+      is_online: boolean;
+      is_available: boolean;
+      driver_state: string;
+    }>(
+      `UPDATE drivers
+       SET is_verified = $2,
+           vehicle_approved = $2,
+           is_online = CASE WHEN $2 = FALSE THEN FALSE ELSE is_online END,
+           is_available = CASE WHEN $2 = FALSE THEN FALSE ELSE is_available END,
+           driver_state = CASE
+             WHEN $3 = 'rejected' THEN 'UNAVAILABLE'
+             WHEN $2 = FALSE THEN 'OFFLINE'
+             WHEN driver_state = 'UNAVAILABLE' THEN CASE WHEN is_online THEN 'AVAILABLE' ELSE 'OFFLINE' END
+             ELSE driver_state
+           END,
+           last_state_changed_at = NOW(),
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING id, user_id, vehicle_type, is_verified, vehicle_approved, is_online, is_available, driver_state`,
+      [driverId, isApproved, data.approvalStatus]
+    );
+
+    const drv = upd.rows[0];
+    if (!drv) {
+      res.status(404).json({ error: 'Driver not found.' });
+      return;
+    }
+
+    if (!isApproved) {
+      await removeDriverFromGeoIndex(drv.id, drv.vehicle_type).catch(() => {});
+    }
+
+    const socketPayload = {
+      driverId: drv.id,
+      isVerified: Boolean(drv.is_verified),
+      vehicleApproved: Boolean(drv.vehicle_approved),
+      isOnline: Boolean(drv.is_online),
+      isAvailable: Boolean(drv.is_available),
+      driverState: drv.driver_state,
+      approvalStatus: data.approvalStatus,
+      reason: data.reason ?? null,
+      updatedAt: new Date().toISOString(),
+    };
+    const io = getSocketIo();
+    io?.to(`driver:${drv.id}`).emit('driver:availability:updated', socketPayload);
+    io?.to(`user:${drv.user_id}`).emit('driver:availability:updated', socketPayload);
+    io?.to('admin:operations').emit('admin:driver:updated', socketPayload);
+
+    res.json({ driver: socketPayload });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to update driver approval',
     });
   }
 });

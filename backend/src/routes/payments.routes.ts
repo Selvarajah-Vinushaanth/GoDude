@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { env } from '../config/env.js';
 import { withTransaction } from '../db/pool.js';
 import { getBookingByIdForApi } from '../services/bookings.service.js';
-import { getSocketIo } from '../services/dispatch.service.js';
+import { dispatchNextDriverForBooking, getSocketIo } from '../services/dispatch.service.js';
 import { notifyUser } from '../services/notification.service.js';
 
 export const paymentsRouter = Router();
@@ -151,11 +151,15 @@ paymentsRouter.post('/payhere/notify', async (req, res) => {
       return {
         deduplicated: false,
         customerId: booking.customer_id,
+        serviceType: booking.service_type,
         status: verified ? 'verified' : 'failed',
       };
     });
 
     if (!outcome.deduplicated && outcome.customerId) {
+      if (outcome.status === 'verified' && outcome.serviceType === 'Parcel Delivery') {
+        await dispatchNextDriverForBooking(order_id).catch(() => {});
+      }
       const apiBooking = await getBookingByIdForApi(order_id);
       if (apiBooking) {
         getSocketIo()?.to(`booking:${order_id}`).emit('booking:status:updated', apiBooking);

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../components/visual_assets.dart';
+import '../services/api_client.dart';
 import '../theme/app_theme.dart';
 import '../types/godude.dart';
 import '../utils/calculations.dart';
@@ -8,12 +9,14 @@ import '../utils/calculations.dart';
 class ActivityView extends StatefulWidget {
   final List<ActivityBooking> bookings;
   final SriLankaLocation? currentLocation;
+  final ApiClient? apiClient;
   final ValueChanged<String> onCancelBooking;
   final Future<void> Function(String bookingId)? onRetryDispatch;
   final void Function(String bookingId, int rating)? onRateBooking;
   final void Function(String bookingId, int rating, {int? restaurantRating})?
       onRateFoodBooking;
   final ValueChanged<ActivityBooking>? onReorderFoodOrder;
+  final ValueChanged<ActivityBooking>? onRebookParcelOrder;
   final Future<void> Function()? onRefreshBookings;
   final Function(ActiveServiceView service) onBookNewService;
   final bool isPartnerMode;
@@ -22,11 +25,13 @@ class ActivityView extends StatefulWidget {
     super.key,
     required this.bookings,
     this.currentLocation,
+    this.apiClient,
     required this.onCancelBooking,
     this.onRetryDispatch,
     this.onRateBooking,
     this.onRateFoodBooking,
     this.onReorderFoodOrder,
+    this.onRebookParcelOrder,
     this.onRefreshBookings,
     required this.onBookNewService,
     this.isPartnerMode = false,
@@ -40,11 +45,28 @@ class _ActivityViewState extends State<ActivityView> {
   String _filter = 'all'; // 'all' | 'active' | 'completed' | 'cancelled'
   String? _contactToast;
   final Map<String, int> _selectedRestaurantRatings = {};
+  final Map<String, Map<String, dynamic>> _parcelOtpCache = {};
+
+  Future<void> _loadParcelOtps(String bookingId) async {
+    final api = widget.apiClient;
+    if (api == null) return;
+    try {
+      final codes = await api.fetchParcelSecurityCodes(bookingId);
+      if (mounted) {
+        setState(() => _parcelOtpCache[bookingId] = codes);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _contactToast = e.toString());
+      }
+    }
+  }
 
   bool _isBookingActive(ActivityBooking b) {
     return b.status != 'Delivered' &&
         b.status != 'Completed' &&
-        b.status != 'Cancelled';
+        b.status != 'Cancelled' &&
+        b.status != 'Returned to Sender';
   }
 
   int _effectiveProgressStep(ActivityBooking b) {
@@ -471,6 +493,83 @@ class _ActivityViewState extends State<ActivityView> {
                               ),
                             ),
 
+                            if (b.serviceType == 'Parcel Delivery' &&
+                                b.parcelDetails != null) ...[
+                              const SizedBox(height: 10),
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.slate50,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: AppTheme.slate200),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Parcel: ${b.parcelDetails!['parcelCategory']} · ${b.parcelDetails!['parcelCount']}x · ${b.parcelDetails!['weightKg']} kg${b.parcelDetails!['isFragile'] == true ? " · FRAGILE" : ""}',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppTheme.slate900,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      'Sender: ${b.parcelDetails!['senderName']} (${b.parcelDetails!['senderPhone']})',
+                                      style: const TextStyle(
+                                          fontSize: 10,
+                                          color: AppTheme.slate700),
+                                    ),
+                                    Text(
+                                      'Recipient: ${b.parcelDetails!['recipientName']} (${b.parcelDetails!['recipientPhone']})',
+                                      style: const TextStyle(
+                                          fontSize: 10,
+                                          color: AppTheme.slate700),
+                                    ),
+                                    if (b.parcelDetails!['failureReason'] !=
+                                        null)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 4),
+                                        child: Text(
+                                          'Delivery Note: ${b.parcelDetails!['failureReason']}',
+                                          style: const TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.red,
+                                          ),
+                                        ),
+                                      ),
+                                    if (isActive &&
+                                        !widget.isPartnerMode &&
+                                        widget.apiClient != null) ...[
+                                      const SizedBox(height: 6),
+                                      if (_parcelOtpCache[b.id] != null)
+                                        Text(
+                                          'Pickup OTP: ${_parcelOtpCache[b.id]!['pickupOtp']}  ·  Delivery OTP: ${_parcelOtpCache[b.id]!['deliveryOtp']}',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w900,
+                                            color: AppTheme.primaryBlue,
+                                          ),
+                                        )
+                                      else
+                                        TextButton.icon(
+                                          onPressed: () =>
+                                              _loadParcelOtps(b.id),
+                                          icon: const Icon(Icons.lock_outline,
+                                              size: 14),
+                                          label: const Text(
+                                            'View Pickup & Delivery OTPs',
+                                            style: TextStyle(fontSize: 11),
+                                          ),
+                                        ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ],
+
                             if (b.serviceType == 'Food Delivery' &&
                                 b.foodLineItems.isNotEmpty) ...[
                               const SizedBox(height: 10),
@@ -723,8 +822,15 @@ class _ActivityViewState extends State<ActivityView> {
                                   ),
                                 ),
                               ],
-                              if (!(b.serviceType == 'Food Delivery' &&
-                                  b.status == 'On the Way')) ...[
+                              if (!((b.serviceType == 'Food Delivery' &&
+                                      b.status == 'On the Way') ||
+                                  (b.serviceType == 'Parcel Delivery' &&
+                                      [
+                                        'On the Way',
+                                        'Delivery Failed',
+                                        'Return Initiated',
+                                        'Returned to Sender',
+                                      ].contains(b.status)))) ...[
                                 const SizedBox(height: 10),
                                 OutlinedButton(
                                   onPressed: () => widget.onCancelBooking(b.id),
@@ -848,6 +954,20 @@ class _ActivityViewState extends State<ActivityView> {
                                 onPressed: () => widget.onReorderFoodOrder!(b),
                                 icon: const Icon(Icons.replay, size: 15),
                                 label: const Text('Order Again'),
+                              ),
+                            ],
+                            if ((b.status == 'Delivered' ||
+                                    b.status == 'Returned to Sender') &&
+                                !widget.isPartnerMode &&
+                                b.serviceType == 'Parcel Delivery' &&
+                                widget.onRebookParcelOrder != null) ...[
+                              const SizedBox(height: 10),
+                              OutlinedButton.icon(
+                                onPressed: () =>
+                                    widget.onRebookParcelOrder!(b),
+                                icon: const Icon(Icons.local_shipping_outlined,
+                                    size: 15),
+                                label: const Text('Rebook Parcel'),
                               ),
                             ],
 

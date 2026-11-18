@@ -396,26 +396,250 @@ class _DriverModeViewState extends State<DriverModeView> {
   Future<void> _advanceTrip(String action) async {
     final trip = _activeTrip;
     if (trip == null) return;
+    final isStructuredParcel =
+        trip.serviceType == 'Parcel Delivery' && trip.parcelDetails != null;
+
+    if (isStructuredParcel && action == 'start') {
+      await _promptAndConfirmParcelPickup(trip);
+      return;
+    }
+    if (isStructuredParcel && action == 'complete') {
+      await _promptAndCompleteParcelDelivery(trip);
+      return;
+    }
+    if (isStructuredParcel && action == 'fail') {
+      await _promptAndReportParcelFailure(trip);
+      return;
+    }
+
     setState(() => _isBusy = true);
     try {
       ActivityBooking updated;
       if (action == 'arrive') {
         updated = await widget.apiClient.arriveRide(trip.id);
+      } else if (action == 'arrived_dest') {
+        updated = await widget.apiClient.markParcelArrivedDestination(trip.id);
+      } else if (action == 'return_complete') {
+        updated = await widget.apiClient.completeParcelReturn(trip.id);
       } else if (action == 'start') {
         updated = await widget.apiClient.startRide(trip.id);
       } else {
         updated = await widget.apiClient.completeRide(trip.id);
       }
-      final isDone =
-          updated.status == 'Completed' || updated.status == 'Delivered';
+      final isDone = updated.status == 'Completed' ||
+          updated.status == 'Delivered' ||
+          updated.status == 'Returned to Sender' ||
+          updated.status == 'Delivery Failed';
       setState(() {
         _activeTrip = isDone ? null : updated;
         _statusMessage = isDone
-            ? '${updated.serviceType} ${updated.id} completed! Fare: LKR ${formatLKR(updated.totalPaidLKR)}'
+            ? '${updated.serviceType} ${updated.id} updated: ${updated.status} · Fare: LKR ${formatLKR(updated.totalPaidLKR)}'
             : 'Status updated: ${updated.status}';
       });
     } catch (e) {
-      setState(() => _statusMessage = e.toString());
+      setState(() => _statusMessage = e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _promptAndConfirmParcelPickup(ActivityBooking trip) async {
+    final otpCtrl = TextEditingController();
+    final condCtrl = TextEditingController(text: 'Good / Sealed');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Parcel Handover Verification'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Enter the 6-digit Pickup OTP provided by the sender.',
+              style: TextStyle(fontSize: 12),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: otpCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Pickup OTP (6 digits)'),
+            ),
+            TextField(
+              controller: condCtrl,
+              decoration: const InputDecoration(labelText: 'Parcel Condition'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Confirm Collected'),
+          ),
+        ],
+      ),
+    );
+    final otp = otpCtrl.text.trim();
+    final cond = condCtrl.text.trim();
+    otpCtrl.dispose();
+    condCtrl.dispose();
+    if (ok != true || otp.isEmpty) return;
+    setState(() => _isBusy = true);
+    try {
+      final updated = await widget.apiClient.confirmParcelPickup(
+        trip.id,
+        pickupOtp: otp,
+        parcelCondition: cond,
+        lat: _lastFix?.lat,
+        lng: _lastFix?.lng,
+      );
+      if (mounted) {
+        setState(() {
+          _activeTrip = updated;
+          _statusMessage = 'Parcel ${trip.id} collected & in transit!';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _statusMessage = e.toString().replaceFirst('Exception: ', ''));
+      }
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _promptAndCompleteParcelDelivery(ActivityBooking trip) async {
+    final otpCtrl = TextEditingController();
+    final recCtrl = TextEditingController(
+      text: trip.parcelDetails?['recipientName'] as String? ?? '',
+    );
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Recipient Delivery OTP Verification'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Verify the 6-digit Delivery OTP with the recipient before completing delivery.',
+              style: TextStyle(fontSize: 12),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: otpCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Delivery OTP (6 digits)'),
+            ),
+            TextField(
+              controller: recCtrl,
+              decoration: const InputDecoration(labelText: 'Verified Recipient Name'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Verify & Complete'),
+          ),
+        ],
+      ),
+    );
+    final otp = otpCtrl.text.trim();
+    final recName = recCtrl.text.trim();
+    otpCtrl.dispose();
+    recCtrl.dispose();
+    if (ok != true || otp.isEmpty) return;
+    setState(() => _isBusy = true);
+    try {
+      final updated = await widget.apiClient.completeParcelDelivery(
+        trip.id,
+        deliveryOtp: otp,
+        recipientVerifiedName: recName,
+        lat: _lastFix?.lat,
+        lng: _lastFix?.lng,
+      );
+      if (mounted) {
+        setState(() {
+          _activeTrip = null;
+          _statusMessage =
+              'Parcel ${updated.id} delivered! Rider earnings: LKR ${formatLKR(updated.riderEarningsLKR)}';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _statusMessage = e.toString().replaceFirst('Exception: ', ''));
+      }
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _promptAndReportParcelFailure(ActivityBooking trip) async {
+    final reasonCtrl = TextEditingController(text: 'Recipient unavailable');
+    bool initiateReturn = true;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: const Text('Report Delivery Failure'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: reasonCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Failure Reason',
+                  hintText: 'e.g. Recipient refused / unreachable',
+                ),
+              ),
+              CheckboxListTile(
+                value: initiateReturn,
+                onChanged: (v) => setDlgState(() => initiateReturn = v ?? true),
+                title: const Text('Initiate Return to Sender',
+                    style: TextStyle(fontSize: 12)),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Submit Report'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final reason = reasonCtrl.text.trim();
+    reasonCtrl.dispose();
+    if (ok != true || reason.isEmpty) return;
+    setState(() => _isBusy = true);
+    try {
+      final updated = await widget.apiClient.markParcelDeliveryFailed(
+        trip.id,
+        reason: reason,
+        initiateReturn: initiateReturn,
+      );
+      if (mounted) {
+        setState(() {
+          _activeTrip = initiateReturn ? updated : null;
+          _statusMessage = 'Parcel ${trip.id} marked: ${updated.status}.';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _statusMessage = e.toString().replaceFirst('Exception: ', ''));
+      }
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }
@@ -758,6 +982,41 @@ class _DriverModeViewState extends State<DriverModeView> {
                               fontSize: 14,
                               fontWeight: FontWeight.w900),
                         ),
+                        if (_activeTrip!.serviceType == 'Parcel Delivery' &&
+                            _activeTrip!.parcelDetails != null) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${_activeTrip!.parcelDetails!['parcelCategory']} · ${_activeTrip!.parcelDetails!['parcelCount']}x · ${_activeTrip!.parcelDetails!['weightKg']} kg${_activeTrip!.parcelDetails!['isFragile'] == true ? " · FRAGILE" : ""}',
+                                  style: const TextStyle(
+                                    color: AppTheme.foodYellow,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Sender: ${_activeTrip!.parcelDetails!['senderName']} (${_activeTrip!.parcelDetails!['senderPhone']})',
+                                  style: const TextStyle(
+                                      color: Colors.white, fontSize: 11),
+                                ),
+                                Text(
+                                  'Recipient: ${_activeTrip!.parcelDetails!['recipientName']} (${_activeTrip!.parcelDetails!['recipientPhone']})',
+                                  style: const TextStyle(
+                                      color: Colors.white, fontSize: 11),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                         if (_activeTrip!.pickupLat != null &&
                             _activeTrip!.pickupLng != null) ...[
                           const SizedBox(height: 10),
@@ -824,7 +1083,22 @@ class _DriverModeViewState extends State<DriverModeView> {
                                       : 'Start Trip (Begin GPS Meter)',
                             ),
                           )
-                        else if (_activeTrip!.status == 'On the Way')
+                        else if (_activeTrip!.status == 'On the Way') ...[
+                          if (_activeTrip!.serviceType == 'Parcel Delivery' &&
+                              _activeTrip!.parcelDetails != null &&
+                              _activeTrip!.parcelDetails!['arrivedAtDestAt'] ==
+                                  null) ...[
+                            ElevatedButton(
+                              onPressed: _isBusy
+                                  ? null
+                                  : () => _advanceTrip('arrived_dest'),
+                              style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppTheme.primaryBlue,
+                                  foregroundColor: Colors.white),
+                              child: const Text('Arrived at Destination'),
+                            ),
+                            const SizedBox(height: 8),
+                          ],
                           ElevatedButton(
                             onPressed:
                                 _isBusy ? null : () => _advanceTrip('complete'),
@@ -836,9 +1110,35 @@ class _DriverModeViewState extends State<DriverModeView> {
                                   ? 'Confirm Food Delivered'
                                   : _activeTrip!.serviceType ==
                                           'Parcel Delivery'
-                                      ? 'Confirm Parcel Delivered'
+                                      ? 'Verify OTP & Confirm Parcel Delivered'
                                       : 'Complete Trip & Settle Fare',
                             ),
+                          ),
+                          if (_activeTrip!.serviceType == 'Parcel Delivery' &&
+                              _activeTrip!.parcelDetails != null) ...[
+                            const SizedBox(height: 8),
+                            OutlinedButton(
+                              onPressed:
+                                  _isBusy ? null : () => _advanceTrip('fail'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Colors.amberAccent,
+                                side:
+                                    const BorderSide(color: Colors.amberAccent),
+                              ),
+                              child: const Text(
+                                  'Report Delivery Issue / Return to Sender'),
+                            ),
+                          ],
+                        ] else if (_activeTrip!.status == 'Return Initiated' ||
+                            _activeTrip!.status == 'Delivery Failed')
+                          ElevatedButton(
+                            onPressed: _isBusy
+                                ? null
+                                : () => _advanceTrip('return_complete'),
+                            style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.primaryBlue,
+                                foregroundColor: Colors.white),
+                            child: const Text('Confirm Returned to Sender'),
                           ),
                         if (_activeTrip!.status == 'Rider Assigned' ||
                             _activeTrip!.status == 'Arrived') ...[

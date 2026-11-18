@@ -13,6 +13,7 @@ import { driverRouter } from './routes/driver.routes.js';
 import { foodsRouter } from './routes/foods.routes.js';
 import { merchantRouter } from './routes/merchant.routes.js';
 import { offersRouter } from './routes/offers.routes.js';
+import { parcelRouter } from './routes/parcel.routes.js';
 import { paymentsRouter } from './routes/payments.routes.js';
 import { profileRouter } from './routes/profile.routes.js';
 import { ridesRouter } from './routes/rides.routes.js';
@@ -79,6 +80,7 @@ export function createApp() {
   app.use('/api/driver', driverRouter);
   app.use('/api/merchant', merchantRouter);
   app.use('/api/foods', foodsRouter);
+  app.use('/api/parcels', parcelRouter);
   app.use('/api/savings', savingsRouter);
   app.use('/api/offers', offersRouter);
   app.use('/api/payments', paymentsRouter);

@@ -95,6 +95,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
   String? _foodRestaurantSeed;
   String _pickDropModeSeed = 'p2p';
   bool _pickDropParcelSeed = false;
+  ActivityBooking? _rebookParcelSeed;
 
   final List<CartItem> _cart = [];
   final List<String> _bookmarkedIds = [];
@@ -1133,13 +1134,23 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
         socketService: _socketService,
         locationService: _locationService,
         activeRide: activeRide,
+        profile: profile,
+        initialRebookParcel: _rebookParcelSeed,
         onBookingCreated: (booking) {
-          setState(() => _upsertBooking(booking));
+          setState(() {
+            _rebookParcelSeed = null;
+            _upsertBooking(booking);
+          });
           _showToast('${booking.serviceType} ${booking.id} dispatched!');
         },
-        onBackHome: () =>
-            setState(() => _activeService = ActiveServiceView.none),
-        onGoToActivity: () => _handleNavigateMainTab(MainTab.activity),
+        onBackHome: () => setState(() {
+          _rebookParcelSeed = null;
+          _activeService = ActiveServiceView.none;
+        }),
+        onGoToActivity: () {
+          _rebookParcelSeed = null;
+          _handleNavigateMainTab(MainTab.activity);
+        },
       );
     }
 
@@ -1212,6 +1223,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
         return ActivityView(
           bookings: _bookings,
           currentLocation: _currentLocation,
+          apiClient: _apiClient,
           onCancelBooking: _handleCancelBooking,
           onRetryDispatch: (bookingId) async {
             try {
@@ -1230,6 +1242,15 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
           onRateBooking: _handleRateBooking,
           onRateFoodBooking: _handleRateBooking,
           onReorderFoodOrder: _handleReorderFood,
+          onRebookParcelOrder: (parcel) {
+            setState(() {
+              _rebookParcelSeed = parcel;
+              _pickDropModeSeed = 'p2p';
+              _pickDropParcelSeed = true;
+              _activeTab = MainTab.home;
+              _activeService = ActiveServiceView.pickdrop;
+            });
+          },
           onRefreshBookings: _syncBookingsFromServer,
           onBookNewService: (srv) => _handleOpenService(srv),
         );

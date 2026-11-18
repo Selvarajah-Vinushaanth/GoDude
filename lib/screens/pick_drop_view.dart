@@ -19,6 +19,8 @@ class PickDropView extends StatefulWidget {
   final SocketService? socketService;
   final LocationService? locationService;
   final ActivityBooking? activeRide;
+  final CustomerProfile? profile;
+  final ActivityBooking? initialRebookParcel;
   final ValueChanged<ActivityBooking> onBookingCreated;
   final VoidCallback onBackHome;
   final VoidCallback onGoToActivity;
@@ -34,6 +36,8 @@ class PickDropView extends StatefulWidget {
     this.socketService,
     this.locationService,
     this.activeRide,
+    this.profile,
+    this.initialRebookParcel,
     required this.onBookingCreated,
     required this.onBackHome,
     required this.onGoToActivity,
@@ -50,7 +54,37 @@ class _PickDropViewState extends State<PickDropView> {
   late String _destinationId;
   late VehicleTypeId _selectedVehicleId;
   final TextEditingController _parcelNoteController = TextEditingController();
+  final TextEditingController _senderNameController = TextEditingController();
+  final TextEditingController _senderPhoneController = TextEditingController();
+  final TextEditingController _pickupInstrController = TextEditingController();
+  final TextEditingController _recipientNameController = TextEditingController();
+  final TextEditingController _recipientPhoneController = TextEditingController();
+  final TextEditingController _deliveryInstrController = TextEditingController();
+  final TextEditingController _parcelDescController =
+      TextEditingController(text: 'General Parcel Package');
+  final TextEditingController _parcelWeightController =
+      TextEditingController(text: '2.0');
+  final TextEditingController _parcelCountController =
+      TextEditingController(text: '1');
+  final TextEditingController _parcelLengthController = TextEditingController();
+  final TextEditingController _parcelWidthController = TextEditingController();
+  final TextEditingController _parcelHeightController = TextEditingController();
+  String _parcelCategory = 'Small Packages';
+  bool _isFragile = false;
+  Map<String, dynamic>? _parcelServerQuote;
+  String? _receiptPickupOtp;
+  String? _receiptDeliveryOtp;
   String _paymentMethod = 'Card (PayHere)';
+
+  static const List<String> _parcelCategories = [
+    'Documents',
+    'Small Packages',
+    'Electronics',
+    'Clothing',
+    'Food Packages',
+    'Household Items',
+    'Other Eligible Packages',
+  ];
 
   LatLngCoord? _gpsOriginOverride;
   LatLngCoord? _customDestPin;
@@ -76,12 +110,43 @@ class _PickDropViewState extends State<PickDropView> {
             orElse: () => widget.locations.last)
         .id;
     _selectedVehicleId = VehicleTypeId.bike;
+    _senderNameController.text = widget.profile?.fullName ?? '';
+    _senderPhoneController.text = widget.profile?.phone ?? '';
+    final rebook = widget.initialRebookParcel;
+    if (rebook != null && rebook.parcelDetails != null) {
+      final pd = rebook.parcelDetails!;
+      _isParcel = true;
+      _bookingMode = 'p2p';
+      _senderNameController.text = pd['senderName'] as String? ?? '';
+      _senderPhoneController.text = pd['senderPhone'] as String? ?? '';
+      _pickupInstrController.text = pd['pickupInstructions'] as String? ?? '';
+      _recipientNameController.text = pd['recipientName'] as String? ?? '';
+      _recipientPhoneController.text = pd['recipientPhone'] as String? ?? '';
+      _deliveryInstrController.text = pd['deliveryInstructions'] as String? ?? '';
+      _parcelCategory = pd['parcelCategory'] as String? ?? 'Small Packages';
+      _parcelDescController.text = pd['parcelDescription'] as String? ?? 'Parcel';
+      _parcelCountController.text = '${pd['parcelCount'] ?? 1}';
+      _parcelWeightController.text = '${pd['weightKg'] ?? 2.0}';
+      _isFragile = pd['isFragile'] as bool? ?? false;
+    }
     _refreshEstimateAndNearby();
   }
 
   @override
   void dispose() {
     _parcelNoteController.dispose();
+    _senderNameController.dispose();
+    _senderPhoneController.dispose();
+    _pickupInstrController.dispose();
+    _recipientNameController.dispose();
+    _recipientPhoneController.dispose();
+    _deliveryInstrController.dispose();
+    _parcelDescController.dispose();
+    _parcelWeightController.dispose();
+    _parcelCountController.dispose();
+    _parcelLengthController.dispose();
+    _parcelWidthController.dispose();
+    _parcelHeightController.dispose();
     super.dispose();
   }
 
@@ -145,7 +210,34 @@ class _PickDropViewState extends State<PickDropView> {
     return calculateRouteMetrics(_originLoc, _destLoc);
   }
 
+  Map<String, dynamic>? _parcelEstForVehicle(VehicleTypeId id) {
+    final list = _parcelServerQuote?['estimates'] as List<dynamic>?;
+    if (list == null) return null;
+    for (final raw in list) {
+      if (raw is Map && raw['vehicleType'] == id.name) {
+        return Map<String, dynamic>.from(raw);
+      }
+    }
+    return null;
+  }
+
   PointToPointFareResult get _p2pFare {
+    if (_isParcel && _parcelServerQuote != null) {
+      final pEst = _parcelEstForVehicle(_selectedVehicleId);
+      if (pEst != null) {
+        final handling = (pEst['parcelHandlingFeeLKR'] as num?)?.toInt() ?? 0;
+        final extra = ((pEst['weightSurchargeLKR'] as num?)?.toInt() ?? 0) +
+            ((pEst['fragileSurchargeLKR'] as num?)?.toInt() ?? 0) +
+            ((pEst['extraParcelFeeLKR'] as num?)?.toInt() ?? 0);
+        return PointToPointFareResult(
+          baseFareLKR: (pEst['baseFareLKR'] as num?)?.toInt() ?? 0,
+          distanceChargeLKR: (pEst['distanceChargeLKR'] as num?)?.toInt() ?? 0,
+          parcelHandlingFeeLKR: handling + extra,
+          totalFareLKR: (pEst['totalFareLKR'] as num?)?.toInt() ?? 0,
+          savingsAllocationLKR: (pEst['savingsCreditLKR'] as num?)?.toInt() ?? 0,
+        );
+      }
+    }
     final match = _serverEstimate?.estimates
         .where((e) => e.vehicleType == _selectedVehicleId)
         .toList();
@@ -418,6 +510,8 @@ class _PickDropViewState extends State<PickDropView> {
       );
 
       RideEstimateResponse? est;
+      Map<String, dynamic>? parcelQuote;
+      String? parcelErr;
       if (_bookingMode == 'p2p') {
         est = await api.estimateRide(
           originLat: _originLoc.lat,
@@ -426,12 +520,39 @@ class _PickDropViewState extends State<PickDropView> {
           destLng: _destLoc.lng,
           isParcel: _isParcel,
         );
+        if (_isParcel) {
+          final weightKg =
+              double.tryParse(_parcelWeightController.text.trim()) ?? 2.0;
+          final count = int.tryParse(_parcelCountController.text.trim()) ?? 1;
+          try {
+            parcelQuote = await api.estimateParcelDelivery(
+              pickupLat: _originLoc.lat,
+              pickupLng: _originLoc.lng,
+              destLat: _destLoc.lat,
+              destLng: _destLoc.lng,
+              parcelCategory: _parcelCategory,
+              parcelDescription: _parcelDescController.text.trim().isEmpty
+                  ? 'Parcel Package'
+                  : _parcelDescController.text.trim(),
+              parcelCount: count < 1 ? 1 : count,
+              weightKg: weightKg <= 0 ? 1.0 : weightKg,
+              lengthCm: int.tryParse(_parcelLengthController.text.trim()),
+              widthCm: int.tryParse(_parcelWidthController.text.trim()),
+              heightCm: int.tryParse(_parcelHeightController.text.trim()),
+              isFragile: _isFragile,
+            );
+          } catch (e) {
+            parcelErr = e.toString().replaceFirst('Exception: ', '');
+          }
+        }
       }
 
       final drivers = await nearbyFuture;
       if (!mounted) return;
       setState(() {
         _serverEstimate = est;
+        _parcelServerQuote = parcelQuote;
+        if (parcelErr != null) _errorMsg = parcelErr;
         _nearbyDrivers = drivers;
         _isEstimating = false;
       });
@@ -444,28 +565,89 @@ class _PickDropViewState extends State<PickDropView> {
     final api = widget.apiClient;
     if (api == null) return;
 
+    if (_bookingMode == 'p2p' && _isParcel) {
+      if (_senderNameController.text.trim().length < 2 ||
+          _senderPhoneController.text.trim().length < 9) {
+        setState(() => _errorMsg =
+            'Please enter a valid sender name and Sri Lankan phone number.');
+        return;
+      }
+      if (_recipientNameController.text.trim().length < 2 ||
+          _recipientPhoneController.text.trim().length < 9) {
+        setState(() => _errorMsg =
+            'Please enter a valid recipient name and Sri Lankan phone number.');
+        return;
+      }
+      final weight = double.tryParse(_parcelWeightController.text.trim()) ?? 0;
+      if (weight <= 0) {
+        setState(() => _errorMsg = 'Enter a valid parcel weight (kg).');
+        return;
+      }
+    }
+
     setState(() {
       _isConfirmingPayment = true;
       _errorMsg = null;
+      _receiptPickupOtp = null;
+      _receiptDeliveryOtp = null;
       _activeBookingIdempotencyKey ??=
           'ride-${DateTime.now().microsecondsSinceEpoch}-${_selectedVehicle.id.name}';
     });
 
     try {
-      final booking = await api.createRideBooking(
-        bookingMode: _bookingMode,
-        isParcel: _bookingMode == 'p2p' ? _isParcel : false,
-        vehicleType: _selectedVehicle.id,
-        pickupAddress: _originLoc.address,
-        pickupLat: _originLoc.lat,
-        pickupLng: _originLoc.lng,
-        destinationAddress: _bookingMode == 'p2p' ? _destLoc.address : null,
-        destLat: _bookingMode == 'p2p' ? _destLoc.lat : null,
-        destLng: _bookingMode == 'p2p' ? _destLoc.lng : null,
-        parcelNote: _isParcel ? _parcelNoteController.text.trim() : null,
-        paymentMethod: _paymentMethod,
-        idempotencyKey: _activeBookingIdempotencyKey,
-      );
+      ActivityBooking booking;
+      String? pickupOtp;
+      String? deliveryOtp;
+      if (_bookingMode == 'p2p' && _isParcel) {
+        final res = await api.createParcelBooking(
+          vehicleType: _selectedVehicle.id,
+          senderName: _senderNameController.text.trim(),
+          senderPhone: _senderPhoneController.text.trim(),
+          pickupAddress: _originLoc.address,
+          pickupLat: _originLoc.lat,
+          pickupLng: _originLoc.lng,
+          pickupInstructions: _pickupInstrController.text.trim(),
+          recipientName: _recipientNameController.text.trim(),
+          recipientPhone: _recipientPhoneController.text.trim(),
+          destinationAddress: _destLoc.address,
+          destLat: _destLoc.lat,
+          destLng: _destLoc.lng,
+          deliveryInstructions: _deliveryInstrController.text.trim(),
+          parcelCategory: _parcelCategory,
+          parcelDescription: _parcelDescController.text.trim().isEmpty
+              ? 'Parcel Package'
+              : _parcelDescController.text.trim(),
+          parcelCount: int.tryParse(_parcelCountController.text.trim()) ?? 1,
+          weightKg: double.tryParse(_parcelWeightController.text.trim()) ?? 1.0,
+          lengthCm: int.tryParse(_parcelLengthController.text.trim()),
+          widthCm: int.tryParse(_parcelWidthController.text.trim()),
+          heightCm: int.tryParse(_parcelHeightController.text.trim()),
+          isFragile: _isFragile,
+          handlingPrecautions: _parcelNoteController.text.trim(),
+          paymentMethod: _paymentMethod,
+          idempotencyKey: _activeBookingIdempotencyKey,
+        );
+        booking = ActivityBooking.fromJson(
+          Map<String, dynamic>.from(res['booking'] as Map),
+        );
+        pickupOtp = res['pickupOtp'] as String?;
+        deliveryOtp = res['deliveryOtp'] as String?;
+      } else {
+        booking = await api.createRideBooking(
+          bookingMode: _bookingMode,
+          isParcel: false,
+          vehicleType: _selectedVehicle.id,
+          pickupAddress: _originLoc.address,
+          pickupLat: _originLoc.lat,
+          pickupLng: _originLoc.lng,
+          destinationAddress: _bookingMode == 'p2p' ? _destLoc.address : null,
+          destLat: _bookingMode == 'p2p' ? _destLoc.lat : null,
+          destLng: _bookingMode == 'p2p' ? _destLoc.lng : null,
+          parcelNote: null,
+          paymentMethod: _paymentMethod,
+          idempotencyKey: _activeBookingIdempotencyKey,
+        );
+      }
 
       widget.socketService?.subscribeToBooking(booking.id);
       widget.onBookingCreated(booking);
@@ -475,12 +657,14 @@ class _PickDropViewState extends State<PickDropView> {
         _isConfirmingPayment = false;
         _activeBookingIdempotencyKey = null;
         _completedBookingReceipt = booking;
+        _receiptPickupOtp = pickupOtp;
+        _receiptDeliveryOtp = deliveryOtp;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _isConfirmingPayment = false;
-        _errorMsg = e.toString();
+        _errorMsg = e.toString().replaceFirst('Exception: ', '');
       });
     }
   }
@@ -931,18 +1115,291 @@ class _PickDropViewState extends State<PickDropView> {
 
                     if (_bookingMode == 'p2p' && _isParcel) ...[
                       const SizedBox(height: 12),
-                      TextField(
-                        controller: _parcelNoteController,
-                        style: const TextStyle(fontSize: 12),
-                        decoration: InputDecoration(
-                          labelText:
-                              'Parcel Delivery Instructions (recipient phone, fragile)',
-                          labelStyle: const TextStyle(fontSize: 11),
-                          contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 10),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
+                      if ((widget.profile?.savedAddresses ?? []).isNotEmpty) ...[
+                        SizedBox(
+                          height: 30,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: widget.profile!.savedAddresses.length,
+                            separatorBuilder: (_, _) => const SizedBox(width: 6),
+                            itemBuilder: (context, idx) {
+                              final sa = widget.profile!.savedAddresses[idx];
+                              return ActionChip(
+                                label: Text(
+                                  '${_mapPinSetsOrigin ? "Pickup" : "Drop"}: ${sa.label}',
+                                  style: const TextStyle(fontSize: 10),
+                                ),
+                                onPressed: () {
+                                  if (sa.lat == null || sa.lng == null) return;
+                                  final loc = SriLankaLocation(
+                                    id: 'saved-${sa.id}',
+                                    name: sa.label,
+                                    area: sa.city,
+                                    city: sa.city,
+                                    address: '${sa.addressLine}, ${sa.city}',
+                                    lat: sa.lat!,
+                                    lng: sa.lng!,
+                                  );
+                                  setState(() {
+                                    if (_mapPinSetsOrigin) {
+                                      _gpsOriginOverride = null;
+                                      _customOriginLocation = loc;
+                                    } else {
+                                      _customDestPin = null;
+                                      _customDestLocation = loc;
+                                    }
+                                  });
+                                  unawaited(_refreshEstimateAndNearby());
+                                },
+                              );
+                            },
                           ),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: AppTheme.slate200),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const Text(
+                              'Parcel, Sender & Recipient Details',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w900,
+                                color: AppTheme.slate900,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              height: 32,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                itemCount: _parcelCategories.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(width: 6),
+                                itemBuilder: (context, idx) {
+                                  final cat = _parcelCategories[idx];
+                                  final sel = _parcelCategory == cat;
+                                  return ChoiceChip(
+                                    label: Text(cat,
+                                        style: const TextStyle(fontSize: 10)),
+                                    selected: sel,
+                                    onSelected: (_) {
+                                      setState(() => _parcelCategory = cat);
+                                      unawaited(_refreshEstimateAndNearby());
+                                    },
+                                  );
+                                },
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: _parcelDescController,
+                              style: const TextStyle(fontSize: 12),
+                              decoration: const InputDecoration(
+                                labelText: 'Parcel Description (required)',
+                                isDense: true,
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: _parcelWeightController,
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                            decimal: true),
+                                    onChanged: (_) =>
+                                        unawaited(_refreshEstimateAndNearby()),
+                                    style: const TextStyle(fontSize: 12),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Weight (kg)',
+                                      isDense: true,
+                                      border: OutlineInputBorder(),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: TextField(
+                                    controller: _parcelCountController,
+                                    keyboardType: TextInputType.number,
+                                    onChanged: (_) =>
+                                        unawaited(_refreshEstimateAndNearby()),
+                                    style: const TextStyle(fontSize: 12),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Parcels',
+                                      isDense: true,
+                                      border: OutlineInputBorder(),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                FilterChip(
+                                  label: const Text('Fragile',
+                                      style: TextStyle(fontSize: 10)),
+                                  selected: _isFragile,
+                                  onSelected: (v) {
+                                    setState(() => _isFragile = v);
+                                    unawaited(_refreshEstimateAndNearby());
+                                  },
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: _parcelLengthController,
+                                    keyboardType: TextInputType.number,
+                                    onChanged: (_) =>
+                                        unawaited(_refreshEstimateAndNearby()),
+                                    style: const TextStyle(fontSize: 11),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Length (cm)',
+                                      isDense: true,
+                                      border: OutlineInputBorder(),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: TextField(
+                                    controller: _parcelWidthController,
+                                    keyboardType: TextInputType.number,
+                                    onChanged: (_) =>
+                                        unawaited(_refreshEstimateAndNearby()),
+                                    style: const TextStyle(fontSize: 11),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Width (cm)',
+                                      isDense: true,
+                                      border: OutlineInputBorder(),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: TextField(
+                                    controller: _parcelHeightController,
+                                    keyboardType: TextInputType.number,
+                                    onChanged: (_) =>
+                                        unawaited(_refreshEstimateAndNearby()),
+                                    style: const TextStyle(fontSize: 11),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Height (cm)',
+                                      isDense: true,
+                                      border: OutlineInputBorder(),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: _senderNameController,
+                                    style: const TextStyle(fontSize: 11),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Sender Name',
+                                      isDense: true,
+                                      border: OutlineInputBorder(),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: TextField(
+                                    controller: _senderPhoneController,
+                                    keyboardType: TextInputType.phone,
+                                    style: const TextStyle(fontSize: 11),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Sender Phone (07X)',
+                                      isDense: true,
+                                      border: OutlineInputBorder(),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: _recipientNameController,
+                                    style: const TextStyle(fontSize: 11),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Recipient Name',
+                                      isDense: true,
+                                      border: OutlineInputBorder(),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: TextField(
+                                    controller: _recipientPhoneController,
+                                    keyboardType: TextInputType.phone,
+                                    style: const TextStyle(fontSize: 11),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Recipient Phone (07X)',
+                                      isDense: true,
+                                      border: OutlineInputBorder(),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: _pickupInstrController,
+                                    style: const TextStyle(fontSize: 11),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Pickup Instructions',
+                                      isDense: true,
+                                      border: OutlineInputBorder(),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: TextField(
+                                    controller: _deliveryInstrController,
+                                    style: const TextStyle(fontSize: 11),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Delivery Instructions',
+                                      isDense: true,
+                                      border: OutlineInputBorder(),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: _parcelNoteController,
+                              style: const TextStyle(fontSize: 11),
+                              decoration: const InputDecoration(
+                                labelText: 'Handling Precautions / Notes',
+                                isDense: true,
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
@@ -1040,6 +1497,12 @@ class _PickDropViewState extends State<PickDropView> {
                     Column(
                       children: widget.vehicles.map((v) {
                         final isSel = _selectedVehicleId == v.id;
+                        final pEst =
+                            _isParcel ? _parcelEstForVehicle(v.id) : null;
+                        final isCompat =
+                            pEst == null || (pEst['compatible'] as bool? ?? true);
+                        final incompatReason =
+                            pEst?['incompatibilityReason'] as String?;
                         final est = _serverEstimate?.estimates
                             .where((e) => e.vehicleType == v.id)
                             .firstOrNull;
@@ -1047,23 +1510,33 @@ class _PickDropViewState extends State<PickDropView> {
                             ? calculatePointToPointFare(
                                 v, _routeMetrics.distanceKm, _isParcel)
                             : null;
-                        final totalLkr =
-                            est?.totalFareLKR ?? fallbackFare?.totalFareLKR ?? 0;
-                        final savLkr = est?.savingsAllocationLKR ??
-                            fallbackFare?.savingsAllocationLKR ??
+                        final totalLkr = (pEst?['totalFareLKR'] as num?)?.toInt() ??
+                            est?.totalFareLKR ??
+                            fallbackFare?.totalFareLKR ??
                             0;
-                        final eta = est?.etaMins ?? v.etaMins;
+                        final savLkr =
+                            (pEst?['savingsCreditLKR'] as num?)?.toInt() ??
+                                est?.savingsAllocationLKR ??
+                                fallbackFare?.savingsAllocationLKR ??
+                                0;
+                        final eta = (pEst?['etaMins'] as num?)?.toInt() ??
+                            est?.etaMins ??
+                            v.etaMins;
 
                         return InkWell(
-                          onTap: () => setState(() => _selectedVehicleId = v.id),
+                          onTap: isCompat
+                              ? () => setState(() => _selectedVehicleId = v.id)
+                              : null,
                           borderRadius: BorderRadius.circular(16),
                           child: Container(
                             margin: const EdgeInsets.only(bottom: 8),
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
-                              color: isSel
-                                  ? const Color(0xFFEFF6FF)
-                                  : Colors.white,
+                              color: !isCompat
+                                  ? AppTheme.slate100
+                                  : isSel
+                                      ? const Color(0xFFEFF6FF)
+                                      : Colors.white,
                               borderRadius: BorderRadius.circular(16),
                               border: Border.all(
                                 color: isSel
@@ -1114,10 +1587,15 @@ class _PickDropViewState extends State<PickDropView> {
                                         ),
                                       ),
                                       Text(
-                                        v.capacity,
-                                        style: const TextStyle(
+                                        incompatReason ?? v.capacity,
+                                        style: TextStyle(
                                           fontSize: 10,
-                                          color: AppTheme.slate600,
+                                          color: incompatReason != null
+                                              ? Colors.red
+                                              : AppTheme.slate600,
+                                          fontWeight: incompatReason != null
+                                              ? FontWeight.bold
+                                              : FontWeight.normal,
                                         ),
                                       ),
                                     ],
@@ -1565,6 +2043,45 @@ class _PickDropViewState extends State<PickDropView> {
               Text('Route: ${b.subtitle}',
                   style:
                       const TextStyle(fontSize: 11, color: AppTheme.slate500)),
+              if (_receiptPickupOtp != null || _receiptDeliveryOtp != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEFF6FF),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFBFDBFE)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (_receiptPickupOtp != null)
+                        Text(
+                          'Pickup Handover OTP: $_receiptPickupOtp',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w900,
+                            color: AppTheme.primaryBlue,
+                          ),
+                        ),
+                      if (_receiptDeliveryOtp != null)
+                        Text(
+                          'Recipient Delivery OTP: $_receiptDeliveryOtp',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w900,
+                            color: AppTheme.foodGreen,
+                          ),
+                        ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Keep these verification OTPs safe. Share Pickup OTP with the rider on arrival and Delivery OTP with your recipient.',
+                        style: TextStyle(fontSize: 10, color: AppTheme.slate600),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 14),
               ElevatedButton(
                 onPressed: () {

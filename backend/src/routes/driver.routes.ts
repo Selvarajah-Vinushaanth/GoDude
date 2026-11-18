@@ -555,9 +555,12 @@ driverRouter.post('/rides/:id/arrive', async (req: AuthenticatedRequest, res) =>
 
 driverRouter.post('/rides/:id/start', async (req: AuthenticatedRequest, res) => {
   try {
+    const body = (req.body ?? {}) as { pickupOtp?: string; parcelCondition?: string };
     const booking = await startRideTrip({
       bookingId: String(req.params.id),
       driverUserId: req.user!.sub,
+      pickupOtp: body.pickupOtp,
+      parcelCondition: body.parcelCondition,
     });
     res.json({ booking });
   } catch (err) {
@@ -569,11 +572,17 @@ driverRouter.post('/rides/:id/start', async (req: AuthenticatedRequest, res) => 
 
 driverRouter.post('/rides/:id/complete', async (req: AuthenticatedRequest, res) => {
   try {
-    const paymentMethod = (req.body as { paymentMethod?: string })?.paymentMethod;
+    const body = (req.body ?? {}) as {
+      paymentMethod?: string;
+      deliveryOtp?: string;
+      recipientVerifiedName?: string;
+    };
     const booking = await completeRideTrip({
       bookingId: String(req.params.id),
       driverUserId: req.user!.sub,
-      paymentMethod,
+      paymentMethod: body.paymentMethod,
+      deliveryOtp: body.deliveryOtp,
+      recipientVerifiedName: body.recipientVerifiedName,
     });
     res.json({ booking });
   } catch (err) {

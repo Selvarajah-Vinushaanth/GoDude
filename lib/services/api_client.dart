@@ -532,6 +532,201 @@ class ApiClient {
     return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
   }
 
+  // ==================== PARCEL DELIVERY ====================
+  Future<Map<String, dynamic>> fetchParcelConfig() async {
+    return _request('GET', '/api/parcels/config');
+  }
+
+  Future<Map<String, dynamic>> estimateParcelDelivery({
+    required double pickupLat,
+    required double pickupLng,
+    required double destLat,
+    required double destLng,
+    String? vehicleType,
+    required String parcelCategory,
+    required String parcelDescription,
+    required int parcelCount,
+    required double weightKg,
+    int? lengthCm,
+    int? widthCm,
+    int? heightCm,
+    bool isFragile = false,
+    String? handlingPrecautions,
+    String? promoCode,
+  }) async {
+    return _request(
+      'POST',
+      '/api/parcels/estimate',
+      body: {
+        'pickupLat': pickupLat,
+        'pickupLng': pickupLng,
+        'destLat': destLat,
+        'destLng': destLng,
+        'vehicleType': ?vehicleType,
+        'parcelCategory': parcelCategory,
+        'parcelDescription': parcelDescription,
+        'parcelCount': parcelCount,
+        'weightKg': weightKg,
+        'lengthCm': ?lengthCm,
+        'widthCm': ?widthCm,
+        'heightCm': ?heightCm,
+        'isFragile': isFragile,
+        if (handlingPrecautions != null && handlingPrecautions.isNotEmpty)
+          'handlingPrecautions': handlingPrecautions,
+        if (promoCode != null && promoCode.isNotEmpty) 'promoCode': promoCode,
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> createParcelBooking({
+    required VehicleTypeId vehicleType,
+    required String senderName,
+    required String senderPhone,
+    required String pickupAddress,
+    required double pickupLat,
+    required double pickupLng,
+    String? pickupInstructions,
+    required String recipientName,
+    required String recipientPhone,
+    required String destinationAddress,
+    required double destLat,
+    required double destLng,
+    String? deliveryInstructions,
+    required String parcelCategory,
+    required String parcelDescription,
+    required int parcelCount,
+    required double weightKg,
+    int? lengthCm,
+    int? widthCm,
+    int? heightCm,
+    bool isFragile = false,
+    String? handlingPrecautions,
+    required String paymentMethod,
+    String? promoCode,
+    String? idempotencyKey,
+  }) async {
+    return _request(
+      'POST',
+      '/api/parcels',
+      body: {
+        'vehicleType': vehicleType.name,
+        'senderName': senderName,
+        'senderPhone': senderPhone,
+        'pickupAddress': pickupAddress,
+        'pickupLat': pickupLat,
+        'pickupLng': pickupLng,
+        'pickupInstructions': ?pickupInstructions,
+        'recipientName': recipientName,
+        'recipientPhone': recipientPhone,
+        'destinationAddress': destinationAddress,
+        'destLat': destLat,
+        'destLng': destLng,
+        'deliveryInstructions': ?deliveryInstructions,
+        'parcelCategory': parcelCategory,
+        'parcelDescription': parcelDescription,
+        'parcelCount': parcelCount,
+        'weightKg': weightKg,
+        'lengthCm': ?lengthCm,
+        'widthCm': ?widthCm,
+        'heightCm': ?heightCm,
+        'isFragile': isFragile,
+        'handlingPrecautions': ?handlingPrecautions,
+        'paymentMethod': paymentMethod,
+        if (promoCode != null && promoCode.isNotEmpty) 'promoCode': promoCode,
+        if (idempotencyKey != null && idempotencyKey.isNotEmpty)
+          'idempotencyKey': idempotencyKey,
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> fetchParcelSecurityCodes(
+    String bookingId,
+  ) async {
+    return _request('GET', '/api/parcels/$bookingId/security-codes');
+  }
+
+  Future<ActivityBooking> confirmParcelPickup(
+    String bookingId, {
+    required String pickupOtp,
+    String? parcelCondition,
+    double? lat,
+    double? lng,
+  }) async {
+    final res = await _request(
+      'POST',
+      '/api/parcels/$bookingId/pickup-confirm',
+      body: {
+        'pickupOtp': pickupOtp,
+        if (parcelCondition != null && parcelCondition.isNotEmpty)
+          'parcelCondition': parcelCondition,
+        'lat': ?lat,
+        'lng': ?lng,
+      },
+    );
+    return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
+  }
+
+  Future<ActivityBooking> markParcelArrivedDestination(
+    String bookingId,
+  ) async {
+    final res = await _request(
+      'POST',
+      '/api/parcels/$bookingId/arrived-destination',
+    );
+    return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
+  }
+
+  Future<ActivityBooking> completeParcelDelivery(
+    String bookingId, {
+    required String deliveryOtp,
+    String? recipientVerifiedName,
+    String? paymentMethod,
+    double? lat,
+    double? lng,
+  }) async {
+    final res = await _request(
+      'POST',
+      '/api/parcels/$bookingId/deliver-confirm',
+      body: {
+        'deliveryOtp': deliveryOtp,
+        if (recipientVerifiedName != null && recipientVerifiedName.isNotEmpty)
+          'recipientVerifiedName': recipientVerifiedName,
+        'paymentMethod': ?paymentMethod,
+        'lat': ?lat,
+        'lng': ?lng,
+      },
+    );
+    return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
+  }
+
+  Future<ActivityBooking> markParcelDeliveryFailed(
+    String bookingId, {
+    required String reason,
+    bool initiateReturn = false,
+  }) async {
+    final res = await _request(
+      'POST',
+      '/api/parcels/$bookingId/delivery-failed',
+      body: {
+        'reason': reason,
+        'initiateReturn': initiateReturn,
+      },
+    );
+    return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
+  }
+
+  Future<ActivityBooking> completeParcelReturn(
+    String bookingId, {
+    String? notes,
+  }) async {
+    final res = await _request(
+      'POST',
+      '/api/parcels/$bookingId/return-complete',
+      body: {'notes': ?notes},
+    );
+    return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
+  }
+
   Future<List<ActivityBooking>> fetchBookings({String? status}) async {
     final path = status != null
         ? '/api/bookings?status=$status'

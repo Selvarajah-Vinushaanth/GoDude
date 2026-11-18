@@ -9,6 +9,7 @@ import 'package:godude_app/screens/activity_view.dart';
 import 'package:godude_app/screens/auth_view.dart';
 import 'package:godude_app/screens/driver_mode_view.dart';
 import 'package:godude_app/screens/foods_view.dart';
+import 'package:godude_app/screens/pick_drop_view.dart';
 import 'package:godude_app/services/api_client.dart';
 import 'package:godude_app/services/app_config.dart';
 import 'package:godude_app/services/location_service.dart';
@@ -946,5 +947,118 @@ void main() {
     await tester.tap(find.text('Order Again'));
     await tester.pump();
     expect(reorderedId, 'ORD-GD-DONE');
+  });
+
+  testWidgets(
+      'PickDropView renders structured Sender, Recipient, Category & Weight parcel booking form',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PickDropView(
+            initialMode: 'p2p',
+            initialIsParcel: true,
+            locations: _testLocations,
+            currentLocation: _testLocations.first,
+            vehicles: _testVehicles,
+            onBookingCreated: (_) {},
+            onBackHome: () {},
+            onGoToActivity: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Parcel, Sender & Recipient Details'), findsOneWidget);
+    expect(find.text('Documents'), findsOneWidget);
+    expect(find.text('Weight (kg)'), findsOneWidget);
+    expect(find.text('Sender Name'), findsOneWidget);
+    expect(find.text('Recipient Name'), findsOneWidget);
+    expect(find.text('Fragile'), findsOneWidget);
+  });
+
+  testWidgets(
+      'ActivityView renders structured parcelDetails, hides Cancel after pickup, and offers Rebook Parcel',
+      (WidgetTester tester) async {
+    final inTransitParcel = ActivityBooking(
+      id: 'PAR-GD-TRANSIT',
+      serviceType: 'Parcel Delivery',
+      bookingMode: 'p2p',
+      title: 'Courier · Three-Wheeler',
+      subtitle: 'Jaffna → Nallur',
+      createdAt: 'Nov 18, 2:00 PM',
+      status: 'On the Way',
+      paymentMethod: 'Card (PayHere)',
+      paymentStatus: 'Paid (Verified)',
+      pickupAddress: 'Hospital Rd, Jaffna',
+      destinationAddress: 'Nallur Temple Rd',
+      subtotalLKR: 300,
+      deliveryOrServiceFeeLKR: 120,
+      discountLKR: 0,
+      totalPaidLKR: 420,
+      savingsEarnedLKR: 42,
+      etaMins: 8,
+      distanceKm: 2.3,
+      progressStep: 4,
+      parcelDetails: const {
+        'parcelCategory': 'Electronics',
+        'parcelCount': 1,
+        'weightKg': 4.5,
+        'isFragile': true,
+        'senderName': 'Kasun',
+        'senderPhone': '+94771234567',
+        'recipientName': 'Nimal',
+        'recipientPhone': '+94719876543',
+      },
+    );
+
+    final doneParcel = ActivityBooking(
+      id: 'PAR-GD-DONE',
+      serviceType: 'Parcel Delivery',
+      bookingMode: 'p2p',
+      title: 'Courier · Bike',
+      subtitle: 'Kollupitiya → Bambalapitiya',
+      createdAt: 'Nov 18, 1:00 PM',
+      status: 'Delivered',
+      paymentMethod: 'Cash',
+      paymentStatus: 'Paid (Verified)',
+      pickupAddress: 'Kollupitiya',
+      destinationAddress: 'Bambalapitiya',
+      subtotalLKR: 200,
+      deliveryOrServiceFeeLKR: 80,
+      discountLKR: 0,
+      totalPaidLKR: 280,
+      savingsEarnedLKR: 28,
+      etaMins: 0,
+      distanceKm: 1.8,
+      progressStep: 5,
+    );
+
+    String? rebookedId;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ActivityView(
+            bookings: [inTransitParcel, doneParcel],
+            currentLocation: _testLocations.first,
+            onCancelBooking: (_) {},
+            onRebookParcelOrder: (b) => rebookedId = b.id,
+            onBookNewService: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Cancel & Refund'), findsNothing);
+    expect(find.textContaining('Parcel: Electronics · 1x · 4.5 kg · FRAGILE'),
+        findsOneWidget);
+    expect(find.text('Rebook Parcel'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Rebook Parcel'));
+    await tester.tap(find.text('Rebook Parcel'));
+    await tester.pump();
+    expect(rebookedId, 'PAR-GD-DONE');
   });
 }

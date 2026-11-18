@@ -584,9 +584,13 @@ class ActivityBooking {
   int? customerRating;
   int? restaurantRating;
   int serviceFeeLKR;
+  int riderEarningsLKR;
+  int platformCommissionLKR;
+  int cancellationFeeLKR;
   int estimatedPrepMins;
   double? searchRadiusKm;
   String? noDriverReason;
+  Map<String, dynamic>? parcelDetails;
 
   ActivityBooking({
     required this.id,
@@ -622,9 +626,13 @@ class ActivityBooking {
     this.customerRating,
     this.restaurantRating,
     this.serviceFeeLKR = 0,
+    this.riderEarningsLKR = 0,
+    this.platformCommissionLKR = 0,
+    this.cancellationFeeLKR = 0,
     this.estimatedPrepMins = 20,
     this.searchRadiusKm,
     this.noDriverReason,
+    this.parcelDetails,
   });
 
   Map<String, dynamic> toJson() => {
@@ -658,8 +666,13 @@ class ActivityBooking {
         'itemsSummary': itemsSummary,
         'progressStep': progressStep,
         'customerRating': customerRating,
+        'serviceFeeLKR': serviceFeeLKR,
+        'riderEarningsLKR': riderEarningsLKR,
+        'platformCommissionLKR': platformCommissionLKR,
+        'cancellationFeeLKR': cancellationFeeLKR,
         'searchRadiusKm': searchRadiusKm,
         'noDriverReason': noDriverReason,
+        'parcelDetails': parcelDetails,
       };
 
   factory ActivityBooking.fromJson(Map<String, dynamic> json) => ActivityBooking(
@@ -706,9 +719,16 @@ class ActivityBooking {
         customerRating: (json['customerRating'] as num?)?.toInt(),
         restaurantRating: (json['restaurantRating'] as num?)?.toInt(),
         serviceFeeLKR: (json['serviceFeeLKR'] as num?)?.toInt() ?? 0,
+        riderEarningsLKR: (json['riderEarningsLKR'] as num?)?.toInt() ?? 0,
+        platformCommissionLKR:
+            (json['platformCommissionLKR'] as num?)?.toInt() ?? 0,
+        cancellationFeeLKR: (json['cancellationFeeLKR'] as num?)?.toInt() ?? 0,
         estimatedPrepMins: (json['estimatedPrepMins'] as num?)?.toInt() ?? 20,
         searchRadiusKm: (json['searchRadiusKm'] as num?)?.toDouble(),
         noDriverReason: json['noDriverReason'] as String?,
+        parcelDetails: json['parcelDetails'] is Map
+            ? Map<String, dynamic>.from(json['parcelDetails'] as Map)
+            : null,
       );
 }
 

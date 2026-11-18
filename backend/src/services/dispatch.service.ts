@@ -24,6 +24,12 @@ import {
 } from './pricing.service.js';
 import { BookingApiRecord, getBookingByIdForApi } from './bookings.service.js';
 import { notifyRestaurantOwner, notifyUser } from './notification.service.js';
+import {
+  completeParcelDelivery,
+  confirmParcelPickup,
+  getParcelConfig,
+  recordParcelHistory,
+} from './parcel.service.js';
 
 function isDispatchableBookingStatus(serviceType: string, status: string): boolean {
   if (serviceType === 'Food Delivery') {
@@ -82,7 +88,7 @@ export function generateBookingRef(prefix: 'RID' | 'PAR' | 'FLX' | 'ORD'): strin
   return `${prefix}-GD-${num}`;
 }
 
-async function releaseDriversToPool(
+export async function releaseDriversToPool(
   driverIds: string[],
   client?: PoolClient
 ): Promise<void> {
@@ -971,6 +977,30 @@ export async function acceptRideDispatch(params: {
       title: 'Delivery Rider Assigned',
       body: `Your rider is heading to pick up order ${result.id}.`,
     });
+  } else if (result.service_type === 'Parcel Delivery') {
+    await query(
+      `UPDATE parcel_deliveries
+       SET lifecycle_stage = 'RIDER_ACCEPTED', updated_at = NOW()
+       WHERE booking_id = $1`,
+      [result.id]
+    ).catch(() => {});
+    await recordParcelHistory({
+      bookingId: result.id,
+      fromStage: 'SEARCHING_FOR_RIDER',
+      toStage: 'RIDER_ACCEPTED',
+      actorUserId: params.driverUserId,
+      actorRole: 'driver',
+      notes: 'Courier rider accepted parcel delivery.',
+    }).catch(() => {});
+    void notifyUser({
+      userId: result.customer_id,
+      bookingId: result.id,
+      roleTarget: 'customer',
+      eventType: 'parcel_rider_assigned',
+      title: 'Courier Rider Assigned',
+      body: `A rider accepted parcel ${result.id} and is heading to pickup.`,
+      data: { bookingId: result.id },
+    });
   }
 
   for (const otherDriverId of result.otherOfferedDriverIds) {
@@ -1134,13 +1164,53 @@ export async function markDriverArrived(params: {
       body: `Delivery rider has arrived to collect order ${booking.id}.`,
     });
   }
+  if (res.rows[0].service_type === 'Parcel Delivery') {
+    await query(
+      `UPDATE parcel_deliveries
+       SET lifecycle_stage = 'ARRIVED_AT_PICKUP', updated_at = NOW()
+       WHERE booking_id = $1`,
+      [booking.id]
+    ).catch(() => {});
+    await recordParcelHistory({
+      bookingId: booking.id,
+      fromStage: 'RIDER_ACCEPTED',
+      toStage: 'ARRIVED_AT_PICKUP',
+      actorUserId: params.driverUserId,
+      actorRole: 'driver',
+      notes: 'Courier rider arrived at pickup point.',
+    }).catch(() => {});
+    void notifyUser({
+      userId: res.rows[0].customer_id,
+      bookingId: booking.id,
+      roleTarget: 'customer',
+      eventType: 'parcel_arrived_pickup',
+      title: 'Rider Arrived at Pickup',
+      body: `Your courier rider has arrived at pickup for ${booking.id}. Share the Pickup OTP to hand over the parcel.`,
+      data: { bookingId: booking.id },
+    });
+  }
   return booking;
 }
 
 export async function startRideTrip(params: {
   bookingId: string;
   driverUserId: string;
+  pickupOtp?: string;
+  parcelCondition?: string;
 }): Promise<BookingApiRecord> {
+  const parcelCheck = await query<{ booking_id: string }>(
+    `SELECT booking_id FROM parcel_deliveries WHERE booking_id = $1 LIMIT 1`,
+    [params.bookingId]
+  );
+  if (parcelCheck.rows[0]) {
+    return confirmParcelPickup({
+      bookingId: params.bookingId,
+      driverUserId: params.driverUserId,
+      pickupOtp: params.pickupOtp,
+      parcelCondition: params.parcelCondition,
+    });
+  }
+
   const booking = await withTransaction(async (client) => {
     const res = await client.query<{
       id: string;
@@ -1505,7 +1575,23 @@ export async function completeRideTrip(params: {
   bookingId: string;
   driverUserId: string;
   paymentMethod?: string;
+  deliveryOtp?: string;
+  recipientVerifiedName?: string;
 }): Promise<BookingApiRecord> {
+  const parcelCheck = await query<{ booking_id: string }>(
+    `SELECT booking_id FROM parcel_deliveries WHERE booking_id = $1 LIMIT 1`,
+    [params.bookingId]
+  );
+  if (parcelCheck.rows[0]) {
+    return completeParcelDelivery({
+      bookingId: params.bookingId,
+      driverUserId: params.driverUserId,
+      deliveryOtp: params.deliveryOtp,
+      recipientVerifiedName: params.recipientVerifiedName,
+      paymentMethod: params.paymentMethod,
+    });
+  }
+
   const completed = await withTransaction(async (client) => {
     const bRes = await client.query<{
       id: string;
@@ -1682,6 +1768,7 @@ export async function cancelBooking(params: {
   bookingId: string;
   userId: string;
   reason?: string;
+  adminOverride?: boolean;
 }): Promise<BookingApiRecord> {
   const cancelled = await withTransaction(async (client) => {
     const res = await client.query<{
@@ -1744,6 +1831,15 @@ export async function cancelBooking(params: {
     ) {
       throw new Error('Food order is already picked up and out for delivery; cancellation is not allowed after pickup.');
     }
+    if (
+      !params.adminOverride &&
+      b.service_type === 'Parcel Delivery' &&
+      ['On the Way', 'Delivery Failed', 'Return Initiated', 'Returned to Sender'].includes(b.status) &&
+      b.customer_id === params.userId &&
+      b.driver_user_id !== params.userId
+    ) {
+      throw new Error('Parcel has already been picked up; customer cancellation is not allowed after collection.');
+    }
 
     // If the assigned driver cancels BEFORE picking up the passenger/parcel/food,
     // free the driver, mark their dispatch rejected, and automatically re-dispatch to the next eligible driver!
@@ -1764,6 +1860,23 @@ export async function cancelBooking(params: {
          WHERE id = $1`,
         [b.id, nextStatus, nextStep]
       );
+      if (b.service_type === 'Parcel Delivery') {
+        await client.query(
+          `UPDATE parcel_deliveries
+           SET lifecycle_stage = 'SEARCHING_FOR_RIDER', updated_at = NOW()
+           WHERE booking_id = $1`,
+          [b.id]
+        );
+        await recordParcelHistory({
+          client,
+          bookingId: b.id,
+          fromStage: 'RIDER_ACCEPTED',
+          toStage: 'RIDER_CANCELLED',
+          actorUserId: params.userId,
+          actorRole: 'driver',
+          notes: params.reason?.trim() || 'Rider released parcel before pickup; re-dispatching.',
+        });
+      }
       await client.query(
         `INSERT INTO ride_dispatches (booking_id, driver_id, distance_to_pickup_km, status, responded_at)
          VALUES ($1, $2, 0, 'rejected', NOW())
@@ -1775,24 +1888,62 @@ export async function cancelBooking(params: {
       return { ...b, status: nextStatus, wasRequeued: true, expiredDriverIds: [] as string[] };
     }
 
+    let cancelFeeLkr = 0;
+    if (
+      b.service_type === 'Parcel Delivery' &&
+      (b.status === 'Rider Assigned' || b.status === 'Arrived') &&
+      b.customer_id === params.userId
+    ) {
+      const hasStructuredParcel = await client.query<{ booking_id: string }>(
+        `SELECT booking_id FROM parcel_deliveries WHERE booking_id = $1 LIMIT 1`,
+        [b.id]
+      );
+      if (hasStructuredParcel.rows[0]) {
+        const cfg = await getParcelConfig(client);
+        cancelFeeLkr = Math.min(b.total_paid_lkr, Math.max(0, cfg.cancel_fee_after_assign_lkr));
+      }
+    }
+    const netRefundLkr = Math.max(0, b.total_paid_lkr - cancelFeeLkr);
+
     await client.query(
       `UPDATE bookings
        SET status = 'Cancelled',
-           payment_status = 'Refunded',
+           payment_status = CASE WHEN $3 > 0 THEN 'Partial Refund' ELSE 'Refunded' END,
+           cancellation_fee_lkr = $3,
            eta_mins = 0,
            cancelled_reason = $2,
            updated_at = NOW()
        WHERE id = $1`,
-      [b.id, params.reason?.trim() || 'Cancelled by user']
+      [b.id, params.reason?.trim() || 'Cancelled by user', cancelFeeLkr]
     );
+
+    if (b.service_type === 'Parcel Delivery') {
+      await client.query(
+        `UPDATE parcel_deliveries
+         SET lifecycle_stage = 'CUSTOMER_CANCELLED', updated_at = NOW()
+         WHERE booking_id = $1`,
+        [b.id]
+      );
+      await recordParcelHistory({
+        client,
+        bookingId: b.id,
+        fromStage: b.status,
+        toStage: 'CUSTOMER_CANCELLED',
+        actorUserId: params.userId,
+        actorRole: 'customer',
+        notes: cancelFeeLkr > 0
+          ? `Cancelled after rider assignment (cancellation fee LKR ${cancelFeeLkr}, refund LKR ${netRefundLkr}).`
+          : (params.reason?.trim() || 'Cancelled by sender'),
+      });
+    }
 
     await client.query(
       `UPDATE payment_transactions
        SET status = 'refunded',
-           refund_amount_lkr = COALESCE(amount_lkr, 0),
+           refund_amount_lkr = CASE WHEN amount_lkr IS NOT NULL THEN GREATEST(0, amount_lkr - $2) ELSE $3 END,
            refunded_at = NOW()
        WHERE booking_id = $1`,
-      [b.id]
+      [b.id, cancelFeeLkr, netRefundLkr]
     );
 
     const expRes = await client.query<{ driver_id: string }>(

@@ -391,7 +391,13 @@ adminRouter.post('/bookings/:id/cancel', async (req: AuthenticatedRequest, res) 
       bookingId: String(req.params.id),
       userId: b.customer_id,
       reason,
+      adminOverride: true,
     });
+    await query(
+      `INSERT INTO admin_audit_logs (admin_user_id, action, target_type, target_id, reason)
+       VALUES ($1, 'booking_cancel', 'booking', $2, $3)`,
+      [req.user!.sub, String(req.params.id), reason]
+    ).catch(() => {});
     const full = await getBookingByIdForApi(cancelled.id);
     res.json({ booking: full });
   } catch (err) {
@@ -399,6 +405,220 @@ adminRouter.post('/bookings/:id/cancel', async (req: AuthenticatedRequest, res) 
       error: err instanceof Error ? err.message : 'Failed to cancel booking',
     });
   }
+});
+
+// ==================== ADMIN PARCEL OPERATIONS ====================
+
+adminRouter.get('/parcel-config', async (_req: AuthenticatedRequest, res) => {
+  const [cfgRes, vehRes] = await Promise.all([
+    query(`SELECT * FROM parcel_config WHERE id = 'default' LIMIT 1`),
+    query(`SELECT id, name, max_parcel_weight_kg, max_length_cm, max_width_cm, max_height_cm, max_parcel_count, supports_parcel FROM vehicle_types ORDER BY base_fare_lkr ASC`),
+  ]);
+  res.json({ config: cfgRes.rows[0] ?? null, vehicleRules: vehRes.rows });
+});
+
+const adminParcelConfigSchema = z.object({
+  allowedCategories: z.array(z.string().min(2)).min(1).optional(),
+  prohibitedKeywords: z.array(z.string().min(2)).optional(),
+  maxGlobalWeightKg: z.number().positive().max(1000).optional(),
+  maxGlobalParcelCount: z.number().int().min(1).max(100).optional(),
+  weightSurchargePerKgLKR: z.number().int().min(0).max(2000).optional(),
+  fragileSurchargeLKR: z.number().int().min(0).max(5000).optional(),
+  extraParcelFeeLKR: z.number().int().min(0).max(2000).optional(),
+  minDeliveryFeeLKR: z.number().int().min(50).max(5000).optional(),
+  maxDeliveryFeeLKR: z.number().int().min(100).max(100000).optional(),
+  platformCommissionPct: z.number().min(0).max(45).optional(),
+  cancelFeeAfterAssignLKR: z.number().int().min(0).max(2000).optional(),
+  peakMultiplier: z.number().min(0.5).max(5).optional(),
+  requirePickupOtp: z.boolean().optional(),
+  requireDeliveryOtp: z.boolean().optional(),
+  otpTtlMinutes: z.number().int().min(10).max(1440).optional(),
+  maxOtpAttempts: z.number().int().min(1).max(20).optional(),
+  enforceServiceZones: z.boolean().optional(),
+});
+
+adminRouter.patch('/parcel-config', async (req: AuthenticatedRequest, res) => {
+  try {
+    const d = adminParcelConfigSchema.parse(req.body);
+    const upd = await query(
+      `UPDATE parcel_config
+       SET allowed_categories = COALESCE($1::jsonb, allowed_categories),
+           prohibited_keywords = COALESCE($2::jsonb, prohibited_keywords),
+           max_global_weight_kg = COALESCE($3, max_global_weight_kg),
+           max_global_parcel_count = COALESCE($4, max_global_parcel_count),
+           weight_surcharge_per_kg_lkr = COALESCE($5, weight_surcharge_per_kg_lkr),
+           fragile_surcharge_lkr = COALESCE($6, fragile_surcharge_lkr),
+           extra_parcel_fee_lkr = COALESCE($7, extra_parcel_fee_lkr),
+           min_delivery_fee_lkr = COALESCE($8, min_delivery_fee_lkr),
+           max_delivery_fee_lkr = COALESCE($9, max_delivery_fee_lkr),
+           platform_commission_pct = COALESCE($10, platform_commission_pct),
+           cancel_fee_after_assign_lkr = COALESCE($11, cancel_fee_after_assign_lkr),
+           peak_multiplier = COALESCE($12, peak_multiplier),
+           require_pickup_otp = COALESCE($13, require_pickup_otp),
+           require_delivery_otp = COALESCE($14, require_delivery_otp),
+           otp_ttl_minutes = COALESCE($15, otp_ttl_minutes),
+           max_otp_attempts = COALESCE($16, max_otp_attempts),
+           enforce_service_zones = COALESCE($17, enforce_service_zones),
+           updated_at = NOW()
+       WHERE id = 'default'
+       RETURNING *`,
+      [
+        d.allowedCategories ? JSON.stringify(d.allowedCategories) : null,
+        d.prohibitedKeywords ? JSON.stringify(d.prohibitedKeywords) : null,
+        d.maxGlobalWeightKg ?? null,
+        d.maxGlobalParcelCount ?? null,
+        d.weightSurchargePerKgLKR ?? null,
+        d.fragileSurchargeLKR ?? null,
+        d.extraParcelFeeLKR ?? null,
+        d.minDeliveryFeeLKR ?? null,
+        d.maxDeliveryFeeLKR ?? null,
+        d.platformCommissionPct ?? null,
+        d.cancelFeeAfterAssignLKR ?? null,
+        d.peakMultiplier ?? null,
+        d.requirePickupOtp ?? null,
+        d.requireDeliveryOtp ?? null,
+        d.otpTtlMinutes ?? null,
+        d.maxOtpAttempts ?? null,
+        d.enforceServiceZones ?? null,
+      ]
+    );
+    await query(
+      `INSERT INTO admin_audit_logs (admin_user_id, action, target_type, target_id, details)
+       VALUES ($1, 'update_parcel_config', 'parcel_config', 'default', $2::jsonb)`,
+      [req.user!.sub, JSON.stringify(d)]
+    ).catch(() => {});
+    res.json({ config: upd.rows[0] });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to update parcel config',
+    });
+  }
+});
+
+const vehicleParcelRulesSchema = z.object({
+  maxParcelWeightKg: z.number().positive().max(500).optional(),
+  maxLengthCm: z.number().int().positive().max(400).optional(),
+  maxWidthCm: z.number().int().positive().max(400).optional(),
+  maxHeightCm: z.number().int().positive().max(400).optional(),
+  maxParcelCount: z.number().int().min(1).max(50).optional(),
+  supportsParcel: z.boolean().optional(),
+});
+
+adminRouter.patch('/parcel-vehicle-rules/:vehicleId', async (req: AuthenticatedRequest, res) => {
+  try {
+    const d = vehicleParcelRulesSchema.parse(req.body);
+    const upd = await query(
+      `UPDATE vehicle_types
+       SET max_parcel_weight_kg = COALESCE($2, max_parcel_weight_kg),
+           max_length_cm = COALESCE($3, max_length_cm),
+           max_width_cm = COALESCE($4, max_width_cm),
+           max_height_cm = COALESCE($5, max_height_cm),
+           max_parcel_count = COALESCE($6, max_parcel_count),
+           supports_parcel = COALESCE($7, supports_parcel)
+       WHERE id = $1
+       RETURNING id, name, max_parcel_weight_kg, max_length_cm, max_width_cm, max_height_cm, max_parcel_count, supports_parcel`,
+      [
+        String(req.params.vehicleId),
+        d.maxParcelWeightKg ?? null,
+        d.maxLengthCm ?? null,
+        d.maxWidthCm ?? null,
+        d.maxHeightCm ?? null,
+        d.maxParcelCount ?? null,
+        d.supportsParcel ?? null,
+      ]
+    );
+    if (!upd.rows[0]) {
+      res.status(404).json({ error: 'Vehicle tier not found.' });
+      return;
+    }
+    res.json({ vehicleRule: upd.rows[0] });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to update vehicle parcel rules',
+    });
+  }
+});
+
+adminRouter.get('/parcels', async (req: AuthenticatedRequest, res) => {
+  const status = (req.query.status as string | undefined)?.trim();
+  const params: unknown[] = [];
+  let filter = '';
+  if (status) {
+    params.push(status);
+    filter = `AND b.status = $1`;
+  }
+  const parcelsRes = await query(
+    `SELECT b.id, b.status, b.vehicle_type, b.pickup_address, b.destination_address,
+            b.total_paid_lkr, b.rider_earnings_lkr, b.platform_commission_lkr, b.created_at,
+            pd.sender_name, pd.recipient_name, pd.parcel_category, pd.weight_kg,
+            pd.lifecycle_stage, pd.failure_reason, pd.return_reason
+     FROM bookings b
+     JOIN parcel_deliveries pd ON pd.booking_id = b.id
+     WHERE b.service_type = 'Parcel Delivery' ${filter}
+     ORDER BY b.created_at DESC
+     LIMIT 100`,
+    params
+  );
+  res.json({ parcels: parcelsRes.rows });
+});
+
+adminRouter.post('/parcels/:id/reassign', async (req: AuthenticatedRequest, res) => {
+  try {
+    const bookingId = String(req.params.id);
+    const reason = (req.body as { reason?: string })?.reason || 'Admin reassignment';
+    const bRes = await query<{ driver_id: string | null; status: string }>(
+      `SELECT driver_id, status FROM bookings WHERE id = $1 AND service_type = 'Parcel Delivery' LIMIT 1`,
+      [bookingId]
+    );
+    const b = bRes.rows[0];
+    if (!b) {
+      res.status(404).json({ error: 'Parcel booking not found.' });
+      return;
+    }
+    if (b.status === 'Delivered' || b.status === 'Cancelled' || b.status === 'Returned to Sender') {
+      res.status(400).json({ error: `Cannot reassign parcel in terminal status "${b.status}".` });
+      return;
+    }
+    if (b.driver_id) {
+      await query(
+        `UPDATE drivers SET driver_state = CASE WHEN is_online THEN 'AVAILABLE' ELSE 'OFFLINE' END, is_available = is_online WHERE id = $1`,
+        [b.driver_id]
+      );
+      await query(
+        `UPDATE ride_dispatches SET status = 'rejected', responded_at = NOW() WHERE booking_id = $1 AND driver_id = $2`,
+        [bookingId, b.driver_id]
+      );
+    }
+    await query(
+      `UPDATE bookings SET driver_id = NULL, status = 'Searching', progress_step = 1, updated_at = NOW() WHERE id = $1`,
+      [bookingId]
+    );
+    await query(
+      `UPDATE parcel_deliveries SET lifecycle_stage = 'SEARCHING_FOR_RIDER', updated_at = NOW() WHERE booking_id = $1`,
+      [bookingId]
+    );
+    await query(
+      `INSERT INTO admin_audit_logs (admin_user_id, action, target_type, target_id, reason)
+       VALUES ($1, 'parcel_reassign', 'booking', $2, $3)`,
+      [req.user!.sub, bookingId, reason]
+    ).catch(() => {});
+    const { dispatchNextDriverForBooking } = await import('../services/dispatch.service.js');
+    const dispatch = await dispatchNextDriverForBooking(bookingId);
+    const updated = await getBookingByIdForApi(bookingId);
+    res.json({ booking: updated, dispatch });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to reassign parcel',
+    });
+  }
+});
+
+adminRouter.get('/audit-logs', async (_req: AuthenticatedRequest, res) => {
+  const logs = await query(
+    `SELECT id, admin_user_id, action, target_type, target_id, reason, details, created_at
+     FROM admin_audit_logs ORDER BY created_at DESC LIMIT 100`
+  );
+  res.json({ logs: logs.rows });
 });
 
 adminRouter.delete('/offers/:id', async (req: AuthenticatedRequest, res) => {

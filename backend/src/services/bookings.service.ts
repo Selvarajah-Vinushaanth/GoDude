@@ -58,9 +58,38 @@ export interface BookingApiRecord {
   customerRating: number | null;
   restaurantRating: number | null;
   serviceFeeLKR: number;
+  riderEarningsLKR: number;
+  platformCommissionLKR: number;
+  cancellationFeeLKR: number;
   estimatedPrepMins: number;
   searchRadiusKm: number | null;
   noDriverReason: string | null;
+  parcelDetails: {
+    senderName: string;
+    senderPhone: string;
+    pickupInstructions: string;
+    recipientName: string;
+    recipientPhone: string;
+    deliveryInstructions: string;
+    parcelCategory: string;
+    parcelDescription: string;
+    parcelCount: number;
+    weightKg: number;
+    lengthCm: number | null;
+    widthCm: number | null;
+    heightCm: number | null;
+    isFragile: boolean;
+    handlingPrecautions: string;
+    lifecycleStage: string;
+    pickupVerifiedAt: string | null;
+    parcelCondition: string;
+    arrivedAtDestAt: string | null;
+    deliveryVerifiedAt: string | null;
+    recipientVerifiedName: string;
+    failureReason: string | null;
+    returnReason: string | null;
+    returnedAt: string | null;
+  } | null;
 }
 
 function formatColomboTimestamp(date: Date): string {
@@ -111,6 +140,9 @@ export async function getBookingByIdForApi(
     customer_rating: number | null;
     restaurant_rating?: number | null;
     service_fee_lkr?: number;
+    rider_earnings_lkr?: number;
+    platform_commission_lkr?: number;
+    cancellation_fee_lkr?: number;
     estimated_prep_mins?: number;
     search_radius_km?: string | number | null;
     no_driver_reason?: string | null;
@@ -175,6 +207,77 @@ export async function getBookingByIdForApi(
     }));
   }
 
+  let parcelDetails: BookingApiRecord['parcelDetails'] = null;
+  if (row.service_type === 'Parcel Delivery') {
+    const pdRes = await query<{
+      sender_name: string;
+      sender_phone: string;
+      pickup_instructions: string;
+      recipient_name: string;
+      recipient_phone: string;
+      delivery_instructions: string;
+      parcel_category: string;
+      parcel_description: string;
+      parcel_count: number;
+      weight_kg: string;
+      length_cm: number | null;
+      width_cm: number | null;
+      height_cm: number | null;
+      is_fragile: boolean;
+      handling_precautions: string;
+      lifecycle_stage: string;
+      pickup_verified_at: Date | null;
+      parcel_condition: string;
+      arrived_at_dest_at: Date | null;
+      delivery_verified_at: Date | null;
+      recipient_verified_name: string;
+      failure_reason: string | null;
+      return_reason: string | null;
+      returned_at: Date | null;
+    }>(
+      `SELECT sender_name, sender_phone, pickup_instructions,
+              recipient_name, recipient_phone, delivery_instructions,
+              parcel_category, parcel_description, parcel_count, weight_kg,
+              length_cm, width_cm, height_cm, is_fragile, handling_precautions,
+              lifecycle_stage, pickup_verified_at, parcel_condition,
+              arrived_at_dest_at, delivery_verified_at, recipient_verified_name,
+              failure_reason, return_reason, returned_at
+       FROM parcel_deliveries
+       WHERE booking_id = $1
+       LIMIT 1`,
+      [bookingId]
+    );
+    const pd = pdRes.rows[0];
+    if (pd) {
+      parcelDetails = {
+        senderName: pd.sender_name,
+        senderPhone: pd.sender_phone,
+        pickupInstructions: pd.pickup_instructions ?? '',
+        recipientName: pd.recipient_name,
+        recipientPhone: pd.recipient_phone,
+        deliveryInstructions: pd.delivery_instructions ?? '',
+        parcelCategory: pd.parcel_category,
+        parcelDescription: pd.parcel_description,
+        parcelCount: Number(pd.parcel_count),
+        weightKg: Number(pd.weight_kg),
+        lengthCm: pd.length_cm !== null ? Number(pd.length_cm) : null,
+        widthCm: pd.width_cm !== null ? Number(pd.width_cm) : null,
+        heightCm: pd.height_cm !== null ? Number(pd.height_cm) : null,
+        isFragile: Boolean(pd.is_fragile),
+        handlingPrecautions: pd.handling_precautions ?? '',
+        lifecycleStage: pd.lifecycle_stage,
+        pickupVerifiedAt: pd.pickup_verified_at ? new Date(pd.pickup_verified_at).toISOString() : null,
+        parcelCondition: pd.parcel_condition ?? '',
+        arrivedAtDestAt: pd.arrived_at_dest_at ? new Date(pd.arrived_at_dest_at).toISOString() : null,
+        deliveryVerifiedAt: pd.delivery_verified_at ? new Date(pd.delivery_verified_at).toISOString() : null,
+        recipientVerifiedName: pd.recipient_verified_name ?? '',
+        failureReason: pd.failure_reason ?? null,
+        returnReason: pd.return_reason ?? null,
+        returnedAt: pd.returned_at ? new Date(pd.returned_at).toISOString() : null,
+      };
+    }
+  }
+
   return {
     id: row.id,
     customerId: row.customer_id,
@@ -229,12 +332,16 @@ export async function getBookingByIdForApi(
     customerRating: row.customer_rating,
     restaurantRating: row.restaurant_rating ?? null,
     serviceFeeLKR: Number(row.service_fee_lkr ?? 0),
+    riderEarningsLKR: Number(row.rider_earnings_lkr ?? 0),
+    platformCommissionLKR: Number(row.platform_commission_lkr ?? 0),
+    cancellationFeeLKR: Number(row.cancellation_fee_lkr ?? 0),
     estimatedPrepMins: Number(row.estimated_prep_mins ?? row.eta_mins ?? 20),
     searchRadiusKm:
       row.search_radius_km !== undefined && row.search_radius_km !== null
         ? Number(row.search_radius_km)
         : null,
     noDriverReason: row.no_driver_reason ?? null,
+    parcelDetails,
   };
 }
 

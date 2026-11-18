@@ -1275,8 +1275,9 @@ class _DriverModeViewState extends State<DriverModeView> {
                           ),
                           Text(
                             '${o['pickupAddress']} → ${o['destinationAddress']}',
-                            style: const TextStyle(
-                                fontSize: 11, color: AppTheme.slate600),
+                            style: TextStyle(
+                                fontSize: 11,
+                                color: AppTheme.secondaryText(context)),
                           ),
                           const SizedBox(height: 8),
                           Row(

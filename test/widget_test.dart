@@ -1094,5 +1094,190 @@ void main() {
 
     expect(find.text('Dark Frost Mode active'), findsOneWidget);
     expect(ThemeController.instance.isDarkMode, isTrue);
+
+    // Navigate back Home, open Pick & Drop -> Courier/Parcel, and enter Profile Edit Mode in Dark Frost Mode
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    expect(find.byType(GlassHeroHeader), findsOneWidget);
+
+    await tester.tap(find.text('Pick &\nDrop'));
+    await tester.pumpAndSettle();
+    expect(find.text('Courier / Parcel'), findsOneWidget);
+    await tester.tap(find.text('Courier / Parcel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Parcel, Sender & Recipient Details'), findsOneWidget);
+
+    await tester.tap(find.text('Profile'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.edit));
+    await tester.pumpAndSettle();
+    expect(find.text('Save Profile Changes'), findsOneWidget);
+
+    // Full Name & Email inputs in dark hero header must not use opaque white fill
+    final textFields = tester.widgetList<TextField>(find.byType(TextField)).toList();
+    expect(textFields.length, greaterThanOrEqualTo(2));
+    for (final tf in textFields.take(2)) {
+      final fill = tf.decoration?.fillColor;
+      expect(fill, isNotNull);
+      expect((fill!.a * 255).round(), lessThan(80));
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'FoodsView customization modal scrolls cleanly and keeps Add to Cart clear of GlassFloatingNavBar',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() async {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      await ThemeController.instance.setMode(ThemeMode.light);
+    });
+    await ThemeController.instance.setMode(ThemeMode.dark);
+
+    const rest = Restaurant(
+      id: 'rest-modal-1',
+      name: 'Colombo Spice House',
+      tagline: 'Fresh Kottu & Hoppers',
+      city: 'Colombo',
+      address: 'Galle Rd, Colombo 03',
+      lat: 6.9147,
+      lng: 79.8501,
+      rating: 4.8,
+      reviewCount: 64,
+      deliveryTimeMins: 22,
+      deliveryFeeLKR: 150,
+      distanceKm: 1.8,
+      isOpen: true,
+      cuisineTags: ['Kottu'],
+      bannerColor: '#16A34A',
+      illustrationType: 'kottu',
+    );
+    const dish = FoodItem(
+      id: 'dish-modal-1',
+      restaurantId: 'rest-modal-1',
+      name: 'Cheese Chicken Kottu',
+      category: 'Kottu',
+      description: 'Roast chicken kottu with melted cheese & chillie paste',
+      priceLKR: 1450,
+      largePriceDeltaLKR: 400,
+      prepTimeMins: 15,
+      calories: 780,
+      illustrationType: 'kottu',
+      availableAddons: [
+        FoodCustomizationOption(
+            id: 'a1', label: 'Extra Roast Chicken', priceLKR: 350),
+        FoodCustomizationOption(id: 'a2', label: 'Fried Egg', priceLKR: 180),
+        FoodCustomizationOption(
+            id: 'a3', label: 'Extra Cheese Sauce', priceLKR: 250),
+      ],
+    );
+
+    CartItem? addedItem;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        darkTheme: AppTheme.darkTheme,
+        themeMode: ThemeMode.dark,
+        home: Scaffold(
+          body: Stack(
+            children: [
+              Positioned.fill(
+                child: FoodsView(
+                  initialRestaurantId: rest.id,
+                  restaurants: const [rest],
+                  foodItems: const [dish],
+                  cart: const [],
+                  offers: _testOffers,
+                  currentLocation: _testLocations.first,
+                  profile: CustomerProfile(
+                    id: 'u1',
+                    accountId: 'GD-1',
+                    fullName: 'Kavi',
+                    phone: '+94770000001',
+                    email: 'kavi@godude.lk',
+                    role: 'customer',
+                    memberSince: '2026-11',
+                    monthsActive: 1,
+                    rating: 4.9,
+                    selectedLocationId: 'loc-kollupitiya',
+                    savedAddresses: const [],
+                    bankAccounts: const [],
+                    notificationsEnabled: true,
+                    locationConsentEnabled: true,
+                    foodOrdersCount: 0,
+                    ridesAndCourierCount: 0,
+                  ),
+                  onAddToCart: (item) => addedItem = item,
+                  onUpdateCartQuantity: (_, _) {},
+                  onClearCart: () {},
+                  onApplyOffer: (_) {},
+                  onPlaceFoodOrder: ({
+                    required String restaurantId,
+                    required String deliveryAddress,
+                    required String paymentMethod,
+                    required List<CartItem> cartItems,
+                    double? deliveryLat,
+                    double? deliveryLng,
+                    String? promoCode,
+                    String? idempotencyKey,
+                  }) async {
+                    throw UnimplementedError();
+                  },
+                  onBackHome: () {},
+                  onGoToActivity: () {},
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: GlassFloatingNavBar(
+                  currentIndex: 0,
+                  onTap: (_) {},
+                  items: const [
+                    GlassNavDestination(icon: Icons.home, label: 'Home'),
+                    GlassNavDestination(
+                        icon: Icons.receipt_long, label: 'Activity'),
+                    GlassNavDestination(
+                        icon: Icons.local_offer, label: 'Offers'),
+                    GlassNavDestination(icon: Icons.person, label: 'Profile'),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Customize'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('1. Choose Portion Size'), findsOneWidget);
+    expect(find.text('Add to Cart · LKR 1,450'), findsOneWidget);
+
+    // Pinned Add to Cart button must stay above the floating bottom nav bar
+    final addButtonRect =
+        tester.getRect(find.text('Add to Cart · LKR 1,450'));
+    final navBarRect = tester.getRect(find.byType(GlassFloatingNavBar));
+    expect(addButtonRect.bottom, lessThan(navBarRect.top));
+
+    // Scroll inside the customization modal to reach Special Kitchen Instructions
+    await tester.drag(
+      find.text('1. Choose Portion Size'),
+      const Offset(0, -240),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Special Kitchen Instructions'), findsOneWidget);
+
+    await tester.tap(find.text('Add to Cart · LKR 1,450'));
+    await tester.pumpAndSettle();
+
+    expect(addedItem, isNotNull);
+    expect(addedItem!.foodItem.id, 'dish-modal-1');
+    expect(tester.takeException(), isNull);
   });
 }

@@ -305,7 +305,7 @@ class _PickDropViewState extends State<PickDropView> {
     final picked = await showModalBottomSheet<SriLankaLocation>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppTheme.cardSurface(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -369,10 +369,10 @@ class _PickDropViewState extends State<PickDropView> {
                           isPickup
                               ? 'Search Pickup Location'
                               : 'Search Drop-off Destination',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w900,
-                            color: AppTheme.slate900,
+                            color: AppTheme.primaryText(context),
                           ),
                         ),
                         IconButton(
@@ -867,51 +867,58 @@ class _PickDropViewState extends State<PickDropView> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Flexible(
-                                          child: Text(
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: Wrap(
+                                        alignment: WrapAlignment.spaceBetween,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        spacing: 8,
+                                        runSpacing: 2,
+                                        children: [
+                                          Text(
                                               LocaleController.instance
                                                   .tr('pickup_point'),
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
+                                              style: TextStyle(
                                                   fontSize: 10,
-                                                  color: AppTheme.slate500)),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Row(
-                                          children: [
-                                            InkWell(
-                                              onTap: () =>
-                                                  _openLocationSearchModal(
-                                                      isPickup: true),
-                                              child: const Text(
-                                                'Search / Type',
-                                                style: TextStyle(
-                                                  fontSize: 10,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: AppTheme.darkNavy,
+                                                  color: AppTheme.mutedText(
+                                                      context))),
+                                          Wrap(
+                                            spacing: 8,
+                                            children: [
+                                              InkWell(
+                                                onTap: () =>
+                                                    _openLocationSearchModal(
+                                                        isPickup: true),
+                                                child: Text(
+                                                  'Search / Type',
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: AppTheme.isDark(
+                                                            context)
+                                                        ? AppTheme.skyBlue
+                                                        : AppTheme.primaryBlue,
+                                                  ),
                                                 ),
                                               ),
-                                            ),
-                                            const SizedBox(width: 10),
-                                            InkWell(
-                                              onTap: _useCurrentGps,
-                                              child: const Text(
-                                                'Use My GPS',
-                                                style: TextStyle(
-                                                  fontSize: 10,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: AppTheme.primaryBlue,
+                                              InkWell(
+                                                onTap: _useCurrentGps,
+                                                child: const Text(
+                                                  'Use My GPS',
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: AppTheme.primaryBlue,
+                                                  ),
                                                 ),
                                               ),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
+                                            ],
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                     if (_gpsOriginOverride != null ||
                                         _customOriginLocation != null)
@@ -943,16 +950,17 @@ class _PickDropViewState extends State<PickDropView> {
                                         ],
                                       )
                                     else
-                                      DropdownButtonHideUnderline(
-                                        child: DropdownButton<String>(
-                                          value: _originId,
-                                          isDense: true,
-                                          isExpanded: true,
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.bold,
-                                            color: AppTheme.slate900,
-                                          ),
+                                        DropdownButtonHideUnderline(
+                                          child: DropdownButton<String>(
+                                            value: _originId,
+                                            isDense: true,
+                                            isExpanded: true,
+                                            dropdownColor: AppTheme.cardSurface(context),
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.bold,
+                                              color: AppTheme.primaryText(context),
+                                            ),
                                           items: widget.locations.map((loc) {
                                             return DropdownMenuItem<String>(
                                               value: loc.id,
@@ -988,55 +996,62 @@ class _PickDropViewState extends State<PickDropView> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.spaceBetween,
-                                        children: [
-                                          Flexible(
-                                            child: Text(
+                                      SizedBox(
+                                        width: double.infinity,
+                                        child: Wrap(
+                                          alignment: WrapAlignment.spaceBetween,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          spacing: 8,
+                                          runSpacing: 2,
+                                          children: [
+                                            Text(
                                                 '${LocaleController.instance.tr('dropoff_point')} (or tap map)',
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
+                                                style: TextStyle(
                                                     fontSize: 10,
-                                                    color: AppTheme.slate500)),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          Row(
-                                            children: [
-                                              InkWell(
-                                                onTap: () =>
-                                                    _openLocationSearchModal(
-                                                        isPickup: false),
-                                                child: const Text(
-                                                  'Search / Type',
-                                                  style: TextStyle(
-                                                    fontSize: 10,
-                                                    fontWeight: FontWeight.bold,
-                                                    color:
-                                                        AppTheme.savingsOrange,
+                                                    color: AppTheme.mutedText(
+                                                        context))),
+                                            Wrap(
+                                              spacing: 8,
+                                              children: [
+                                                InkWell(
+                                                  onTap: () =>
+                                                      _openLocationSearchModal(
+                                                          isPickup: false),
+                                                  child: const Text(
+                                                    'Search / Type',
+                                                    style: TextStyle(
+                                                      fontSize: 10,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                      color: AppTheme
+                                                          .savingsOrange,
+                                                    ),
                                                   ),
                                                 ),
-                                              ),
-                                              const SizedBox(width: 10),
-                                              InkWell(
-                                                onTap: () => setState(() =>
-                                                    _mapPinSetsOrigin =
-                                                        !_mapPinSetsOrigin),
-                                                child: Text(
-                                                  _mapPinSetsOrigin
-                                                      ? 'Map Pin: Pickup'
-                                                      : 'Map Pin: Drop',
-                                                  style: const TextStyle(
-                                                    fontSize: 10,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: AppTheme.primaryBlue,
+                                                InkWell(
+                                                  onTap: () => setState(() =>
+                                                      _mapPinSetsOrigin =
+                                                          !_mapPinSetsOrigin),
+                                                  child: Text(
+                                                    _mapPinSetsOrigin
+                                                        ? 'Map Pin: Pickup'
+                                                        : 'Map Pin: Drop',
+                                                    style: const TextStyle(
+                                                      fontSize: 10,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                      color:
+                                                          AppTheme.primaryBlue,
+                                                    ),
                                                   ),
                                                 ),
-                                              ),
-                                            ],
-                                          ),
-                                        ],
+                                              ],
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                       if (_customDestPin != null ||
                                           _customDestLocation != null)
@@ -1073,10 +1088,11 @@ class _PickDropViewState extends State<PickDropView> {
                                             value: _destinationId,
                                             isDense: true,
                                             isExpanded: true,
-                                            style: const TextStyle(
+                                            dropdownColor: AppTheme.cardSurface(context),
+                                            style: TextStyle(
                                               fontSize: 12,
                                               fontWeight: FontWeight.bold,
-                                              color: AppTheme.slate900,
+                                              color: AppTheme.primaryText(context),
                                             ),
                                             items: widget.locations.map((loc) {
                                               return DropdownMenuItem<String>(
@@ -1155,19 +1171,19 @@ class _PickDropViewState extends State<PickDropView> {
                       Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: AppTheme.cardSurface(context),
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: AppTheme.slate200),
+                          border: Border.all(color: AppTheme.subtleBorder(context)),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const Text(
+                            Text(
                               'Parcel, Sender & Recipient Details',
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w900,
-                                color: AppTheme.slate900,
+                                color: AppTheme.primaryText(context),
                               ),
                             ),
                             const SizedBox(height: 8),
@@ -1453,14 +1469,14 @@ class _PickDropViewState extends State<PickDropView> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Flexible(
+                        Flexible(
                           child: Text(
                             'Select Vehicle Type',
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w900,
-                              color: AppTheme.slate900,
+                              color: AppTheme.primaryText(context),
                             ),
                           ),
                         ),
@@ -1528,15 +1544,16 @@ class _PickDropViewState extends State<PickDropView> {
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
                               color: !isCompat
-                                  ? AppTheme.slate100
+                                  ? AppTheme.chipSurface(context)
                                   : isSel
-                                      ? const Color(0xFFEFF6FF)
-                                      : Colors.white,
+                                      ? AppTheme.primaryBlue.withValues(
+                                          alpha: AppTheme.isDark(context) ? 0.22 : 0.08)
+                                      : AppTheme.cardSurface(context),
                               borderRadius: BorderRadius.circular(16),
                               border: Border.all(
                                 color: isSel
                                     ? AppTheme.primaryBlue
-                                    : AppTheme.slate200,
+                                    : AppTheme.subtleBorder(context),
                                 width: isSel ? 2 : 1,
                               ),
                             ),
@@ -1550,20 +1567,19 @@ class _PickDropViewState extends State<PickDropView> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Row(
+                                      Wrap(
+                                        spacing: 6,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
                                         children: [
-                                          Flexible(
-                                            child: Text(
-                                              v.name,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontSize: 13,
-                                                fontWeight: FontWeight.bold,
-                                                color: AppTheme.slate900,
-                                              ),
+                                          Text(
+                                            v.name,
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.bold,
+                                              color: AppTheme.primaryText(context),
                                             ),
                                           ),
-                                          const SizedBox(width: 6),
                                           Text(
                                             '($eta min)',
                                             style: const TextStyle(
@@ -1657,9 +1673,9 @@ class _PickDropViewState extends State<PickDropView> {
                     Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: AppTheme.cardSurface(context),
                         borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: AppTheme.slate200),
+                        border: Border.all(color: AppTheme.subtleBorder(context)),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1713,12 +1729,12 @@ class _PickDropViewState extends State<PickDropView> {
                             ),
                           ],
                           const SizedBox(height: 12),
-                          const Text(
+                          Text(
                             'Select Payment Method',
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.bold,
-                              color: AppTheme.slate800,
+                              color: AppTheme.primaryText(context),
                             ),
                           ),
                           const SizedBox(height: 6),
@@ -1740,13 +1756,16 @@ class _PickDropViewState extends State<PickDropView> {
                                         const EdgeInsets.symmetric(vertical: 8),
                                     decoration: BoxDecoration(
                                       color: isSel
-                                          ? const Color(0xFFEFF6FF)
-                                          : Colors.white,
+                                          ? AppTheme.primaryBlue.withValues(
+                                              alpha: AppTheme.isDark(context)
+                                                  ? 0.25
+                                                  : 0.1)
+                                          : AppTheme.cardSurface(context),
                                       borderRadius: BorderRadius.circular(10),
                                       border: Border.all(
                                         color: isSel
                                             ? AppTheme.primaryBlue
-                                            : AppTheme.slate200,
+                                            : AppTheme.subtleBorder(context),
                                         width: isSel ? 1.5 : 1,
                                       ),
                                     ),
@@ -1759,7 +1778,7 @@ class _PickDropViewState extends State<PickDropView> {
                                         fontWeight: FontWeight.bold,
                                         color: isSel
                                             ? AppTheme.primaryBlue
-                                            : AppTheme.slate700,
+                                            : AppTheme.secondaryText(context),
                                       ),
                                     ),
                                   ),
@@ -1951,15 +1970,19 @@ class _PickDropViewState extends State<PickDropView> {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
-          color: isSel ? AppTheme.primaryBlue : Colors.white,
+          color: isSel ? AppTheme.primaryBlue : AppTheme.cardSurface(context),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-              color: isSel ? AppTheme.primaryBlue : AppTheme.slate200),
+              color: isSel
+                  ? AppTheme.primaryBlue
+                  : AppTheme.subtleBorder(context)),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 16, color: isSel ? Colors.white : AppTheme.slate700),
+            Icon(icon,
+                size: 16,
+                color: isSel ? Colors.white : AppTheme.secondaryText(context)),
             const SizedBox(width: 6),
             Flexible(
               child: Text(
@@ -1967,7 +1990,7 @@ class _PickDropViewState extends State<PickDropView> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: isSel ? Colors.white : AppTheme.slate800,
+                  color: isSel ? Colors.white : AppTheme.primaryText(context),
                   fontSize: 12,
                   fontWeight: FontWeight.bold,
                 ),
@@ -1986,15 +2009,16 @@ class _PickDropViewState extends State<PickDropView> {
     return Container(
       color: Colors.black54,
       alignment: Alignment.center,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 88),
       child: Container(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.8,
+          maxHeight: MediaQuery.of(context).size.height * 0.78,
         ),
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppTheme.cardSurface(context),
           borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: AppTheme.subtleBorder(context)),
         ),
         child: SingleChildScrollView(
           child: Column(
@@ -2004,17 +2028,17 @@ class _PickDropViewState extends State<PickDropView> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Row(
+                  Row(
                     children: [
-                      Icon(Icons.check_circle,
+                      const Icon(Icons.check_circle,
                           size: 22, color: AppTheme.foodGreen),
-                      SizedBox(width: 8),
+                      const SizedBox(width: 8),
                       Text(
                         'Booking Dispatched!',
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w900,
-                          color: AppTheme.slate900,
+                          color: AppTheme.primaryText(context),
                         ),
                       ),
                     ],
@@ -2033,11 +2057,11 @@ class _PickDropViewState extends State<PickDropView> {
                       fontWeight: FontWeight.bold,
                       color: AppTheme.primaryBlue)),
               Text('Service: ${b.title}',
-                  style:
-                      const TextStyle(fontSize: 12, color: AppTheme.slate800)),
+                  style: TextStyle(
+                      fontSize: 12, color: AppTheme.secondaryText(context))),
               Text('Route: ${b.subtitle}',
-                  style:
-                      const TextStyle(fontSize: 11, color: AppTheme.slate500)),
+                  style: TextStyle(
+                      fontSize: 11, color: AppTheme.mutedText(context))),
               if (_receiptPickupOtp != null || _receiptDeliveryOtp != null) ...[
                 const SizedBox(height: 10),
                 Container(

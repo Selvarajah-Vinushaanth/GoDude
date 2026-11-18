@@ -425,31 +425,32 @@ class _SavingsViewState extends State<SavingsView> {
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: AppTheme.cardSurface(context),
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppTheme.slate200),
+            border: Border.all(color: AppTheme.subtleBorder(context)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Row(
+              Row(
                 children: [
-                  Icon(Icons.calculate_outlined,
+                  const Icon(Icons.calculate_outlined,
                       size: 16, color: AppTheme.savingsOrange),
-                  SizedBox(width: 6),
+                  const SizedBox(width: 6),
                   Text(
                     '10% Savings Rule Calculator',
                     style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.bold,
-                        color: AppTheme.slate900),
+                        color: AppTheme.primaryText(context)),
                   ),
                 ],
               ),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 '10% of every eligible order amount is credited instantly to your savings wallet.',
-                style: TextStyle(fontSize: 11, color: AppTheme.slate500),
+                style: TextStyle(
+                    fontSize: 11, color: AppTheme.mutedText(context)),
               ),
               const SizedBox(height: 10),
               Row(
@@ -467,8 +468,11 @@ class _SavingsViewState extends State<SavingsView> {
                         padding: const EdgeInsets.symmetric(vertical: 6),
                         decoration: BoxDecoration(
                           color: isSel
-                              ? const Color(0xFFFFF7ED)
-                              : AppTheme.slate100,
+                              ? (AppTheme.isDark(context)
+                                  ? AppTheme.savingsOrange
+                                      .withValues(alpha: 0.22)
+                                  : const Color(0xFFFFF7ED))
+                              : AppTheme.chipSurface(context),
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
                             color: isSel
@@ -484,7 +488,7 @@ class _SavingsViewState extends State<SavingsView> {
                             fontWeight: FontWeight.bold,
                             color: isSel
                                 ? AppTheme.savingsOrange
-                                : AppTheme.slate700,
+                                : AppTheme.secondaryText(context),
                           ),
                         ),
                       ),
@@ -496,7 +500,7 @@ class _SavingsViewState extends State<SavingsView> {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: AppTheme.slate50,
+                  color: AppTheme.softSurface(context),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Row(
@@ -505,9 +509,10 @@ class _SavingsViewState extends State<SavingsView> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Eligible Spend',
+                        Text('Eligible Spend',
                             style: TextStyle(
-                                fontSize: 10, color: AppTheme.slate500)),
+                                fontSize: 10,
+                                color: AppTheme.mutedText(context))),
                         Text('LKR ${formatLKR(simResult.eligibleAmountLKR)}',
                             style: const TextStyle(
                                 fontSize: 12, fontWeight: FontWeight.bold)),
@@ -549,10 +554,10 @@ class _SavingsViewState extends State<SavingsView> {
 
         Text(
           'Transactions Ledger (${widget.transactions.length})',
-          style: const TextStyle(
+          style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w900,
-              color: AppTheme.slate900),
+              color: AppTheme.primaryText(context)),
         ),
         const SizedBox(height: 10),
 
@@ -584,9 +589,9 @@ class _SavingsViewState extends State<SavingsView> {
             return Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: AppTheme.cardSurface(context),
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppTheme.slate200),
+                border: Border.all(color: AppTheme.subtleBorder(context)),
               ),
               child: Row(
                 children: [
@@ -606,16 +611,17 @@ class _SavingsViewState extends State<SavingsView> {
                       children: [
                         Text(
                           tx.title,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
-                            color: AppTheme.slate900,
+                            color: AppTheme.primaryText(context),
                           ),
                         ),
                         Text(
                           '${tx.date} · ${tx.referenceId}',
-                          style: const TextStyle(
-                              fontSize: 10, color: AppTheme.slate500),
+                          style: TextStyle(
+                              fontSize: 10,
+                              color: AppTheme.mutedText(context)),
                         ),
                       ],
                     ),
@@ -644,24 +650,24 @@ class _SavingsViewState extends State<SavingsView> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.cardSurface(context),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.slate200),
+        border: Border.all(color: AppTheme.subtleBorder(context)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
+          Text(
             'Transfer Savings to Local Bank Account',
             style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w900,
-                color: AppTheme.slate900),
+                color: AppTheme.primaryText(context)),
           ),
           const SizedBox(height: 4),
-          const Text(
+          Text(
             'Rule: Once per calendar month. Minimum LKR 200.',
-            style: TextStyle(fontSize: 11, color: AppTheme.slate500),
+            style: TextStyle(fontSize: 11, color: AppTheme.mutedText(context)),
           ),
           const SizedBox(height: 12),
 
@@ -777,17 +783,17 @@ class _SavingsViewState extends State<SavingsView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
+        Text(
           'Verified Sri Lankan Charities',
           style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w900,
-              color: AppTheme.slate900),
+              color: AppTheme.primaryText(context)),
         ),
         const SizedBox(height: 4),
-        const Text(
+        Text(
           '100% of your donated savings goes directly to the organization with zero platform deduction.',
-          style: TextStyle(fontSize: 11, color: AppTheme.slate500),
+          style: TextStyle(fontSize: 11, color: AppTheme.mutedText(context)),
         ),
         const SizedBox(height: 10),
 
@@ -805,10 +811,15 @@ class _SavingsViewState extends State<SavingsView> {
                 margin: const EdgeInsets.only(bottom: 8),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: isSel ? const Color(0xFFFFF1F2) : Colors.white,
+                  color: isSel
+                      ? (AppTheme.isDark(context)
+                          ? Colors.red.withValues(alpha: 0.16)
+                          : const Color(0xFFFFF1F2))
+                      : AppTheme.cardSurface(context),
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
-                    color: isSel ? Colors.red : AppTheme.slate200,
+                    color:
+                        isSel ? Colors.red : AppTheme.subtleBorder(context),
                     width: isSel ? 2 : 1,
                   ),
                 ),
@@ -821,10 +832,10 @@ class _SavingsViewState extends State<SavingsView> {
                         Expanded(
                           child: Text(
                             c.name,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.bold,
-                              color: AppTheme.slate900,
+                              color: AppTheme.primaryText(context),
                             ),
                           ),
                         ),
@@ -851,8 +862,9 @@ class _SavingsViewState extends State<SavingsView> {
                       c.summary,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 11, color: AppTheme.slate600),
+                      style: TextStyle(
+                          fontSize: 11,
+                          color: AppTheme.secondaryText(context)),
                     ),
                     const SizedBox(height: 4),
                     Text(
@@ -876,9 +888,9 @@ class _SavingsViewState extends State<SavingsView> {
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: AppTheme.cardSurface(context),
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppTheme.slate200),
+            border: Border.all(color: AppTheme.subtleBorder(context)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -940,15 +952,16 @@ class _SavingsViewState extends State<SavingsView> {
     return Container(
       color: Colors.black54,
       alignment: Alignment.center,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 88),
       child: Container(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.8,
+          maxHeight: MediaQuery.of(context).size.height * 0.78,
         ),
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppTheme.cardSurface(context),
           borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: AppTheme.subtleBorder(context)),
         ),
         child: SingleChildScrollView(
           child: Column(
@@ -958,16 +971,17 @@ class _SavingsViewState extends State<SavingsView> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Row(
+                Row(
                   children: [
-                    Icon(Icons.check_circle, size: 22, color: AppTheme.foodGreen),
-                    SizedBox(width: 8),
+                    const Icon(Icons.check_circle,
+                        size: 22, color: AppTheme.foodGreen),
+                    const SizedBox(width: 8),
                     Text(
                       'Transfer Initiated',
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w900,
-                        color: AppTheme.slate900,
+                        color: AppTheme.primaryText(context),
                       ),
                     ),
                   ],
@@ -989,10 +1003,13 @@ class _SavingsViewState extends State<SavingsView> {
                     fontWeight: FontWeight.bold,
                     color: AppTheme.primaryBlue)),
             Text('Amount: LKR ${formatLKR(w['amountLKR'] as int)}',
-                style: const TextStyle(
-                    fontSize: 13, fontWeight: FontWeight.w900)),
+                style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w900,
+                    color: AppTheme.primaryText(context))),
             Text('Bank: ${bank.bankName} (${bank.accountNumberMasked})',
-                style: const TextStyle(fontSize: 11, color: AppTheme.slate700)),
+                style: TextStyle(
+                    fontSize: 11, color: AppTheme.secondaryText(context))),
             const SizedBox(height: 14),
             ElevatedButton(
               onPressed: () {
@@ -1019,15 +1036,16 @@ class _SavingsViewState extends State<SavingsView> {
     return Container(
       color: Colors.black54,
       alignment: Alignment.center,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 88),
       child: Container(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.8,
+          maxHeight: MediaQuery.of(context).size.height * 0.78,
         ),
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppTheme.cardSurface(context),
           borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: AppTheme.subtleBorder(context)),
         ),
         child: SingleChildScrollView(
           child: Column(
@@ -1037,16 +1055,16 @@ class _SavingsViewState extends State<SavingsView> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Row(
+                Row(
                   children: [
-                    Icon(Icons.favorite, size: 22, color: Colors.red),
-                    SizedBox(width: 8),
+                    const Icon(Icons.favorite, size: 22, color: Colors.red),
+                    const SizedBox(width: 8),
                     Text(
                       'Donation Certificate',
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w900,
-                        color: AppTheme.slate900,
+                        color: AppTheme.primaryText(context),
                       ),
                     ),
                   ],
@@ -1068,10 +1086,13 @@ class _SavingsViewState extends State<SavingsView> {
                     fontWeight: FontWeight.bold,
                     color: AppTheme.primaryBlue)),
             Text('Amount: LKR ${formatLKR(d['amountLKR'] as int)}',
-                style: const TextStyle(
-                    fontSize: 13, fontWeight: FontWeight.w900)),
+                style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w900,
+                    color: AppTheme.primaryText(context))),
             Text('Charity: ${c.name} (${c.registrationNo})',
-                style: const TextStyle(fontSize: 11, color: AppTheme.slate700)),
+                style: TextStyle(
+                    fontSize: 11, color: AppTheme.secondaryText(context))),
             const SizedBox(height: 14),
             ElevatedButton(
               onPressed: () {

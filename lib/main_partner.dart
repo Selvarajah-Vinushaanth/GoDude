@@ -798,13 +798,15 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
               const SizedBox(height: 16),
               if (_canAccessDriver) ...[
                 ListTile(
-                  tileColor: Colors.white,
+                  tileColor: AppTheme.cardSurface(context),
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14)),
                   leading:
                       const Icon(Icons.local_taxi, color: AppTheme.primaryBlue),
                   title: Text(l10n.tr('driver_console'),
-                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.primaryText(context))),
                   subtitle: Text(profile.driverProfile != null
                       ? '${profile.driverProfile!.vehicleName} (${profile.driverProfile!.plateNumber})'
                       : 'Not registered as a driver yet'),
@@ -814,13 +816,15 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
               ],
               if (_canAccessRestaurant) ...[
                 ListTile(
-                  tileColor: Colors.white,
+                  tileColor: AppTheme.cardSurface(context),
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14)),
                   leading:
                       const Icon(Icons.storefront, color: AppTheme.foodGreen),
                   title: Text(l10n.tr('restaurant_console'),
-                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.primaryText(context))),
                   subtitle: const Text('Manage orders, store status & menu'),
                   onTap: () =>
                       setState(() => _activeTab = PartnerTab.restaurant),
@@ -829,13 +833,15 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
               ],
               if (_isDualPartner) ...[
                 ListTile(
-                  tileColor: Colors.white,
+                  tileColor: AppTheme.cardSurface(context),
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14)),
                   leading: const Icon(Icons.admin_panel_settings,
                       color: AppTheme.savingsOrange),
-                  title: const Text('Admin Operations Dashboard',
-                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  title: Text('Admin Operations Dashboard',
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.primaryText(context))),
                   subtitle: const Text(
                       'Live platform metrics, revenue, drivers & restaurants'),
                   onTap: _openAdminDashboardSheet,
@@ -847,19 +853,20 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: AppTheme.cardSurface(context),
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppTheme.slate200),
+                    border:
+                        Border.all(color: AppTheme.subtleBorder(context)),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'Need Both Driver & Restaurant?',
                         style: TextStyle(
                           fontWeight: FontWeight.w800,
                           fontSize: 13,
-                          color: AppTheme.slate900,
+                          color: AppTheme.primaryText(context),
                         ),
                       ),
                       const SizedBox(height: 4),
@@ -867,9 +874,9 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
                         profile.role == 'driver'
                             ? 'Own a kitchen too? Unlock Restaurant Partner tools on this account, or sign in with a separate business phone for store staff.'
                             : 'Also deliver or drive rides yourself? Unlock Driver Partner tools on this account, or use a separate driver phone.',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
-                          color: AppTheme.slate600,
+                          color: AppTheme.secondaryText(context),
                         ),
                       ),
                       const SizedBox(height: 10),

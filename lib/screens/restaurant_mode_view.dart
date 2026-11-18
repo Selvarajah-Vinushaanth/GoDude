@@ -748,9 +748,9 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: AppTheme.cardSurface(context),
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppTheme.slate200),
+            border: Border.all(color: AppTheme.subtleBorder(context)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -864,9 +864,9 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                 margin: const EdgeInsets.only(bottom: 8),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: AppTheme.cardSurface(context),
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppTheme.slate200),
+                  border: Border.all(color: AppTheme.subtleBorder(context)),
                 ),
                 child: Row(
                   children: [
@@ -875,11 +875,14 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(r['name'] as String,
-                              style: const TextStyle(
-                                  fontSize: 13, fontWeight: FontWeight.bold)),
+                              style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppTheme.primaryText(context))),
                           Text('${r['city']} · ${r['address']}',
-                              style: const TextStyle(
-                                  fontSize: 11, color: AppTheme.slate500)),
+                              style: TextStyle(
+                                  fontSize: 11,
+                                  color: AppTheme.mutedText(context))),
                         ],
                       ),
                     ),
@@ -948,14 +951,15 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
           Container(
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: AppTheme.cardSurface(context),
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppTheme.slate200),
+              border: Border.all(color: AppTheme.subtleBorder(context)),
             ),
-            child: const Text(
+            child: Text(
               'No food orders in this status. New customer orders appear here in real time.',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: AppTheme.slate500),
+              style: TextStyle(
+                  fontSize: 12, color: AppTheme.mutedText(context)),
             ),
           )
         else
@@ -964,12 +968,12 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
               margin: const EdgeInsets.only(bottom: 12),
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: AppTheme.cardSurface(context),
                 borderRadius: BorderRadius.circular(18),
                 border: Border.all(
                   color: o.status == 'Confirmed'
                       ? AppTheme.foodGreen
-                      : AppTheme.slate200,
+                      : AppTheme.subtleBorder(context),
                 ),
               ),
               child: Column(
@@ -1000,18 +1004,21 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                   ),
                   const SizedBox(height: 6),
                   Text(o.subtitle,
-                      style: const TextStyle(
-                          fontSize: 13, fontWeight: FontWeight.bold)),
+                      style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.primaryText(context))),
                   Text('Deliver to: ${o.destinationAddress}',
-                      style: const TextStyle(
-                          fontSize: 11, color: AppTheme.slate600)),
+                      style: TextStyle(
+                          fontSize: 11,
+                          color: AppTheme.secondaryText(context))),
                   const SizedBox(height: 6),
                   Text(
                     'Total: LKR ${formatLKR(o.totalPaidLKR)} · ${o.paymentMethod}',
-                    style: const TextStyle(
+                    style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
-                        color: AppTheme.slate900),
+                        color: AppTheme.primaryText(context)),
                   ),
                   if (o.driverOrRider != null) ...[
                     const SizedBox(height: 6),
@@ -1179,9 +1186,9 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: AppTheme.cardSurface(context),
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppTheme.slate200),
+              border: Border.all(color: AppTheme.subtleBorder(context)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1235,9 +1242,9 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
             margin: const EdgeInsets.only(bottom: 8),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: AppTheme.cardSurface(context),
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppTheme.slate200),
+              border: Border.all(color: AppTheme.subtleBorder(context)),
             ),
             child: Row(
               children: [
@@ -1246,12 +1253,15 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(item['name'] as String,
-                          style: const TextStyle(
-                              fontSize: 13, fontWeight: FontWeight.bold)),
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.primaryText(context))),
                       Text(
                         '${item['category']} · LKR ${formatLKR((item['priceLKR'] as num?) ?? 0)}${promo != null ? " (Promo LKR ${formatLKR(promo)})" : ""}',
-                        style: const TextStyle(
-                            fontSize: 11, color: AppTheme.slate600),
+                        style: TextStyle(
+                            fontSize: 11,
+                            color: AppTheme.secondaryText(context)),
                       ),
                     ],
                   ),
@@ -1309,16 +1319,19 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.cardSurface(context),
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppTheme.slate200),
+        border: Border.all(color: AppTheme.subtleBorder(context)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
+          Text(
             'Restaurant Coverage & Operations',
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900),
+            style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w900,
+                color: AppTheme.primaryText(context)),
           ),
           const SizedBox(height: 10),
           OutlinedButton.icon(

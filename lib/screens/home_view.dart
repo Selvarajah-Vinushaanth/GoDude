@@ -510,6 +510,7 @@ class _HomeViewState extends State<HomeView> {
                               fontSize: 12,
                             ),
                             decoration: const InputDecoration(
+                              filled: false,
                               hintText: 'Search for food, rides, packages...',
                               hintStyle: TextStyle(
                                 color: AppTheme.slate400,
@@ -651,14 +652,14 @@ class _HomeViewState extends State<HomeView> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Flexible(
+                    Flexible(
                       child: Text(
                         'Search Sri Lankan Dishes',
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
-                          color: AppTheme.slate800,
+                          color: AppTheme.primaryText(context),
                         ),
                       ),
                     ),
@@ -695,9 +696,10 @@ class _HomeViewState extends State<HomeView> {
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 14),
                             decoration: BoxDecoration(
-                              color: Colors.white,
+                              color: AppTheme.cardSurface(context),
                               borderRadius: BorderRadius.circular(17),
-                              border: Border.all(color: AppTheme.slate200),
+                              border: Border.all(
+                                  color: AppTheme.subtleBorder(context)),
                               boxShadow: const [
                                 BoxShadow(
                                   color: Color(0x06000000),
@@ -709,10 +711,10 @@ class _HomeViewState extends State<HomeView> {
                             alignment: Alignment.center,
                             child: Text(
                               dish,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
-                                color: AppTheme.slate800,
+                                color: AppTheme.primaryText(context),
                               ),
                             ),
                           ),
@@ -857,9 +859,10 @@ class _HomeViewState extends State<HomeView> {
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: AppTheme.cardSurface(context),
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppTheme.slate200),
+                      border:
+                          Border.all(color: AppTheme.subtleBorder(context)),
                       boxShadow: const [
                         BoxShadow(
                           color: Color(0x06000000),
@@ -885,10 +888,10 @@ class _HomeViewState extends State<HomeView> {
                                       'Active Live Bookings (${widget.activeBookings.length})',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w900,
-                                        color: AppTheme.slate900,
+                                        color: AppTheme.primaryText(context),
                                       ),
                                     ),
                                   ),
@@ -919,9 +922,10 @@ class _HomeViewState extends State<HomeView> {
                                 margin: const EdgeInsets.only(bottom: 8),
                                 padding: const EdgeInsets.all(10),
                                 decoration: BoxDecoration(
-                                  color: AppTheme.slate50,
+                                  color: AppTheme.softSurface(context),
                                   borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: AppTheme.slate200),
+                                  border: Border.all(
+                                      color: AppTheme.subtleBorder(context)),
                                 ),
                                 child: Row(
                                   children: [
@@ -932,10 +936,11 @@ class _HomeViewState extends State<HomeView> {
                                         children: [
                                           Text(
                                             booking.title,
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               fontSize: 12,
                                               fontWeight: FontWeight.bold,
-                                              color: AppTheme.slate900,
+                                              color: AppTheme.primaryText(
+                                                  context),
                                             ),
                                           ),
                                           const SizedBox(height: 2),
@@ -988,21 +993,21 @@ class _HomeViewState extends State<HomeView> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
+                          Text(
                             'Trending Near You',
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w900,
-                              color: AppTheme.slate900,
+                              color: AppTheme.primaryText(context),
                             ),
                           ),
                           Text(
                             'Top-rated Sri Lankan restaurants in ${widget.currentLocation.city}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
-                              color: AppTheme.slate500,
+                              color: AppTheme.mutedText(context),
                             ),
                           ),
                         ],
@@ -1029,14 +1034,16 @@ class _HomeViewState extends State<HomeView> {
                   Container(
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: AppTheme.cardSurface(context),
                       borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: AppTheme.slate200),
+                      border:
+                          Border.all(color: AppTheme.subtleBorder(context)),
                     ),
-                    child: const Text(
+                    child: Text(
                       'No partner restaurants live yet. Restaurants registered in GO dUDe Partner appear here automatically.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, color: AppTheme.slate500),
+                      style: TextStyle(
+                          fontSize: 12, color: AppTheme.mutedText(context)),
                     ),
                   )
                 else
@@ -1058,9 +1065,10 @@ class _HomeViewState extends State<HomeView> {
                       child: Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: AppTheme.cardSurface(context),
                           borderRadius: BorderRadius.circular(18),
-                          border: Border.all(color: AppTheme.slate200),
+                          border:
+                              Border.all(color: AppTheme.subtleBorder(context)),
                           boxShadow: const [
                             BoxShadow(
                               color: Color(0x04000000),
@@ -1094,10 +1102,11 @@ class _HomeViewState extends State<HomeView> {
                                           rest.name,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 14,
                                             fontWeight: FontWeight.bold,
-                                            color: AppTheme.slate900,
+                                            color:
+                                                AppTheme.primaryText(context),
                                           ),
                                         ),
                                       ),
@@ -1126,18 +1135,18 @@ class _HomeViewState extends State<HomeView> {
                                       const SizedBox(width: 3),
                                       Text(
                                         rest.rating.toStringAsFixed(1),
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.bold,
-                                          color: AppTheme.slate900,
+                                          color: AppTheme.primaryText(context),
                                         ),
                                       ),
                                       const SizedBox(width: 4),
                                       Text(
                                         '· ${rest.reviewCount} ratings',
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 11,
-                                          color: AppTheme.slate500,
+                                          color: AppTheme.mutedText(context),
                                         ),
                                       ),
                                     ],
@@ -1238,30 +1247,32 @@ class _HomeViewState extends State<HomeView> {
                       // Two stat boxes
                       Row(
                         children: [
-                          // Left White Box
+                          // Left Stat Box
                           Expanded(
                             child: Container(
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
-                                color: Colors.white,
+                                color: AppTheme.cardSurface(context),
                                 borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                    color: AppTheme.subtleBorder(context)),
                               ),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Text(
+                                  Text(
                                     'Total Saved',
                                     style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.bold,
-                                      color: AppTheme.slate800,
+                                      color: AppTheme.primaryText(context),
                                     ),
                                   ),
-                                  const Text(
+                                  Text(
                                     'Wallet Balance',
                                     style: TextStyle(
                                       fontSize: 10,
-                                      color: AppTheme.slate500,
+                                      color: AppTheme.mutedText(context),
                                     ),
                                   ),
                                   const SizedBox(height: 4),

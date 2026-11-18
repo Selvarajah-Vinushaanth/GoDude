@@ -311,15 +311,19 @@ class _OffersViewState extends State<OffersView> {
                   Container(
                     height: 40,
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: AppTheme.cardSurface(context),
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppTheme.slate200),
+                      border: Border.all(color: AppTheme.subtleBorder(context)),
                     ),
                     child: TextField(
                       controller: _searchController,
                       onChanged: (_) => setState(() {}),
-                      style: const TextStyle(fontSize: 12),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.primaryText(context),
+                      ),
                       decoration: const InputDecoration(
+                        filled: false,
                         hintText: 'Search promo code or business...',
                         hintStyle: TextStyle(fontSize: 11, color: AppTheme.slate400),
                         prefixIcon: Icon(Icons.search, size: 18, color: AppTheme.slate400),
@@ -352,12 +356,12 @@ class _OffersViewState extends State<OffersView> {
                             decoration: BoxDecoration(
                               color: isSel
                                   ? AppTheme.primaryBlue
-                                  : Colors.white,
+                                  : AppTheme.cardSurface(context),
                               borderRadius: BorderRadius.circular(15),
                               border: Border.all(
                                 color: isSel
                                     ? AppTheme.primaryBlue
-                                    : AppTheme.slate200,
+                                    : AppTheme.subtleBorder(context),
                               ),
                             ),
                             alignment: Alignment.center,
@@ -366,7 +370,9 @@ class _OffersViewState extends State<OffersView> {
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.bold,
-                                color: isSel ? Colors.white : AppTheme.slate700,
+                                color: isSel
+                                    ? Colors.white
+                                    : AppTheme.secondaryText(context),
                               ),
                             ),
                           ),
@@ -397,13 +403,16 @@ class _OffersViewState extends State<OffersView> {
                             padding: const EdgeInsets.symmetric(horizontal: 10),
                             decoration: BoxDecoration(
                               color: isSel
-                                  ? const Color(0xFFEFF6FF)
-                                  : Colors.white,
+                                  ? (AppTheme.isDark(context)
+                                      ? AppTheme.primaryBlue
+                                          .withValues(alpha: 0.22)
+                                      : const Color(0xFFEFF6FF))
+                                  : AppTheme.cardSurface(context),
                               borderRadius: BorderRadius.circular(14),
                               border: Border.all(
                                 color: isSel
                                     ? AppTheme.primaryBlue
-                                    : AppTheme.slate200,
+                                    : AppTheme.subtleBorder(context),
                               ),
                             ),
                             alignment: Alignment.center,
@@ -430,15 +439,16 @@ class _OffersViewState extends State<OffersView> {
                     Container(
                       padding: const EdgeInsets.all(24),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: AppTheme.cardSurface(context),
                         borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: AppTheme.slate200),
+                        border:
+                            Border.all(color: AppTheme.subtleBorder(context)),
                       ),
-                      child: const Text(
+                      child: Text(
                         'No offers match your filter right now.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                            fontSize: 12, color: AppTheme.slate500),
+                            fontSize: 12, color: AppTheme.mutedText(context)),
                       ),
                     )
                   else
@@ -454,9 +464,10 @@ class _OffersViewState extends State<OffersView> {
                       return Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: AppTheme.cardSurface(context),
                           borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: AppTheme.slate200),
+                          border:
+                              Border.all(color: AppTheme.subtleBorder(context)),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -481,9 +492,9 @@ class _OffersViewState extends State<OffersView> {
                                       const SizedBox(width: 6),
                                       Text(
                                         '· ${off.city}',
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 11,
-                                          color: AppTheme.slate500,
+                                          color: AppTheme.mutedText(context),
                                         ),
                                       ),
                                     ],
@@ -511,18 +522,18 @@ class _OffersViewState extends State<OffersView> {
                             const SizedBox(height: 6),
                             Text(
                               off.title,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.bold,
-                                color: AppTheme.slate900,
+                                color: AppTheme.primaryText(context),
                               ),
                             ),
                             const SizedBox(height: 4),
                             Text(
                               off.description,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11,
-                                color: AppTheme.slate600,
+                                color: AppTheme.secondaryText(context),
                               ),
                             ),
                             const SizedBox(height: 10),
@@ -534,10 +545,11 @@ class _OffersViewState extends State<OffersView> {
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 10, vertical: 4),
                                     decoration: BoxDecoration(
-                                      color: AppTheme.slate100,
+                                      color: AppTheme.chipSurface(context),
                                       borderRadius: BorderRadius.circular(8),
                                       border: Border.all(
-                                          color: AppTheme.slate300,
+                                          color: AppTheme.subtleBorder(
+                                              context),
                                           style: BorderStyle.solid),
                                     ),
                                     child: Text(
@@ -592,18 +604,19 @@ class _OffersViewState extends State<OffersView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
+                  Text(
                     'GO DUDE Merchant Advertising Plans',
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w900,
-                      color: AppTheme.slate900,
+                      color: AppTheme.primaryText(context),
                     ),
                   ),
                   const SizedBox(height: 4),
-                  const Text(
+                  Text(
                     'Promote your Sri Lankan restaurant, hotel, or retail store to hundreds of thousands of active customers.',
-                    style: TextStyle(fontSize: 11, color: AppTheme.slate600),
+                    style: TextStyle(
+                        fontSize: 11, color: AppTheme.secondaryText(context)),
                   ),
                   const SizedBox(height: 12),
 
@@ -622,13 +635,16 @@ class _OffersViewState extends State<OffersView> {
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
                             color: isSel
-                                ? const Color(0xFFEFF6FF)
-                                : Colors.white,
+                                ? (AppTheme.isDark(context)
+                                    ? AppTheme.primaryBlue
+                                        .withValues(alpha: 0.18)
+                                    : const Color(0xFFEFF6FF))
+                                : AppTheme.cardSurface(context),
                             borderRadius: BorderRadius.circular(18),
                             border: Border.all(
                               color: isSel
                                   ? AppTheme.primaryBlue
-                                  : AppTheme.slate200,
+                                  : AppTheme.subtleBorder(context),
                               width: isSel ? 2 : 1,
                             ),
                           ),
@@ -643,10 +659,10 @@ class _OffersViewState extends State<OffersView> {
                                     child: Text(
                                       plan.name,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 14,
                                         fontWeight: FontWeight.w900,
-                                        color: AppTheme.slate900,
+                                        color: AppTheme.primaryText(context),
                                       ),
                                     ),
                                   ),
@@ -684,9 +700,10 @@ class _OffersViewState extends State<OffersView> {
                                         Expanded(
                                           child: Text(
                                             f,
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                                 fontSize: 10,
-                                                color: AppTheme.slate700),
+                                                color: AppTheme.secondaryText(
+                                                    context)),
                                           ),
                                         ),
                                       ],
@@ -707,19 +724,20 @@ class _OffersViewState extends State<OffersView> {
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: AppTheme.cardSurface(context),
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppTheme.slate200),
+                      border:
+                          Border.all(color: AppTheme.subtleBorder(context)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Text(
+                        Text(
                           'Publish a Promotional Offer',
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w900,
-                            color: AppTheme.slate900,
+                            color: AppTheme.primaryText(context),
                           ),
                         ),
                         const SizedBox(height: 10),

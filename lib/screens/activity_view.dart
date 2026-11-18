@@ -275,9 +275,10 @@ class _ActivityViewState extends State<ActivityView> {
                   Container(
                     padding: const EdgeInsets.all(28),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: AppTheme.cardSurface(context),
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppTheme.slate200),
+                      border:
+                          Border.all(color: AppTheme.subtleBorder(context)),
                     ),
                     alignment: Alignment.center,
                     child: Column(
@@ -285,12 +286,12 @@ class _ActivityViewState extends State<ActivityView> {
                         const Icon(Icons.assignment_outlined,
                             size: 40, color: AppTheme.slate400),
                         const SizedBox(height: 10),
-                        const Text(
+                        Text(
                           'No bookings found under this filter',
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.bold,
-                            color: AppTheme.slate800,
+                            color: AppTheme.primaryText(context),
                           ),
                         ),
                         const SizedBox(height: 6),
@@ -299,8 +300,8 @@ class _ActivityViewState extends State<ActivityView> {
                               ? 'Your completed and cancelled partner trips will appear here.'
                               : 'Your live ride and food delivery history will appear here.',
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                              fontSize: 11, color: AppTheme.slate500),
+                          style: TextStyle(
+                              fontSize: 11, color: AppTheme.mutedText(context)),
                         ),
                         if (!widget.isPartnerMode) ...[
                           const SizedBox(height: 16),
@@ -378,12 +379,12 @@ class _ActivityViewState extends State<ActivityView> {
                       return Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: AppTheme.cardSurface(context),
                           borderRadius: BorderRadius.circular(22),
                           border: Border.all(
                             color: isActive
                                 ? AppTheme.primaryBlue.withValues(alpha: 0.5)
-                                : AppTheme.slate200,
+                                : AppTheme.subtleBorder(context),
                           ),
                           boxShadow: const [
                             BoxShadow(
@@ -405,10 +406,10 @@ class _ActivityViewState extends State<ActivityView> {
                                     const SizedBox(width: 8),
                                     Text(
                                       b.id,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.bold,
-                                        color: AppTheme.slate500,
+                                        color: AppTheme.mutedText(context),
                                       ),
                                     ),
                                   ],
@@ -419,24 +420,24 @@ class _ActivityViewState extends State<ActivityView> {
                             const SizedBox(height: 10),
                             Text(
                               b.title,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w900,
-                                color: AppTheme.slate900,
+                                color: AppTheme.primaryText(context),
                               ),
                             ),
                             Text(
                               '${b.subtitle} · ${b.createdAt}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11,
-                                color: AppTheme.slate600,
+                                color: AppTheme.secondaryText(context),
                               ),
                             ),
                             const SizedBox(height: 10),
                             Container(
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
-                                color: AppTheme.slate50,
+                                color: AppTheme.softSurface(context),
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               child: Column(
@@ -451,9 +452,10 @@ class _ActivityViewState extends State<ActivityView> {
                                       Expanded(
                                         child: Text(
                                           b.pickupAddress,
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                               fontSize: 11,
-                                              color: AppTheme.slate700),
+                                              color: AppTheme.secondaryText(
+                                                  context)),
                                         ),
                                       ),
                                     ],
@@ -487,33 +489,36 @@ class _ActivityViewState extends State<ActivityView> {
                               Container(
                                 padding: const EdgeInsets.all(10),
                                 decoration: BoxDecoration(
-                                  color: AppTheme.slate50,
+                                  color: AppTheme.softSurface(context),
                                   borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: AppTheme.slate200),
+                                  border: Border.all(
+                                      color: AppTheme.subtleBorder(context)),
                                 ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
                                       'Parcel: ${b.parcelDetails!['parcelCategory']} · ${b.parcelDetails!['parcelCount']}x · ${b.parcelDetails!['weightKg']} kg${b.parcelDetails!['isFragile'] == true ? " · FRAGILE" : ""}',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w800,
-                                        color: AppTheme.slate900,
+                                        color: AppTheme.primaryText(context),
                                       ),
                                     ),
                                     const SizedBox(height: 3),
                                     Text(
                                       'Sender: ${b.parcelDetails!['senderName']} (${b.parcelDetails!['senderPhone']})',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                           fontSize: 10,
-                                          color: AppTheme.slate700),
+                                          color: AppTheme.secondaryText(
+                                              context)),
                                     ),
                                     Text(
                                       'Recipient: ${b.parcelDetails!['recipientName']} (${b.parcelDetails!['recipientPhone']})',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                           fontSize: 10,
-                                          color: AppTheme.slate700),
+                                          color: AppTheme.secondaryText(
+                                              context)),
                                     ),
                                     if (b.parcelDetails!['failureReason'] !=
                                         null)
@@ -564,19 +569,20 @@ class _ActivityViewState extends State<ActivityView> {
                               Container(
                                 padding: const EdgeInsets.all(10),
                                 decoration: BoxDecoration(
-                                  color: AppTheme.slate50,
+                                  color: AppTheme.softSurface(context),
                                   borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: AppTheme.slate200),
+                                  border: Border.all(
+                                      color: AppTheme.subtleBorder(context)),
                                 ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text(
+                                    Text(
                                       'Order Items',
                                       style: TextStyle(
                                         fontSize: 10,
                                         fontWeight: FontWeight.w800,
-                                        color: AppTheme.slate600,
+                                        color: AppTheme.mutedText(context),
                                       ),
                                     ),
                                     const SizedBox(height: 4),
@@ -604,9 +610,10 @@ class _ActivityViewState extends State<ActivityView> {
                                               const EdgeInsets.only(bottom: 2),
                                           child: Text(
                                             '${qty}x $name ($portion)${addonNames.isNotEmpty ? " + ${addonNames.join(", ")}" : ""} · LKR ${formatLKR(lineTotal)}',
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               fontSize: 11,
-                                              color: AppTheme.slate800,
+                                              color:
+                                                  AppTheme.primaryText(context),
                                             ),
                                           ),
                                         );
@@ -702,10 +709,16 @@ class _ActivityViewState extends State<ActivityView> {
                                 Container(
                                   padding: const EdgeInsets.all(10),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFFEFF6FF),
+                                    color: AppTheme.isDark(context)
+                                        ? AppTheme.primaryBlue
+                                            .withValues(alpha: 0.16)
+                                        : const Color(0xFFEFF6FF),
                                     borderRadius: BorderRadius.circular(12),
                                     border: Border.all(
-                                        color: const Color(0xFFBFDBFE)),
+                                        color: AppTheme.isDark(context)
+                                            ? AppTheme.primaryBlue
+                                                .withValues(alpha: 0.35)
+                                            : const Color(0xFFBFDBFE)),
                                   ),
                                   child: Row(
                                     mainAxisAlignment:
@@ -718,15 +731,18 @@ class _ActivityViewState extends State<ActivityView> {
                                           children: [
                                             Text(
                                               '${b.driverOrRider!.name} (${b.driverOrRider!.rating} ★)',
-                                              style: const TextStyle(
+                                              style: TextStyle(
                                                   fontSize: 12,
-                                                  fontWeight: FontWeight.bold),
+                                                  fontWeight: FontWeight.bold,
+                                                  color: AppTheme.primaryText(
+                                                      context)),
                                             ),
                                             Text(
                                               '${b.driverOrRider!.vehicleName} · ${b.driverOrRider!.plateNumber}',
-                                              style: const TextStyle(
+                                              style: TextStyle(
                                                   fontSize: 10,
-                                                  color: AppTheme.slate600),
+                                                  color: AppTheme.secondaryText(
+                                                      context)),
                                             ),
                                           ],
                                         ),
@@ -967,10 +983,10 @@ class _ActivityViewState extends State<ActivityView> {
                                   widget.isPartnerMode
                                       ? 'Trip Fare: LKR ${formatLKR(b.totalPaidLKR)}'
                                       : 'Total Paid: LKR ${formatLKR(b.totalPaidLKR)}',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w900,
-                                    color: AppTheme.slate900,
+                                    color: AppTheme.primaryText(context),
                                   ),
                                 ),
                                 if (widget.isPartnerMode)
@@ -978,15 +994,15 @@ class _ActivityViewState extends State<ActivityView> {
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 8, vertical: 3),
                                     decoration: BoxDecoration(
-                                      color: AppTheme.slate100,
+                                      color: AppTheme.chipSurface(context),
                                       borderRadius: BorderRadius.circular(8),
                                     ),
                                     child: Text(
                                       '${b.distanceKm.toStringAsFixed(1)} km · ${b.paymentMethod}',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 10,
                                         fontWeight: FontWeight.bold,
-                                        color: AppTheme.slate600,
+                                        color: AppTheme.secondaryText(context),
                                       ),
                                     ),
                                   )

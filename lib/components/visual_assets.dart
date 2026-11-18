@@ -701,9 +701,9 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
     return Container(
       height: height,
       decoration: BoxDecoration(
-        color: const Color(0xFFE5EEF7),
+        color: AppTheme.softSurface(context),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.slate200),
+        border: Border.all(color: AppTheme.subtleBorder(context)),
         boxShadow: const [
           BoxShadow(
             color: Color(0x0A000000),
@@ -910,14 +910,14 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.92),
+                  color: AppTheme.cardSurface(context).withValues(alpha: 0.92),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppTheme.slate200),
+                  border: Border.all(color: AppTheme.subtleBorder(context)),
                 ),
-                child: const Text(
+                child: Text(
                   'Tap map to pin',
                   style: TextStyle(
-                    color: AppTheme.slate800,
+                    color: AppTheme.primaryText(context),
                     fontSize: 10,
                     fontWeight: FontWeight.bold,
                   ),
@@ -933,9 +933,9 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.95),
+                color: AppTheme.cardSurface(context).withValues(alpha: 0.95),
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppTheme.slate200),
+                border: Border.all(color: AppTheme.subtleBorder(context)),
                 boxShadow: const [
                   BoxShadow(
                     color: Color(0x10000000),
@@ -951,10 +951,10 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
                       '${origin.name.split('·')[0].trim()} → ${isFlexibleMode ? (isTripActive ? "GPS Metered Trip" : "Flexible Open Destination") : (destination?.name.split('·')[0].trim() ?? "Destination")}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
-                        color: AppTheme.slate900,
+                        color: AppTheme.primaryText(context),
                       ),
                     ),
                   ),

@@ -102,6 +102,12 @@ class AppTheme {
   static Color cardSurface(BuildContext context) =>
       isDark(context) ? navySurface : Colors.white;
 
+  static Color softSurface(BuildContext context) =>
+      isDark(context) ? const Color(0xFF112344) : slate50;
+
+  static Color chipSurface(BuildContext context) =>
+      isDark(context) ? const Color(0xFF172D56) : slate100;
+
   static Color glassTint(BuildContext context) => isDark(context)
       ? navySurface.withValues(alpha: 0.78)
       : Colors.white.withValues(alpha: 0.84);

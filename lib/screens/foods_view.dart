@@ -80,6 +80,8 @@ class _FoodsViewState extends State<FoodsView> {
   bool _showCheckoutModal = false;
   late TextEditingController _deliveryAddressController;
   late TextEditingController _phoneController;
+  final ScrollController _customizeScrollController = ScrollController();
+  final ScrollController _checkoutScrollController = ScrollController();
   String _paymentMethod = 'Card (PayHere)';
   bool _isProcessingPayment = false;
   ActivityBooking? _confirmedReceipt;
@@ -230,6 +232,8 @@ class _FoodsViewState extends State<FoodsView> {
     _specialInstructionsController.dispose();
     _deliveryAddressController.dispose();
     _phoneController.dispose();
+    _customizeScrollController.dispose();
+    _checkoutScrollController.dispose();
     super.dispose();
   }
 
@@ -429,43 +433,51 @@ class _FoodsViewState extends State<FoodsView> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          InkWell(
-                            onTap: () {
-                              if (_selectedRestaurantId != null) {
-                                setState(() {
-                                  _selectedRestaurantId = null;
-                                });
-                              } else {
-                                widget.onBackHome();
-                              }
-                            },
-                            borderRadius: BorderRadius.circular(12),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.arrow_back,
-                                      size: 16, color: Colors.white),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    _selectedRestaurantId != null
-                                        ? 'All Restaurants'
-                                        : 'Home',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
+                          Flexible(
+                            child: InkWell(
+                              onTap: () {
+                                if (_selectedRestaurantId != null) {
+                                  setState(() {
+                                    _selectedRestaurantId = null;
+                                  });
+                                } else {
+                                  widget.onBackHome();
+                                }
+                              },
+                              borderRadius: BorderRadius.circular(12),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.15),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.arrow_back,
+                                        size: 16, color: Colors.white),
+                                    const SizedBox(width: 4),
+                                    Flexible(
+                                      child: Text(
+                                        _selectedRestaurantId != null
+                                            ? 'All Restaurants'
+                                            : 'Home',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
+                          const SizedBox(width: 8),
                           const Column(
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
@@ -513,6 +525,7 @@ class _FoodsViewState extends State<FoodsView> {
                             fontSize: 12,
                           ),
                           decoration: InputDecoration(
+                            filled: false,
                             hintText:
                                 'Search dish e.g. Chicken Kottu, Biriyani...',
                             hintStyle: const TextStyle(
@@ -637,10 +650,10 @@ class _FoodsViewState extends State<FoodsView> {
                                   _isDiscoveringRestaurants
                                       ? 'Finding open kitchens delivering to your GPS location...'
                                       : _gpsNotice!,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
-                                    color: AppTheme.slate800,
+                                    color: AppTheme.primaryText(context),
                                   ),
                                 ),
                               ),
@@ -662,9 +675,10 @@ class _FoodsViewState extends State<FoodsView> {
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: AppTheme.cardSurface(context),
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: AppTheme.slate200),
+                          border:
+                              Border.all(color: AppTheme.subtleBorder(context)),
                         ),
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -673,10 +687,10 @@ class _FoodsViewState extends State<FoodsView> {
                               _searchController.text.isNotEmpty
                                   ? 'Matching (${matchedResults.length})'
                                   : 'All Kitchens (${matchedResults.length})',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.bold,
-                                color: AppTheme.slate800,
+                                color: AppTheme.primaryText(context),
                               ),
                             ),
                             Row(
@@ -790,10 +804,11 @@ class _FoodsViewState extends State<FoodsView> {
                                                   maxLines: 1,
                                                   overflow:
                                                       TextOverflow.ellipsis,
-                                                  style: const TextStyle(
+                                                  style: TextStyle(
                                                     fontSize: 14,
                                                     fontWeight: FontWeight.bold,
-                                                    color: AppTheme.slate900,
+                                                    color: AppTheme.primaryText(
+                                                        context),
                                                   ),
                                                 ),
                                               ),
@@ -835,17 +850,18 @@ class _FoodsViewState extends State<FoodsView> {
                                             rest.tagline,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               fontSize: 11,
-                                              color: AppTheme.slate500,
+                                              color: AppTheme.mutedText(context),
                                             ),
                                           ),
                                           const SizedBox(height: 5),
                                           Text(
                                             '${rest.deliveryTimeMins} mins · LKR ${rest.deliveryFeeLKR} fee · ${rest.distanceKm} km',
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               fontSize: 11,
-                                              color: AppTheme.slate600,
+                                              color: AppTheme.secondaryText(
+                                                  context),
                                               fontWeight: FontWeight.w500,
                                             ),
                                           ),
@@ -879,10 +895,11 @@ class _FoodsViewState extends State<FoodsView> {
                                                 topItem.name,
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
+                                                style: TextStyle(
                                                   fontSize: 12,
                                                   fontWeight: FontWeight.bold,
-                                                  color: AppTheme.slate900,
+                                                  color: AppTheme.primaryText(
+                                                      context),
                                                 ),
                                               ),
                                               Text(
@@ -978,9 +995,10 @@ class _FoodsViewState extends State<FoodsView> {
                       Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: AppTheme.cardSurface(context),
                           borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: AppTheme.slate200),
+                          border:
+                              Border.all(color: AppTheme.subtleBorder(context)),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -991,10 +1009,10 @@ class _FoodsViewState extends State<FoodsView> {
                                 Expanded(
                                   child: Text(
                                     _activeRestaurant!.name,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 18,
                                       fontWeight: FontWeight.w900,
-                                      color: AppTheme.slate900,
+                                      color: AppTheme.primaryText(context),
                                     ),
                                   ),
                                 ),
@@ -1005,16 +1023,17 @@ class _FoodsViewState extends State<FoodsView> {
                                     const SizedBox(width: 2),
                                     Text(
                                       _activeRestaurant!.rating.toStringAsFixed(1),
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.bold,
+                                        color: AppTheme.primaryText(context),
                                       ),
                                     ),
                                     Text(
                                       ' (${_activeRestaurant!.reviewCount})',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 11,
-                                        color: AppTheme.slate500,
+                                        color: AppTheme.mutedText(context),
                                       ),
                                     ),
                                   ],
@@ -1086,10 +1105,10 @@ class _FoodsViewState extends State<FoodsView> {
 
                       Text(
                         'Menu Dishes (${widget.foodItems.where((f) => f.restaurantId == _activeRestaurant!.id).length})',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w900,
-                          color: AppTheme.slate900,
+                          color: AppTheme.primaryText(context),
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -1110,9 +1129,10 @@ class _FoodsViewState extends State<FoodsView> {
                           return Container(
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
-                              color: Colors.white,
+                              color: AppTheme.cardSurface(context),
                               borderRadius: BorderRadius.circular(18),
-                              border: Border.all(color: AppTheme.slate200),
+                              border: Border.all(
+                                  color: AppTheme.subtleBorder(context)),
                             ),
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1134,10 +1154,10 @@ class _FoodsViewState extends State<FoodsView> {
                                     children: [
                                       Text(
                                         item.name,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 13,
                                           fontWeight: FontWeight.bold,
-                                          color: AppTheme.slate900,
+                                          color: AppTheme.primaryText(context),
                                         ),
                                       ),
                                       const SizedBox(height: 2),
@@ -1145,9 +1165,9 @@ class _FoodsViewState extends State<FoodsView> {
                                         item.description,
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 11,
-                                          color: AppTheme.slate500,
+                                          color: AppTheme.mutedText(context),
                                         ),
                                       ),
                                       const SizedBox(height: 4),
@@ -1163,49 +1183,57 @@ class _FoodsViewState extends State<FoodsView> {
                                         mainAxisAlignment:
                                             MainAxisAlignment.spaceBetween,
                                         children: [
-                                          Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Row(
-                                                children: [
-                                                  Text(
-                                                    'LKR ${formatLKR(item.effectivePriceLKR)}',
-                                                    style: const TextStyle(
-                                                      fontSize: 13,
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                      color: AppTheme.slate900,
-                                                    ),
-                                                  ),
-                                                  if (item.promoPriceLKR !=
-                                                          null &&
-                                                      item.promoPriceLKR! <
-                                                          item.priceLKR) ...[
-                                                    const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Wrap(
+                                                  spacing: 6,
+                                                  crossAxisAlignment:
+                                                      WrapCrossAlignment.center,
+                                                  children: [
                                                     Text(
-                                                      'LKR ${formatLKR(item.priceLKR)}',
-                                                      style: const TextStyle(
-                                                        fontSize: 10,
-                                                        decoration:
-                                                            TextDecoration
-                                                                .lineThrough,
-                                                        color: AppTheme.slate400,
+                                                      'LKR ${formatLKR(item.effectivePriceLKR)}',
+                                                      style: TextStyle(
+                                                        fontSize: 13,
+                                                        fontWeight:
+                                                            FontWeight.w900,
+                                                        color:
+                                                            AppTheme.primaryText(
+                                                                context),
                                                       ),
                                                     ),
+                                                    if (item.promoPriceLKR !=
+                                                            null &&
+                                                        item.promoPriceLKR! <
+                                                            item.priceLKR)
+                                                      Text(
+                                                        'LKR ${formatLKR(item.priceLKR)}',
+                                                        style: const TextStyle(
+                                                          fontSize: 10,
+                                                          decoration:
+                                                              TextDecoration
+                                                                  .lineThrough,
+                                                          color:
+                                                              AppTheme.slate400,
+                                                        ),
+                                                      ),
                                                   ],
-                                                ],
-                                              ),
-                                              Text(
-                                                '+LKR ${(item.effectivePriceLKR * 0.1).round()} Savings',
-                                                style: const TextStyle(
-                                                  fontSize: 10,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: AppTheme.savingsOrange,
                                                 ),
-                                              ),
-                                            ],
+                                                Text(
+                                                  '+LKR ${(item.effectivePriceLKR * 0.1).round()} Savings',
+                                                  style: const TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.bold,
+                                                    color:
+                                                        AppTheme.savingsOrange,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
                                           ),
+                                          const SizedBox(width: 8),
                                           ElevatedButton.icon(
                                             onPressed: (item.isAvailable &&
                                                     (_activeRestaurant?.isOpen ??
@@ -1269,7 +1297,7 @@ class _FoodsViewState extends State<FoodsView> {
           Positioned(
             left: 16,
             right: 16,
-            bottom: 76,
+            bottom: 88,
             child: InkWell(
               onTap: () {
                 setState(() {
@@ -1380,7 +1408,7 @@ class _FoodsViewState extends State<FoodsView> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
-          color: active ? AppTheme.foodGreen : AppTheme.slate100,
+          color: active ? AppTheme.foodGreen : AppTheme.chipSurface(context),
           borderRadius: BorderRadius.circular(8),
         ),
         child: Text(
@@ -1388,7 +1416,7 @@ class _FoodsViewState extends State<FoodsView> {
           style: TextStyle(
             fontSize: 10,
             fontWeight: FontWeight.bold,
-            color: active ? Colors.white : AppTheme.slate700,
+            color: active ? Colors.white : AppTheme.secondaryText(context),
           ),
         ),
       ),
@@ -1403,86 +1431,107 @@ class _FoodsViewState extends State<FoodsView> {
       _selectedAddons.map((a) => a.priceLKR).toList(),
     );
 
-    return Container(
-      color: Colors.black54,
-      alignment: Alignment.bottomCenter,
+    final surface = AppTheme.cardSurface(context);
+    final isDark = AppTheme.isDark(context);
+
+    return GestureDetector(
+      onTap: () => setState(() => _customizingFood = null),
       child: Container(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.85,
-        ),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black26,
-              blurRadius: 20,
-              offset: Offset(0, -4),
+        color: Colors.black54,
+        alignment: Alignment.bottomCenter,
+        padding: const EdgeInsets.fromLTRB(10, 24, 10, 88),
+        child: GestureDetector(
+          onTap: () {},
+          child: Container(
+            constraints: BoxConstraints(
+              maxWidth: 480,
+              maxHeight: (MediaQuery.sizeOf(context).height - 120).clamp(260.0, 620.0),
             ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // FIXED HEADER
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 12, 10),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            decoration: BoxDecoration(
+              color: surface,
+              borderRadius: BorderRadius.circular(26),
+              border: Border.all(
+                color: isDark ? Colors.white.withValues(alpha: 0.14) : AppTheme.slate200,
+              ),
+              boxShadow: const [
+                BoxShadow(
+                  color: Colors.black38,
+                  blurRadius: 24,
+                  offset: Offset(0, -4),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(26),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  // FIXED HEADER
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 14, 12, 10),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          food.name,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w900,
-                            color: AppTheme.slate900,
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                food.name,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900,
+                                  color: AppTheme.primaryText(context),
+                                ),
+                              ),
+                              Text(
+                                food.description,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: 11, color: AppTheme.mutedText(context)),
+                              ),
+                            ],
                           ),
                         ),
-                        Text(
-                          food.description,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontSize: 11, color: AppTheme.slate500),
+                        IconButton(
+                          icon: Icon(Icons.close, color: AppTheme.primaryText(context)),
+                          onPressed: () {
+                            setState(() {
+                              _customizingFood = null;
+                            });
+                          },
                         ),
                       ],
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () {
-                      setState(() {
-                        _customizingFood = null;
-                      });
-                    },
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1, color: AppTheme.slate200),
+                  Divider(height: 1, color: AppTheme.subtleBorder(context)),
 
-            // SCROLLABLE CUSTOMIZATION OPTIONS
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
+                  // SCROLLABLE CUSTOMIZATION OPTIONS
+                  Flexible(
+                    child: PrimaryScrollController.none(
+                      child: Scrollbar(
+                        controller: _customizeScrollController,
+                        thumbVisibility: true,
+                        child: SingleChildScrollView(
+                          controller: _customizeScrollController,
+                          primary: false,
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
 
               const SizedBox(height: 16),
 
               // 1. Portion
-              const Text(
+              Text(
                 '1. Choose Portion Size',
                 style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.bold,
-                    color: AppTheme.slate900),
+                    color: AppTheme.primaryText(context)),
               ),
               const SizedBox(height: 8),
               Row(
@@ -1502,13 +1551,15 @@ class _FoodsViewState extends State<FoodsView> {
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
                           color: isSel
-                              ? const Color(0xFFECFDF5)
-                              : Colors.white,
+                              ? (isDark
+                                  ? AppTheme.foodGreen.withValues(alpha: 0.18)
+                                  : const Color(0xFFECFDF5))
+                              : AppTheme.cardSurface(context),
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(
                             color: isSel
                                 ? AppTheme.foodGreen
-                                : AppTheme.slate200,
+                                : AppTheme.subtleBorder(context),
                             width: isSel ? 2 : 1,
                           ),
                         ),
@@ -1522,15 +1573,15 @@ class _FoodsViewState extends State<FoodsView> {
                                 fontWeight: FontWeight.bold,
                                 color: isSel
                                     ? AppTheme.foodGreen
-                                    : AppTheme.slate800,
+                                    : AppTheme.primaryText(context),
                               ),
                             ),
                             Text(
                               'LKR ${formatLKR(pPrice)}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w800,
-                                color: AppTheme.slate600,
+                                color: AppTheme.secondaryText(context),
                               ),
                             ),
                           ],
@@ -1544,12 +1595,12 @@ class _FoodsViewState extends State<FoodsView> {
               const SizedBox(height: 14),
 
               // 2. Spice Level
-              const Text(
+              Text(
                 '2. Spice Preference',
                 style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.bold,
-                    color: AppTheme.slate900),
+                    color: AppTheme.primaryText(context)),
               ),
               const SizedBox(height: 8),
               Row(
@@ -1566,7 +1617,9 @@ class _FoodsViewState extends State<FoodsView> {
                         margin: const EdgeInsets.symmetric(horizontal: 2.5),
                         padding: const EdgeInsets.symmetric(vertical: 8),
                         decoration: BoxDecoration(
-                          color: isSel ? AppTheme.foodGreen : AppTheme.slate100,
+                          color: isSel
+                              ? AppTheme.foodGreen
+                              : AppTheme.chipSurface(context),
                           borderRadius: BorderRadius.circular(10),
                         ),
                         alignment: Alignment.center,
@@ -1576,7 +1629,9 @@ class _FoodsViewState extends State<FoodsView> {
                           style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
-                            color: isSel ? Colors.white : AppTheme.slate800,
+                            color: isSel
+                                ? Colors.white
+                                : AppTheme.primaryText(context),
                           ),
                         ),
                       ),
@@ -1592,10 +1647,10 @@ class _FoodsViewState extends State<FoodsView> {
                   food.minAddons > 0 || food.maxAddons > 0
                       ? '3. Customizations (${food.minAddons > 0 ? "min ${food.minAddons}" : "optional"}${food.maxAddons > 0 ? ", max ${food.maxAddons}" : ""})'
                       : '3. Extra Customizations (Optional)',
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
-                      color: AppTheme.slate900),
+                      color: AppTheme.primaryText(context)),
                 ),
                 const SizedBox(height: 8),
                 Column(
@@ -1619,23 +1674,33 @@ class _FoodsViewState extends State<FoodsView> {
                             horizontal: 12, vertical: 10),
                         decoration: BoxDecoration(
                           color: isChecked
-                              ? const Color(0xFFECFDF5)
-                              : Colors.white,
+                              ? (isDark
+                                  ? AppTheme.foodGreen.withValues(alpha: 0.18)
+                                  : const Color(0xFFECFDF5))
+                              : AppTheme.cardSurface(context),
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
                             color: isChecked
                                 ? AppTheme.foodGreen
-                                : AppTheme.slate200,
+                                : AppTheme.subtleBorder(context),
                           ),
                         ),
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              addon.label,
-                              style: const TextStyle(
-                                  fontSize: 12, fontWeight: FontWeight.w600),
+                            Expanded(
+                              child: Text(
+                                addon.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.primaryText(context),
+                                ),
+                              ),
                             ),
+                            const SizedBox(width: 8),
                             Text(
                               '+LKR ${addon.priceLKR}',
                               style: const TextStyle(
@@ -1674,12 +1739,12 @@ class _FoodsViewState extends State<FoodsView> {
               ],
 
               // Kitchen Instructions
-              const Text(
+              Text(
                 'Special Kitchen Instructions',
                 style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.bold,
-                    color: AppTheme.slate900),
+                    color: AppTheme.primaryText(context)),
               ),
               const SizedBox(height: 6),
               TextField(
@@ -1698,129 +1763,162 @@ class _FoodsViewState extends State<FoodsView> {
                 ),
               ),
 
-                  ],
-                ),
-              ),
-            ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
 
-            // PINNED BOTTOM ACTION BAR (ALWAYS VISIBLE)
-            Container(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.06),
-                    blurRadius: 8,
-                    offset: const Offset(0, -3),
+                  // PINNED BOTTOM ACTION BAR (ALWAYS VISIBLE)
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+                    decoration: BoxDecoration(
+                      color: AppTheme.cardSurface(context),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.08),
+                          blurRadius: 8,
+                          offset: const Offset(0, -3),
+                        ),
+                      ],
+                      border: Border(
+                        top: BorderSide(color: AppTheme.subtleBorder(context)),
+                      ),
+                    ),
+                    child: ElevatedButton(
+                      onPressed: _confirmAddToCart,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.foodGreen,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        elevation: 2,
+                      ),
+                      child: Text(
+                        'Add to Cart · LKR ${formatLKR(unitPrice)}',
+                        style: const TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.w900),
+                      ),
+                    ),
                   ),
                 ],
-                border: const Border(
-                  top: BorderSide(color: AppTheme.slate200),
-                ),
-              ),
-              child: SafeArea(
-                top: false,
-                child: ElevatedButton(
-                  onPressed: _confirmAddToCart,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.foodGreen,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    elevation: 2,
-                  ),
-                  child: Text(
-                    'Add to Cart · LKR ${formatLKR(unitPrice)}',
-                    style: const TextStyle(
-                        fontSize: 14, fontWeight: FontWeight.w900),
-                  ),
-                ),
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 
   Widget _buildCheckoutDialog() {
-    return Container(
-      color: Colors.black54,
-      alignment: Alignment.bottomCenter,
-      child: Container(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.85,
-        ),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black26,
-              blurRadius: 20,
-              offset: Offset(0, -4),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // FIXED HEADER
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 12, 10),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Row(
-                    children: [
-                      Icon(Icons.shopping_bag,
-                          size: 20, color: AppTheme.foodGreen),
-                      SizedBox(width: 8),
-                      Text(
-                        'Order Summary & Checkout',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w900,
-                          color: AppTheme.slate900,
-                        ),
-                      ),
-                    ],
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () {
-                      setState(() {
-                        _showCheckoutModal = false;
-                      });
-                    },
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1, color: AppTheme.slate200),
+    final surface = AppTheme.cardSurface(context);
+    final isDark = AppTheme.isDark(context);
 
-            // SCROLLABLE ORDER DETAILS, ADDRESS & PAYMENT OPTIONS
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
+    return GestureDetector(
+      onTap: () => setState(() => _showCheckoutModal = false),
+      child: Container(
+        color: Colors.black54,
+        alignment: Alignment.bottomCenter,
+        padding: const EdgeInsets.fromLTRB(10, 24, 10, 88),
+        child: GestureDetector(
+          onTap: () {},
+          child: Container(
+            constraints: BoxConstraints(
+              maxWidth: 480,
+              maxHeight: (MediaQuery.sizeOf(context).height - 120).clamp(280.0, 640.0),
+            ),
+            decoration: BoxDecoration(
+              color: surface,
+              borderRadius: BorderRadius.circular(26),
+              border: Border.all(
+                color: isDark ? Colors.white.withValues(alpha: 0.14) : AppTheme.slate200,
+              ),
+              boxShadow: const [
+                BoxShadow(
+                  color: Colors.black38,
+                  blurRadius: 24,
+                  offset: Offset(0, -4),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(26),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // FIXED HEADER
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 14, 12, 10),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Row(
+                            children: [
+                              const Icon(Icons.shopping_bag,
+                                  size: 20, color: AppTheme.foodGreen),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  'Order Summary & Checkout',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w900,
+                                    color: AppTheme.primaryText(context),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          icon: Icon(Icons.close, color: AppTheme.primaryText(context)),
+                          onPressed: () {
+                            setState(() {
+                              _showCheckoutModal = false;
+                            });
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                  Divider(height: 1, color: AppTheme.subtleBorder(context)),
+
+                  // SCROLLABLE ORDER DETAILS, ADDRESS & PAYMENT OPTIONS
+                  Flexible(
+                    child: PrimaryScrollController.none(
+                      child: Scrollbar(
+                        controller: _checkoutScrollController,
+                        thumbVisibility: true,
+                        child: SingleChildScrollView(
+                          controller: _checkoutScrollController,
+                          primary: false,
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
 
               // Items
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Items from ${widget.cart.isNotEmpty ? widget.cart[0].restaurantName : ''}',
-                    style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.slate700),
+                  Expanded(
+                    child: Text(
+                      'Items from ${widget.cart.isNotEmpty ? widget.cart[0].restaurantName : ''}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.secondaryText(context)),
+                    ),
                   ),
                   TextButton.icon(
                     onPressed: () {
@@ -1845,9 +1943,10 @@ class _FoodsViewState extends State<FoodsView> {
                     margin: const EdgeInsets.only(bottom: 8),
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: AppTheme.slate50,
+                      color: AppTheme.softSurface(context),
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppTheme.slate200),
+                      border:
+                          Border.all(color: AppTheme.subtleBorder(context)),
                     ),
                     child: Row(
                       children: [
@@ -1857,17 +1956,17 @@ class _FoodsViewState extends State<FoodsView> {
                             children: [
                               Text(
                                 item.foodItem.name,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
-                                  color: AppTheme.slate900,
+                                  color: AppTheme.primaryText(context),
                                 ),
                               ),
                               Text(
                                 '${item.portion} · ${item.spiceLevel}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 10,
-                                  color: AppTheme.slate500,
+                                  color: AppTheme.mutedText(context),
                                 ),
                               ),
                               Text(
@@ -1917,12 +2016,12 @@ class _FoodsViewState extends State<FoodsView> {
               const SizedBox(height: 10),
 
               // Promo Voucher Selection
-              const Text(
+              Text(
                 'Promotional Discount Voucher',
                 style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
-                    color: AppTheme.slate800),
+                    color: AppTheme.primaryText(context)),
               ),
               const SizedBox(height: 6),
               SizedBox(
@@ -1948,13 +2047,15 @@ class _FoodsViewState extends State<FoodsView> {
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                         decoration: BoxDecoration(
                           color: isApplied
-                              ? const Color(0xFFECFDF5)
-                              : Colors.white,
+                              ? (isDark
+                                  ? AppTheme.foodGreen.withValues(alpha: 0.18)
+                                  : const Color(0xFFECFDF5))
+                              : AppTheme.cardSurface(context),
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
                             color: isApplied
                                 ? AppTheme.foodGreen
-                                : AppTheme.slate200,
+                                : AppTheme.subtleBorder(context),
                           ),
                         ),
                         alignment: Alignment.center,
@@ -1965,7 +2066,7 @@ class _FoodsViewState extends State<FoodsView> {
                             fontWeight: FontWeight.bold,
                             color: isApplied
                                 ? AppTheme.foodGreen
-                                : AppTheme.slate700,
+                                : AppTheme.secondaryText(context),
                           ),
                         ),
                       ),
@@ -2040,12 +2141,12 @@ class _FoodsViewState extends State<FoodsView> {
               const SizedBox(height: 12),
 
               // Payment Method
-              const Text(
+              Text(
                 'Payment Method',
                 style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
-                    color: AppTheme.slate800),
+                    color: AppTheme.primaryText(context)),
               ),
               const SizedBox(height: 6),
               Wrap(
@@ -2098,9 +2199,9 @@ class _FoodsViewState extends State<FoodsView> {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: AppTheme.slate50,
+                  color: AppTheme.softSurface(context),
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppTheme.slate200),
+                  border: Border.all(color: AppTheme.subtleBorder(context)),
                 ),
                 child: Column(
                   children: [
@@ -2181,16 +2282,16 @@ class _FoodsViewState extends State<FoodsView> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Final Payable',
+                        Text('Final Payable',
                             style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.bold,
-                                color: AppTheme.slate900)),
+                                color: AppTheme.primaryText(context))),
                         Text('LKR ${formatLKR(_effectiveFinalPayableLKR)}',
-                            style: const TextStyle(
+                            style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w900,
-                                color: AppTheme.slate900)),
+                                color: AppTheme.primaryText(context))),
                       ],
                     ),
                     const SizedBox(height: 8),
@@ -2226,12 +2327,14 @@ class _FoodsViewState extends State<FoodsView> {
                 ),
               ),
             ),
+            ),
+            ),
 
             // PINNED BOTTOM ACTION BAR (ALWAYS VISIBLE & NEVER CUT OFF)
             Container(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: AppTheme.cardSurface(context),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.08),
@@ -2239,59 +2342,61 @@ class _FoodsViewState extends State<FoodsView> {
                     offset: const Offset(0, -3),
                   ),
                 ],
-                border: const Border(
-                  top: BorderSide(color: AppTheme.slate200),
+                border: Border(
+                  top: BorderSide(color: AppTheme.subtleBorder(context)),
                 ),
               ),
-              child: SafeArea(
-                top: false,
-                child: ElevatedButton(
-                  onPressed: _isProcessingPayment ? null : _handlePlaceOrder,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.foodGreen,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    elevation: 2,
+              child: ElevatedButton(
+                onPressed: _isProcessingPayment ? null : _handlePlaceOrder,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.foodGreen,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
                   ),
-                  child: _isProcessingPayment
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            color: Colors.white,
-                            strokeWidth: 2,
-                          ),
-                        )
-                      : Text(
-                          'Pay LKR ${formatLKR(_effectiveFinalPayableLKR)} & Confirm Order',
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
+                  elevation: 2,
                 ),
+                child: _isProcessingPayment
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 2,
+                        ),
+                      )
+                    : Text(
+                        'Pay LKR ${formatLKR(_effectiveFinalPayableLKR)} & Confirm Order',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
               ),
             ),
           ],
         ),
       ),
+    ),
+    ),
+    ),
     );
   }
 
   Widget _buildReceiptDialog() {
     final r = _confirmedReceipt!;
+    final isDark = AppTheme.isDark(context);
     return Container(
       color: Colors.black54,
       alignment: Alignment.center,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 88),
       child: Container(
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppTheme.cardSurface(context),
           borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: AppTheme.subtleBorder(context)),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -2300,16 +2405,17 @@ class _FoodsViewState extends State<FoodsView> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Row(
+                Row(
                   children: [
-                    Icon(Icons.check_circle, size: 22, color: AppTheme.foodGreen),
-                    SizedBox(width: 8),
+                    const Icon(Icons.check_circle,
+                        size: 22, color: AppTheme.foodGreen),
+                    const SizedBox(width: 8),
                     Text(
                       'Order Confirmed!',
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w900,
-                        color: AppTheme.slate900,
+                        color: AppTheme.primaryText(context),
                       ),
                     ),
                   ],
@@ -2334,13 +2440,16 @@ class _FoodsViewState extends State<FoodsView> {
             ),
             Text(
               'Restaurant: ${r.title}',
-              style: const TextStyle(fontSize: 12, color: AppTheme.slate800),
+              style: TextStyle(
+                  fontSize: 12, color: AppTheme.secondaryText(context)),
             ),
             const SizedBox(height: 8),
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: const Color(0xFFF0FDF4),
+                color: isDark
+                    ? AppTheme.foodGreen.withValues(alpha: 0.16)
+                    : const Color(0xFFF0FDF4),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Row(

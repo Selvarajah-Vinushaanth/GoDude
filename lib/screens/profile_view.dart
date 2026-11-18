@@ -257,22 +257,53 @@ class _ProfileViewState extends State<ProfileView> {
                       ] else ...[
                         TextField(
                           controller: _nameController,
+                          cursorColor: AppTheme.skyBlue,
                           style: const TextStyle(
-                              color: Colors.white, fontSize: 13),
-                          decoration: const InputDecoration(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600),
+                          decoration: InputDecoration(
                             labelText: 'Full Name',
-                            labelStyle: TextStyle(
+                            labelStyle: const TextStyle(
                                 color: AppTheme.skyBlue, fontSize: 11),
+                            filled: true,
+                            fillColor: Colors.white.withValues(alpha: 0.14),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide(
+                                  color: Colors.white.withValues(alpha: 0.28)),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: const BorderSide(
+                                  color: AppTheme.skyBlue, width: 1.6),
+                            ),
                           ),
                         ),
+                        const SizedBox(height: 10),
                         TextField(
                           controller: _emailController,
+                          cursorColor: AppTheme.skyBlue,
                           style: const TextStyle(
-                              color: Colors.white, fontSize: 13),
-                          decoration: const InputDecoration(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600),
+                          decoration: InputDecoration(
                             labelText: 'Email',
-                            labelStyle: TextStyle(
+                            labelStyle: const TextStyle(
                                 color: AppTheme.skyBlue, fontSize: 11),
+                            filled: true,
+                            fillColor: Colors.white.withValues(alpha: 0.14),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide(
+                                  color: Colors.white.withValues(alpha: 0.28)),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: const BorderSide(
+                                  color: AppTheme.skyBlue, width: 1.6),
+                            ),
                           ),
                         ),
                         const SizedBox(height: 10),
@@ -431,13 +462,13 @@ class _ProfileViewState extends State<ProfileView> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Expanded(
+                        Expanded(
                           child: Text(
                             'Saved Delivery Addresses',
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w900,
-                              color: AppTheme.slate900,
+                              color: AppTheme.primaryText(context),
                             ),
                           ),
                         ),
@@ -460,9 +491,9 @@ class _ProfileViewState extends State<ProfileView> {
                       Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: AppTheme.cardSurface(context),
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: AppTheme.slate200),
+                          border: Border.all(color: AppTheme.subtleBorder(context)),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -533,9 +564,9 @@ class _ProfileViewState extends State<ProfileView> {
                           margin: const EdgeInsets.only(bottom: 8),
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            color: AppTheme.cardSurface(context),
                             borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: AppTheme.slate200),
+                            border: Border.all(color: AppTheme.subtleBorder(context)),
                           ),
                           child: Row(
                             children: [
@@ -577,13 +608,13 @@ class _ProfileViewState extends State<ProfileView> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Expanded(
+                        Expanded(
                           child: Text(
                             'Linked Sri Lankan Bank Accounts',
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w900,
-                              color: AppTheme.slate900,
+                              color: AppTheme.primaryText(context),
                             ),
                           ),
                         ),
@@ -662,9 +693,9 @@ class _ProfileViewState extends State<ProfileView> {
                           margin: const EdgeInsets.only(bottom: 8),
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            color: AppTheme.cardSurface(context),
                             borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: AppTheme.slate200),
+                            border: Border.all(color: AppTheme.subtleBorder(context)),
                           ),
                           child: Row(
                             children: [
@@ -702,9 +733,9 @@ class _ProfileViewState extends State<ProfileView> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 14, vertical: 12),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: AppTheme.cardSurface(context),
                         borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: AppTheme.slate200),
+                        border: Border.all(color: AppTheme.subtleBorder(context)),
                       ),
                       child: Row(
                         children: [
@@ -717,17 +748,17 @@ class _ProfileViewState extends State<ProfileView> {
                               children: [
                                 Text(
                                   LocaleController.instance.tr('app_language'),
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w800,
-                                    color: AppTheme.slate900,
+                                    color: AppTheme.primaryText(context),
                                   ),
                                 ),
                                 Text(
                                   LocaleController.instance.tr('language_sub'),
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 10,
-                                    color: AppTheme.slate500,
+                                    color: AppTheme.mutedText(context),
                                   ),
                                 ),
                               ],
@@ -740,20 +771,20 @@ class _ProfileViewState extends State<ProfileView> {
 
                     const SizedBox(height: 20),
 
-                    const Text(
+                    Text(
                       'Governance & Platform Policies',
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w900,
-                        color: AppTheme.slate900,
+                        color: AppTheme.primaryText(context),
                       ),
                     ),
                     const SizedBox(height: 8),
                     Container(
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: AppTheme.cardSurface(context),
                         borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: AppTheme.slate200),
+                        border: Border.all(color: AppTheme.subtleBorder(context)),
                       ),
                       child: Column(
                         children: [
@@ -805,8 +836,9 @@ class _ProfileViewState extends State<ProfileView> {
             child: Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: AppTheme.cardSurface(context),
                 borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: AppTheme.subtleBorder(context)),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -818,12 +850,15 @@ class _ProfileViewState extends State<ProfileView> {
                       Expanded(
                         child: Text(
                           _policyModalTitle!,
-                          style: const TextStyle(
-                              fontSize: 14, fontWeight: FontWeight.w900),
+                          style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w900,
+                              color: AppTheme.primaryText(context)),
                         ),
                       ),
                       IconButton(
-                        icon: const Icon(Icons.close),
+                        icon: Icon(Icons.close,
+                            color: AppTheme.primaryText(context)),
                         onPressed: () {
                           setState(() {
                             _policyModalTitle = null;
@@ -835,8 +870,9 @@ class _ProfileViewState extends State<ProfileView> {
                   ),
                   const SizedBox(height: 10),
                   Text(_policyModalContent!,
-                      style: const TextStyle(
-                          fontSize: 12, color: AppTheme.slate700)),
+                      style: TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.secondaryText(context))),
                   const SizedBox(height: 16),
                   ElevatedButton(
                     onPressed: () {
@@ -868,15 +904,15 @@ class _ProfileViewState extends State<ProfileView> {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.cardSurface(context),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.slate200),
+        border: Border.all(color: AppTheme.subtleBorder(context)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(label,
-              style: const TextStyle(fontSize: 10, color: AppTheme.slate500)),
+              style: TextStyle(fontSize: 10, color: AppTheme.mutedText(context))),
           const SizedBox(height: 2),
           Text(
             value,
@@ -887,7 +923,7 @@ class _ProfileViewState extends State<ProfileView> {
             ),
           ),
           Text(sub,
-              style: const TextStyle(fontSize: 9, color: AppTheme.slate400)),
+              style: TextStyle(fontSize: 9, color: AppTheme.mutedText(context))),
         ],
       ),
     );
@@ -898,10 +934,14 @@ class _ProfileViewState extends State<ProfileView> {
       type: MaterialType.transparency,
       child: ListTile(
         title: Text(title,
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+            style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: AppTheme.primaryText(context))),
         subtitle: Text(subtitle,
-            style: const TextStyle(fontSize: 10, color: AppTheme.slate500)),
-        trailing: const Icon(Icons.chevron_right, size: 16),
+            style: TextStyle(fontSize: 10, color: AppTheme.mutedText(context))),
+        trailing: Icon(Icons.chevron_right,
+            size: 16, color: AppTheme.mutedText(context)),
         onTap: () {
           setState(() {
             _policyModalTitle = title;

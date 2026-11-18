@@ -4,6 +4,7 @@ import { env } from '../config/env.js';
 import { normalizeVehicleCategory } from '../config/vehicles.js';
 import { getRedis } from '../config/redis.js';
 import { query } from '../db/pool.js';
+import type { UnifiedDriverState } from './availability.service.js';
 
 dns.setDefaultResultOrder('ipv4first');
 net.setDefaultAutoSelectFamily(false);
@@ -592,7 +593,8 @@ export async function updateDriverGeoLocation(params: {
   operatingCity?: string;
   isOnline: boolean;
   isAvailable: boolean;
-  driverState?: 'OFFLINE' | 'AVAILABLE' | 'RESERVED' | 'ON_TRIP' | 'UNAVAILABLE';
+  driverState?: UnifiedDriverState;
+  activeBookingId?: string | null;
 }): Promise<void> {
   assertValidGpsCoordinates(params.lat, params.lng, 'driver GPS');
 
@@ -625,6 +627,7 @@ export async function updateDriverGeoLocation(params: {
   const effectivelyAvailable =
     params.isOnline &&
     params.isAvailable &&
+    !params.activeBookingId &&
     (params.driverState === undefined || params.driverState === 'AVAILABLE');
 
   if (effectivelyAvailable) {
@@ -742,6 +745,7 @@ export async function findNearbyDrivers(params: {
      WHERE d.is_online = TRUE
        AND d.is_available = TRUE
        AND d.driver_state = 'AVAILABLE'
+       AND d.active_booking_id IS NULL
        AND d.vehicle_approved = TRUE
        AND d.current_geom IS NOT NULL
        AND d.current_lat IS NOT NULL

@@ -53,6 +53,8 @@ async function buildFullProfile(userId: string) {
       is_online: boolean;
       is_available: boolean;
       driver_state: string;
+      active_booking_id: string | null;
+      active_service_type: string | null;
       vehicle_approved: boolean;
       operating_city: string | null;
       rating: string;
@@ -112,6 +114,8 @@ async function buildFullProfile(userId: string) {
           isOnline: d.is_online,
           isAvailable: d.is_available,
           driverState: d.driver_state,
+          activeBookingId: d.active_booking_id,
+          activeServiceType: d.active_service_type,
           vehicleApproved: d.vehicle_approved,
           operatingCity: d.operating_city,
           rating: Number(d.rating),

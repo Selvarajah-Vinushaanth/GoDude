@@ -23,6 +23,11 @@ import {
   reverseGeocodeSriLanka,
   updateDriverGeoLocation,
 } from '../services/geo.service.js';
+import {
+  recalculateDriverAvailability,
+  syncDriverPoolSnapshot,
+  UnifiedDriverState,
+} from '../services/availability.service.js';
 
 export const driverRouter = Router();
 driverRouter.use(requireAuth, requireRole('driver', 'partner', 'admin'));
@@ -187,57 +192,28 @@ driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
 
     let releasedBookingIds: string[] = [];
 
+    if (!data.isOnline) {
+      const activeBookingRes = await query<{ id: string; service_type: string }>(
+        `SELECT id, service_type
+         FROM bookings
+         WHERE driver_id = $1
+           AND status IN ('Rider Assigned', 'Arrived', 'On the Way')
+         LIMIT 1`,
+        [existing.id]
+      );
+      if (activeBookingRes.rows[0]) {
+        const ab = activeBookingRes.rows[0];
+        res.status(409).json({
+          error: `Cannot go offline while you have an active ${ab.service_type} assignment (${ab.id}) in progress.`,
+        });
+        return;
+      }
+    }
+
     const driver = await withTransaction(async (client) => {
-      const dRes = await client.query<{
-        id: string;
-        vehicle_type: string;
-        is_online: boolean;
-        is_available: boolean;
-        driver_state: string;
-        operating_city: string;
-        current_lat: number | null;
-        current_lng: number | null;
-      }>(
+      await client.query(
         `UPDATE drivers
          SET is_online = $2,
-             is_available = CASE
-               WHEN $2 = FALSE THEN FALSE
-               WHEN EXISTS (
-                 SELECT 1 FROM bookings b
-                 WHERE b.driver_id = drivers.id
-                   AND b.status IN ('Rider Assigned', 'Arrived', 'On the Way')
-               ) OR EXISTS (
-                 SELECT 1 FROM ride_dispatches rd
-                 WHERE rd.driver_id = drivers.id
-                   AND rd.status = 'offered'
-                   AND rd.reserved_until IS NOT NULL
-                   AND (rd.expires_at IS NULL OR rd.expires_at > NOW())
-               ) THEN FALSE
-               ELSE TRUE
-             END,
-             driver_state = CASE
-               WHEN $2 = FALSE THEN CASE
-                 WHEN EXISTS (
-                   SELECT 1 FROM bookings b
-                   WHERE b.driver_id = drivers.id
-                     AND b.status IN ('Rider Assigned', 'Arrived', 'On the Way')
-                 ) THEN 'ON_TRIP'
-                 ELSE 'OFFLINE'
-               END
-               WHEN EXISTS (
-                 SELECT 1 FROM bookings b
-                 WHERE b.driver_id = drivers.id
-                   AND b.status IN ('Rider Assigned', 'Arrived', 'On the Way')
-               ) THEN 'ON_TRIP'
-               WHEN EXISTS (
-                 SELECT 1 FROM ride_dispatches rd
-                 WHERE rd.driver_id = drivers.id
-                   AND rd.status = 'offered'
-                   AND rd.reserved_until IS NOT NULL
-                   AND (rd.expires_at IS NULL OR rd.expires_at > NOW())
-               ) THEN 'RESERVED'
-               ELSE 'AVAILABLE'
-             END,
              current_lat = COALESCE($3, current_lat),
              current_lng = COALESCE($4, current_lng),
              last_location_accuracy_m = COALESCE($5, last_location_accuracy_m),
@@ -251,10 +227,9 @@ driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
                                  ELSE current_geom END,
              last_location_at = CASE WHEN $3 IS NOT NULL AND $4 IS NOT NULL THEN NOW() ELSE last_location_at END,
              updated_at = NOW()
-         WHERE user_id = $1
-         RETURNING id, vehicle_type, is_online, is_available, driver_state, operating_city, current_lat, current_lng`,
+         WHERE id = $1`,
         [
-          req.user!.sub,
+          existing.id,
           data.isOnline,
           resolvedLat,
           resolvedLng,
@@ -263,7 +238,6 @@ driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
         ]
       );
 
-      const d = dRes.rows[0];
       if (!data.isOnline) {
         // Release any unaccepted offer reservation held by this driver so the booking immediately advances
         const expRes = await client.query<{ booking_id: string }>(
@@ -271,11 +245,28 @@ driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
            SET status = 'expired', responded_at = NOW()
            WHERE driver_id = $1 AND status = 'offered'
            RETURNING booking_id`,
-          [d.id]
+          [existing.id]
         );
         releasedBookingIds = expRes.rows.map((r) => r.booking_id);
       }
-      return d;
+
+      const recalc = await recalculateDriverAvailability(existing.id, client);
+      const cityRes = await client.query<{ operating_city: string }>(
+        'SELECT operating_city FROM drivers WHERE id = $1',
+        [existing.id]
+      );
+      return {
+        id: existing.id,
+        vehicle_type: recalc?.vehicleType ?? existing.vehicle_type,
+        is_online: recalc?.isOnline ?? data.isOnline,
+        is_available: recalc?.isAvailable ?? false,
+        driver_state: recalc?.driverState ?? (data.isOnline ? 'AVAILABLE' : 'OFFLINE'),
+        active_booking_id: recalc?.activeBookingId ?? null,
+        active_service_type: recalc?.activeServiceType ?? null,
+        operating_city: cityRes.rows[0]?.operating_city ?? derivedCity ?? '',
+        current_lat: recalc?.currentLat ?? resolvedLat,
+        current_lng: recalc?.currentLng ?? resolvedLng,
+      };
     });
 
     const finalLat = resolvedLat ?? (driver.current_lat !== null ? Number(driver.current_lat) : null);
@@ -293,7 +284,8 @@ driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
         operatingCity: derivedCity ?? undefined,
         isOnline: true,
         isAvailable: driver.is_available,
-        driverState: driver.driver_state as 'OFFLINE' | 'AVAILABLE' | 'RESERVED' | 'ON_TRIP',
+        driverState: driver.driver_state as UnifiedDriverState,
+        activeBookingId: driver.active_booking_id,
       });
     } else if (!data.isOnline) {
       await removeDriverFromGeoIndex(driver.id, driver.vehicle_type);
@@ -301,11 +293,15 @@ driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
         await dispatchNextDriverForBooking(bId).catch(() => {});
       }
     }
+    await syncDriverPoolSnapshot(driver.id).catch(() => {});
 
     res.json({
       ok: true,
       isOnline: data.isOnline,
+      isAvailable: driver.is_available,
       driverState: driver.driver_state,
+      activeBookingId: driver.active_booking_id,
+      activeServiceType: driver.active_service_type,
       operatingCity: driver.operating_city,
       driverId: driver.id,
     });
@@ -336,9 +332,10 @@ driverRouter.post('/location', async (req: AuthenticatedRequest, res) => {
       is_online: boolean;
       is_available: boolean;
       driver_state: string;
+      active_booking_id: string | null;
       operating_city: string;
     }>(
-      'SELECT id, vehicle_type, is_online, is_available, driver_state, operating_city FROM drivers WHERE user_id = $1',
+      'SELECT id, vehicle_type, is_online, is_available, driver_state, active_booking_id, operating_city FROM drivers WHERE user_id = $1',
       [req.user!.sub]
     );
     const driver = dRes.rows[0];
@@ -364,7 +361,8 @@ driverRouter.post('/location', async (req: AuthenticatedRequest, res) => {
       operatingCity: operatingCity || undefined,
       isOnline: driver.is_online,
       isAvailable: driver.is_available,
-      driverState: driver.driver_state as 'OFFLINE' | 'AVAILABLE' | 'RESERVED' | 'ON_TRIP',
+      driverState: driver.driver_state as UnifiedDriverState,
+      activeBookingId: driver.active_booking_id,
     });
 
     let tripTelemetry = null;
@@ -396,13 +394,15 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
     vehicle_type: string;
     vehicle_approved: boolean;
     driver_state: string;
+    active_booking_id: string | null;
+    active_service_type: string | null;
     is_online: boolean;
     is_available: boolean;
     current_lat: number | null;
     current_lng: number | null;
     is_location_fresh: boolean;
   }>(
-    `SELECT id, vehicle_type, vehicle_approved, driver_state, is_online, is_available,
+    `SELECT id, vehicle_type, vehicle_approved, driver_state, active_booking_id, active_service_type, is_online, is_available,
             current_lat, current_lng,
             (last_location_at IS NOT NULL AND last_location_at >= NOW() - ($2 || ' seconds')::interval) AS is_location_fresh
      FROM drivers WHERE user_id = $1`,
@@ -452,6 +452,19 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
     );
     for (const row of waitingRes.rows) {
       await dispatchNextDriverForBooking(row.id).catch(() => {});
+    }
+    const refreshedState = await query<{
+      driver_state: string;
+      active_booking_id: string | null;
+      active_service_type: string | null;
+    }>(
+      'SELECT driver_state, active_booking_id, active_service_type FROM drivers WHERE id = $1',
+      [driver.id]
+    );
+    if (refreshedState.rows[0]) {
+      driver.driver_state = refreshedState.rows[0].driver_state;
+      driver.active_booking_id = refreshedState.rows[0].active_booking_id;
+      driver.active_service_type = refreshedState.rows[0].active_service_type;
     }
   }
 
@@ -507,6 +520,8 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
     offers,
     activeTrip,
     driverState: driver.driver_state,
+    activeBookingId: driver.active_booking_id,
+    activeServiceType: driver.active_service_type,
   });
 });
 

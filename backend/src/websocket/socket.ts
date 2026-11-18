@@ -12,6 +12,10 @@ import {
 } from '../services/dispatch.service.js';
 import { registerNotificationIo } from '../services/notification.service.js';
 import {
+  registerAvailabilityIo,
+  UnifiedDriverState,
+} from '../services/availability.service.js';
+import {
   assertValidGpsCoordinates,
   findNearbyDrivers,
   updateDriverGeoLocation,
@@ -21,6 +25,7 @@ interface AuthedSocket extends Socket {
   data: {
     userId: string;
     phone: string;
+    role?: string;
     driverId?: string;
     vehicleType?: string;
     restaurantId?: string;
@@ -76,6 +81,7 @@ export async function createSocketServer(httpServer: HttpServer): Promise<Socket
       const payload = verifyAccessToken(rawToken);
       socket.data.userId = payload.sub;
       socket.data.phone = payload.phone;
+      socket.data.role = payload.role;
 
       const [dRes, rRes] = await Promise.all([
         query<{ id: string; vehicle_type: string }>(
@@ -109,6 +115,9 @@ export async function createSocketServer(httpServer: HttpServer): Promise<Socket
     }
     if (socket.data.restaurantId) {
       socket.join(`restaurant:${socket.data.restaurantId}`);
+    }
+    if (socket.data.role === 'admin') {
+      socket.join('admin:operations');
     }
 
     // Automatically subscribe user to all their active booking rooms on connect/reconnect
@@ -210,9 +219,10 @@ export async function createSocketServer(httpServer: HttpServer): Promise<Socket
               vehicle_type: string;
               is_online: boolean;
               is_available: boolean;
-              driver_state: 'OFFLINE' | 'AVAILABLE' | 'RESERVED' | 'ON_TRIP' | 'UNAVAILABLE';
+              driver_state: UnifiedDriverState;
+              active_booking_id: string | null;
             }>(
-              'SELECT id, vehicle_type, is_online, is_available, driver_state FROM drivers WHERE user_id = $1',
+              'SELECT id, vehicle_type, is_online, is_available, driver_state, active_booking_id FROM drivers WHERE user_id = $1',
               [socket.data.userId]
             );
             if (!dRes.rows[0]) {
@@ -229,9 +239,10 @@ export async function createSocketServer(httpServer: HttpServer): Promise<Socket
           const dState = await query<{
             is_online: boolean;
             is_available: boolean;
-            driver_state: 'OFFLINE' | 'AVAILABLE' | 'RESERVED' | 'ON_TRIP' | 'UNAVAILABLE';
+            driver_state: UnifiedDriverState;
+            active_booking_id: string | null;
           }>(
-            'SELECT is_online, is_available, driver_state FROM drivers WHERE id = $1',
+            'SELECT is_online, is_available, driver_state, active_booking_id FROM drivers WHERE id = $1',
             [driverId]
           );
 
@@ -246,6 +257,7 @@ export async function createSocketServer(httpServer: HttpServer): Promise<Socket
             isOnline: dState.rows[0]?.is_online ?? false,
             isAvailable: dState.rows[0]?.is_available ?? false,
             driverState: dState.rows[0]?.driver_state ?? 'OFFLINE',
+            activeBookingId: dState.rows[0]?.active_booking_id ?? null,
           });
 
           let tripTelemetry = null;
@@ -273,6 +285,7 @@ export async function createSocketServer(httpServer: HttpServer): Promise<Socket
   });
 
   registerSocketIo(io);
+  registerAvailabilityIo(io);
   registerNotificationIo(io);
   return io;
 }

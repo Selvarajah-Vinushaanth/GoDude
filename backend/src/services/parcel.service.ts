@@ -840,15 +840,18 @@ export async function getParcelSecurityCodes(
   };
 }
 
-export async function confirmParcelPickup(params: {
+async function confirmParcelPickupInner(params: {
   bookingId: string;
   driverUserId: string;
   pickupOtp?: string;
   parcelCondition?: string;
   lat?: number;
   lng?: number;
-}): Promise<BookingApiRecord> {
-  const updated = await withTransaction(async (client) => {
+}): Promise<
+  | { ok: true; row: { id: string; customer_id: string; driver_id: string } }
+  | { ok: false; otpError: string }
+> {
+  return withTransaction(async (client) => {
     const res = await client.query<{
       id: string;
       customer_id: string;
@@ -896,14 +899,16 @@ export async function confirmParcelPickup(params: {
         otp.length > 0 &&
         crypto.timingSafeEqual(Buffer.from(submittedHash), Buffer.from(row.pickup_otp_hash));
       if (!valid) {
-        // Persist brute-force attempt counter outside the rolled-back transaction
-        await query(
+        await client.query(
           `UPDATE parcel_deliveries
            SET pickup_otp_attempts = pickup_otp_attempts + 1, updated_at = NOW()
            WHERE booking_id = $1`,
           [row.id]
         );
-        throw new Error('Invalid pickup OTP. Request the 6-digit code from the sender.');
+        return {
+          ok: false as const,
+          otpError: 'Invalid pickup OTP. Request the 6-digit code from the sender.',
+        };
       }
     }
 
@@ -943,6 +948,8 @@ export async function confirmParcelPickup(params: {
       [row.id, nextEta]
     );
 
+    await releaseDriversToPool([row.driver_id], client);
+
     await recordParcelHistory({
       client,
       bookingId: row.id,
@@ -953,8 +960,24 @@ export async function confirmParcelPickup(params: {
       notes: `Parcel collected${params.parcelCondition ? ` (condition: ${params.parcelCondition})` : ''}.`,
     });
 
-    return row;
+    return { ok: true as const, row };
   });
+}
+
+export async function confirmParcelPickup(params: {
+  bookingId: string;
+  driverUserId: string;
+  pickupOtp?: string;
+  parcelCondition?: string;
+  lat?: number;
+  lng?: number;
+}): Promise<BookingApiRecord> {
+  const result = await confirmParcelPickupInner(params);
+  if (!result.ok) {
+    throw new Error(result.otpError);
+  }
+  const updated = result.row;
+  await releaseDriversToPool([updated.driver_id]).catch(() => {});
 
   const apiBooking = (await getBookingByIdForApi(updated.id))!;
   const io = getSocketIo();
@@ -1040,7 +1063,7 @@ export async function markParcelArrivedAtDestination(params: {
   return apiBooking;
 }
 
-export async function completeParcelDelivery(params: {
+async function completeParcelDeliveryInner(params: {
   bookingId: string;
   driverUserId: string;
   deliveryOtp?: string;
@@ -1048,8 +1071,8 @@ export async function completeParcelDelivery(params: {
   paymentMethod?: string;
   lat?: number;
   lng?: number;
-}): Promise<BookingApiRecord> {
-  const completed = await withTransaction(async (client) => {
+}) {
+  return withTransaction(async (client) => {
     const res = await client.query<{
       id: string;
       customer_id: string;
@@ -1105,14 +1128,16 @@ export async function completeParcelDelivery(params: {
         otp.length > 0 &&
         crypto.timingSafeEqual(Buffer.from(submittedHash), Buffer.from(b.delivery_otp_hash));
       if (!valid) {
-        // Persist brute-force attempt counter outside the rolled-back transaction
-        await query(
+        await client.query(
           `UPDATE parcel_deliveries
            SET delivery_otp_attempts = delivery_otp_attempts + 1, updated_at = NOW()
            WHERE booking_id = $1`,
           [b.id]
         );
-        throw new Error('Invalid delivery OTP. Verify the 6-digit recipient code.');
+        return {
+          ok: false as const,
+          otpError: 'Invalid delivery OTP. Verify the 6-digit recipient code.',
+        };
       }
     }
 
@@ -1191,8 +1216,24 @@ export async function completeParcelDelivery(params: {
       notes: `Delivered successfully (OTP verified). Rider earnings: LKR ${riderEarnings}.`,
     });
 
-    return b;
+    return { ok: true as const, completed: b };
   });
+}
+
+export async function completeParcelDelivery(params: {
+  bookingId: string;
+  driverUserId: string;
+  deliveryOtp?: string;
+  recipientVerifiedName?: string;
+  paymentMethod?: string;
+  lat?: number;
+  lng?: number;
+}): Promise<BookingApiRecord> {
+  const result = await completeParcelDeliveryInner(params);
+  if (!result.ok) {
+    throw new Error(result.otpError);
+  }
+  const completed = result.completed;
 
   await releaseDriversToPool([completed.driver_id]).catch(() => {});
 

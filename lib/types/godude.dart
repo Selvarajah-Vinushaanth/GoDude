@@ -102,6 +102,8 @@ class DriverProfileInfo {
   bool isOnline;
   bool isAvailable;
   final String driverState;
+  final String? activeBookingId;
+  final String? activeServiceType;
   final bool vehicleApproved;
   final String? operatingCity;
   final double rating;
@@ -115,6 +117,8 @@ class DriverProfileInfo {
     required this.isOnline,
     required this.isAvailable,
     this.driverState = 'OFFLINE',
+    this.activeBookingId,
+    this.activeServiceType,
     this.vehicleApproved = true,
     this.operatingCity,
     required this.rating,
@@ -130,6 +134,8 @@ class DriverProfileInfo {
         isOnline: json['isOnline'] as bool? ?? false,
         isAvailable: json['isAvailable'] as bool? ?? true,
         driverState: json['driverState'] as String? ?? 'OFFLINE',
+        activeBookingId: json['activeBookingId'] as String?,
+        activeServiceType: json['activeServiceType'] as String?,
         vehicleApproved: json['vehicleApproved'] as bool? ?? true,
         operatingCity: json['operatingCity'] as String?,
         rating: (json['rating'] as num?)?.toDouble() ?? 4.9,

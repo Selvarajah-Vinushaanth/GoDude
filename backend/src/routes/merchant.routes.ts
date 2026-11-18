@@ -14,6 +14,10 @@ import {
   reverseGeocodeSriLanka,
 } from '../services/geo.service.js';
 import { notifyUser } from '../services/notification.service.js';
+import {
+  recalculateManyDriversAvailability,
+  syncDriverPoolSnapshot,
+} from '../services/availability.service.js';
 
 export const merchantRouter = Router();
 merchantRouter.use(requireAuth, requireRole('merchant', 'partner', 'admin'));
@@ -770,6 +774,7 @@ merchantRouter.post('/orders/:bookingId/status', async (req: AuthenticatedReques
         [current.id, nextStatus, stepMap[data.status] ?? 2, prepMins, data.status, cancelReason]
       );
 
+      let releasedDriverIds: string[] = [];
       if (data.status === 'Cancelled') {
         await client.query(
           `UPDATE payment_transactions
@@ -787,26 +792,21 @@ merchantRouter.post('/orders/:bookingId/status', async (req: AuthenticatedReques
           `DELETE FROM savings_transactions WHERE reference_id = $1 AND type = 'credit_order'`,
           [current.id]
         );
-        const drvIds = Array.from(
+        releasedDriverIds = Array.from(
           new Set([
             ...expRes.rows.map((r) => r.driver_id),
             ...(current.driver_id ? [current.driver_id] : []),
           ])
         );
-        for (const dId of drvIds) {
-          await client.query(
-            `UPDATE drivers
-             SET is_available = CASE WHEN is_online THEN TRUE ELSE FALSE END,
-                 driver_state = CASE WHEN is_online THEN 'AVAILABLE' ELSE 'OFFLINE' END,
-                 updated_at = NOW()
-             WHERE id = $1`,
-            [dId]
-          );
-        }
+        await recalculateManyDriversAvailability(releasedDriverIds, client);
       }
 
-      return { row: { ...current, status: nextStatus }, changed: true };
+      return { row: { ...current, status: nextStatus }, changed: true, releasedDriverIds };
     });
+
+    for (const dId of result.releasedDriverIds ?? []) {
+      await syncDriverPoolSnapshot(dId).catch(() => {});
+    }
 
     const row = result.row;
     const io = getSocketIo();

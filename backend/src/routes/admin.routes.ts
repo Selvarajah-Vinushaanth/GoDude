@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { AuthenticatedRequest, requireAuth, requireRole } from '../middleware/auth.js';
 import { getBookingByIdForApi } from '../services/bookings.service.js';
+import { recalculateDriverAvailability } from '../services/availability.service.js';
 import { cancelBooking, getSocketIo } from '../services/dispatch.service.js';
 
 export const adminRouter = Router();
@@ -39,7 +40,14 @@ adminRouter.get('/overview', async (_req: AuthenticatedRequest, res) => {
            COUNT(*) FILTER (WHERE is_online = TRUE)::text AS online,
            COUNT(*) FILTER (WHERE is_online = TRUE AND is_available = TRUE AND driver_state = 'AVAILABLE')::text AS available,
            COUNT(*) FILTER (WHERE driver_state = 'RESERVED')::text AS reserved,
-           COUNT(*) FILTER (WHERE driver_state = 'ON_TRIP')::text AS on_trip
+           COUNT(*) FILTER (WHERE driver_state = 'ASSIGNED')::text AS assigned,
+           COUNT(*) FILTER (WHERE driver_state = 'ON_RIDE')::text AS on_ride,
+           COUNT(*) FILTER (WHERE driver_state = 'ON_FOOD_DELIVERY')::text AS on_food_delivery,
+           COUNT(*) FILTER (WHERE driver_state = 'ON_PARCEL_DELIVERY')::text AS on_parcel_delivery,
+           COUNT(*) FILTER (WHERE driver_state = 'UNAVAILABLE')::text AS unavailable,
+           COUNT(*) FILTER (WHERE driver_state = 'OFFLINE' OR is_online = FALSE)::text AS offline,
+           COUNT(*) FILTER (WHERE is_online = TRUE AND (last_location_at IS NULL OR last_location_at < NOW() - INTERVAL '120 seconds'))::text AS stale_gps,
+           COUNT(*) FILTER (WHERE driver_state IN ('ASSIGNED', 'ON_RIDE', 'ON_FOOD_DELIVERY', 'ON_PARCEL_DELIVERY', 'ON_TRIP'))::text AS on_trip
          FROM drivers`
       ),
       query<{ total: string; open_count: string }>(
@@ -76,6 +84,7 @@ adminRouter.get('/overview', async (_req: AuthenticatedRequest, res) => {
       query(
         `SELECT d.id, d.user_id, u.full_name, u.phone, d.vehicle_type, d.vehicle_name,
                 d.plate_number, d.is_online, d.is_available, d.driver_state,
+                d.active_booking_id, d.active_service_type,
                 d.vehicle_approved, d.operating_city, d.rating, d.total_trips,
                 d.current_lat, d.current_lng, d.last_location_at
          FROM drivers d
@@ -358,21 +367,46 @@ adminRouter.post('/delivery-zones', async (req: AuthenticatedRequest, res) => {
 });
 
 adminRouter.patch('/drivers/:id/toggle', async (req: AuthenticatedRequest, res) => {
-  const body = req.body as { isOnline?: boolean; isAvailable?: boolean };
-  const upd = await query(
+  const driverId = String(req.params.id);
+  const body = req.body as { isOnline?: boolean; isAvailable?: boolean; driverState?: string };
+
+  const activeRes = await query<{ id: string; service_type: string }>(
+    `SELECT id, service_type FROM bookings
+     WHERE driver_id = $1 AND status IN ('Rider Assigned', 'Arrived', 'On the Way')
+     LIMIT 1`,
+    [driverId]
+  );
+  if (activeRes.rows[0] && (body.isOnline === false || body.isAvailable === true || body.driverState === 'AVAILABLE')) {
+    res.status(409).json({
+      error: `Driver has an active ${activeRes.rows[0].service_type} assignment (${activeRes.rows[0].id}) and cannot be forced available or offline.`,
+    });
+    return;
+  }
+
+  const desiredUnavailable = body.driverState === 'UNAVAILABLE' || body.isAvailable === false;
+  const upd = await query<{ id: string }>(
     `UPDATE drivers
      SET is_online = COALESCE($2, is_online),
-         is_available = COALESCE($3, is_available),
+         driver_state = CASE
+           WHEN COALESCE($2, is_online) = FALSE THEN 'OFFLINE'
+           WHEN $3 = TRUE THEN 'UNAVAILABLE'
+           WHEN $4 = 'AVAILABLE' OR $5 = TRUE THEN 'AVAILABLE'
+           ELSE driver_state
+         END,
          updated_at = NOW()
      WHERE id = $1
-     RETURNING id, vehicle_name, plate_number, is_online, is_available`,
-    [String(req.params.id), body.isOnline ?? null, body.isAvailable ?? null]
+     RETURNING id`,
+    [driverId, body.isOnline ?? null, desiredUnavailable, body.driverState ?? null, body.isAvailable === true]
   );
   if (!upd.rows[0]) {
     res.status(404).json({ error: 'Driver not found.' });
     return;
   }
-  res.json({ driver: upd.rows[0] });
+
+  const synced = await recalculateDriverAvailability(driverId, undefined, {
+    preserveUnavailable: desiredUnavailable,
+  });
+  res.json({ driver: synced });
 });
 
 adminRouter.post('/bookings/:id/cancel', async (req: AuthenticatedRequest, res) => {
@@ -581,18 +615,21 @@ adminRouter.post('/parcels/:id/reassign', async (req: AuthenticatedRequest, res)
     }
     if (b.driver_id) {
       await query(
-        `UPDATE drivers SET driver_state = CASE WHEN is_online THEN 'AVAILABLE' ELSE 'OFFLINE' END, is_available = is_online WHERE id = $1`,
-        [b.driver_id]
-      );
-      await query(
         `UPDATE ride_dispatches SET status = 'rejected', responded_at = NOW() WHERE booking_id = $1 AND driver_id = $2`,
         [bookingId, b.driver_id]
       );
     }
     await query(
+      `UPDATE ride_dispatches SET status = 'expired', responded_at = NOW() WHERE booking_id = $1 AND status = 'offered'`,
+      [bookingId]
+    );
+    await query(
       `UPDATE bookings SET driver_id = NULL, status = 'Searching', progress_step = 1, updated_at = NOW() WHERE id = $1`,
       [bookingId]
     );
+    if (b.driver_id) {
+      await recalculateDriverAvailability(b.driver_id);
+    }
     await query(
       `UPDATE parcel_deliveries SET lifecycle_stage = 'SEARCHING_FOR_RIDER', updated_at = NOW() WHERE booking_id = $1`,
       [bookingId]
@@ -631,4 +668,94 @@ adminRouter.delete('/offers/:id', async (req: AuthenticatedRequest, res) => {
   }
   getSocketIo()?.emit('catalog:updated', { reason: 'offer_deleted', offerId: del.rows[0].id });
   res.json({ ok: true, deletedId: del.rows[0].id });
+});
+
+adminRouter.get('/operations/overview', async (_req: AuthenticatedRequest, res) => {
+  const [driverRes, serviceRes, unassignedRes, staleDriversRes] = await Promise.all([
+    query(
+      `SELECT
+         COUNT(*)::int AS total,
+         COUNT(*) FILTER (WHERE is_online = TRUE)::int AS online,
+         COUNT(*) FILTER (WHERE is_online = TRUE AND is_available = TRUE AND driver_state = 'AVAILABLE')::int AS available,
+         COUNT(*) FILTER (WHERE driver_state = 'RESERVED')::int AS reserved,
+         COUNT(*) FILTER (WHERE driver_state = 'ASSIGNED')::int AS assigned,
+         COUNT(*) FILTER (WHERE driver_state = 'ON_RIDE')::int AS "onRide",
+         COUNT(*) FILTER (WHERE driver_state = 'ON_FOOD_DELIVERY')::int AS "onFoodDelivery",
+         COUNT(*) FILTER (WHERE driver_state = 'ON_PARCEL_DELIVERY')::int AS "onParcelDelivery",
+         COUNT(*) FILTER (WHERE driver_state = 'UNAVAILABLE')::int AS unavailable,
+         COUNT(*) FILTER (WHERE driver_state = 'OFFLINE' OR is_online = FALSE)::int AS offline,
+         COUNT(*) FILTER (WHERE is_online = TRUE AND (last_location_at IS NULL OR last_location_at < NOW() - INTERVAL '120 seconds'))::int AS "staleGps"
+       FROM drivers`
+    ),
+    query<{
+      service_type: string;
+      searching_count: number;
+      active_assigned_count: number;
+      completed_count: number;
+      failed_or_cancelled_count: number;
+    }>(
+      `SELECT service_type,
+              COUNT(*) FILTER (WHERE status = 'Searching' OR (service_type = 'Food Delivery' AND status IN ('Confirmed', 'Preparing', 'Ready for Pickup') AND driver_id IS NULL))::int AS searching_count,
+              COUNT(*) FILTER (WHERE status IN ('Rider Assigned', 'Arrived', 'On the Way'))::int AS active_assigned_count,
+              COUNT(*) FILTER (WHERE status IN ('Completed', 'Delivered'))::int AS completed_count,
+              COUNT(*) FILTER (WHERE status IN ('Cancelled', 'Delivery Failed', 'Return Initiated', 'Returned to Sender'))::int AS failed_or_cancelled_count
+       FROM bookings
+       GROUP BY service_type`
+    ),
+    query(
+      `SELECT b.id, b.service_type, b.status, b.vehicle_type, b.no_driver_reason, b.created_at
+       FROM bookings b
+       WHERE b.driver_id IS NULL
+         AND (
+           b.status = 'Searching'
+           OR (b.service_type = 'Food Delivery' AND b.status IN ('Preparing', 'Ready for Pickup'))
+         )
+       ORDER BY b.created_at DESC
+       LIMIT 50`
+    ),
+    query(
+      `SELECT d.id, u.full_name, d.vehicle_type, d.driver_state, d.last_location_at
+       FROM drivers d
+       JOIN users u ON u.id = d.user_id
+       WHERE d.is_online = TRUE
+         AND (d.last_location_at IS NULL OR d.last_location_at < NOW() - INTERVAL '120 seconds')
+       ORDER BY d.last_location_at ASC NULLS FIRST
+       LIMIT 50`
+    ),
+  ]);
+
+  res.json({
+    drivers: driverRes.rows[0],
+    services: serviceRes.rows,
+    unassignedBookings: unassignedRes.rows,
+    staleGpsDrivers: staleDriversRes.rows,
+    generatedAt: new Date().toISOString(),
+  });
+});
+
+adminRouter.get('/operations/drivers', async (_req: AuthenticatedRequest, res) => {
+  const driversRes = await query(
+    `SELECT d.id, d.user_id, u.full_name, u.phone, d.vehicle_type, d.vehicle_name, d.plate_number,
+            d.vehicle_approved, d.is_online, d.is_available, d.driver_state,
+            d.active_booking_id, d.active_service_type, d.operating_city,
+            d.current_lat, d.current_lng, d.last_location_at, d.last_state_changed_at,
+            (d.last_location_at IS NOT NULL AND d.last_location_at >= NOW() - INTERVAL '120 seconds') AS is_location_fresh,
+            b.status AS active_booking_status
+     FROM drivers d
+     JOIN users u ON u.id = d.user_id
+     LEFT JOIN bookings b ON b.id = d.active_booking_id
+     ORDER BY d.updated_at DESC
+     LIMIT 200`
+  );
+  res.json({ drivers: driversRes.rows });
+});
+
+adminRouter.post('/drivers/:id/recalculate-availability', async (req: AuthenticatedRequest, res) => {
+  const driverId = String(req.params.id);
+  const synced = await recalculateDriverAvailability(driverId, undefined, { preserveUnavailable: true });
+  if (!synced) {
+    res.status(404).json({ error: 'Driver not found.' });
+    return;
+  }
+  res.json({ driver: synced });
 });

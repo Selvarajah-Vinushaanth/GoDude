@@ -30,6 +30,11 @@ import {
   getParcelConfig,
   recordParcelHistory,
 } from './parcel.service.js';
+import {
+  recalculateDriverAvailability,
+  recalculateManyDriversAvailability,
+  syncDriverPoolSnapshot,
+} from './availability.service.js';
 
 function isDispatchableBookingStatus(serviceType: string, status: string): boolean {
   if (serviceType === 'Food Delivery') {
@@ -92,68 +97,7 @@ export async function releaseDriversToPool(
   driverIds: string[],
   client?: PoolClient
 ): Promise<void> {
-  const uniqueIds = Array.from(new Set(driverIds.filter(Boolean)));
-  if (uniqueIds.length === 0) return;
-
-  const exec = client
-    ? client.query.bind(client)
-    : query;
-
-  for (const driverId of uniqueIds) {
-    const res = await exec<{
-      id: string;
-      vehicle_type: string;
-      is_online: boolean;
-      driver_state: string;
-      current_lat: number | null;
-      current_lng: number | null;
-    }>(
-      `UPDATE drivers d
-       SET driver_state = CASE
-             WHEN d.is_online = FALSE THEN 'OFFLINE'
-             ELSE 'AVAILABLE'
-           END,
-           is_available = CASE
-             WHEN d.is_online = FALSE THEN FALSE
-             ELSE TRUE
-           END,
-           updated_at = NOW()
-       WHERE d.id = $1
-         AND NOT EXISTS (
-           SELECT 1 FROM bookings b
-           WHERE b.driver_id = d.id
-             AND b.status IN ('Rider Assigned', 'Arrived', 'On the Way')
-         )
-         AND NOT EXISTS (
-           SELECT 1 FROM ride_dispatches rd
-           WHERE rd.driver_id = d.id
-             AND rd.status = 'offered'
-             AND rd.reserved_until IS NOT NULL
-             AND (rd.expires_at IS NULL OR rd.expires_at > NOW())
-         )
-       RETURNING id, vehicle_type, is_online, driver_state, current_lat, current_lng`,
-      [driverId]
-    );
-
-    const row = res.rows[0];
-    if (!client && row) {
-      if (row.is_online && row.driver_state === 'AVAILABLE' && row.current_lat !== null && row.current_lng !== null) {
-        await updateDriverGeoLocation({
-          driverId: row.id,
-          vehicleType: row.vehicle_type,
-          lat: Number(row.current_lat),
-          lng: Number(row.current_lng),
-          heading: 0,
-          speedKmh: 0,
-          isOnline: true,
-          isAvailable: true,
-          driverState: 'AVAILABLE',
-        }).catch(() => {});
-      } else {
-        await removeDriverFromGeoIndex(row.id, row.vehicle_type).catch(() => {});
-      }
-    }
-  }
+  await recalculateManyDriversAvailability(driverIds, client);
 }
 
 export async function dispatchNextDriverForBooking(
@@ -278,18 +222,21 @@ export async function dispatchNextDriverForBooking(
           return { stop: true as const, reserved: false as const };
         }
 
-        // Atomically reserve this driver ONLY if still ONLINE, AVAILABLE, fresh GPS, matching vehicle, no active trip/offer
+        // Atomically reserve this driver ONLY if still ONLINE, AVAILABLE, fresh GPS, matching vehicle, no active trip/offer across ANY service
         const lockRes = await client.query<{ id: string; user_id: string }>(
           `UPDATE drivers
            SET driver_state = 'RESERVED',
                is_available = FALSE,
+               active_service_type = $3,
+               last_state_changed_at = CASE WHEN driver_state IS DISTINCT FROM 'RESERVED' THEN NOW() ELSE last_state_changed_at END,
                updated_at = NOW()
            WHERE id = $1
              AND is_online = TRUE
              AND is_available = TRUE
              AND driver_state = 'AVAILABLE'
+             AND active_booking_id IS NULL
              AND vehicle_approved = TRUE
-             ${vehicleCategory ? 'AND vehicle_type = $3' : ''}
+             ${vehicleCategory ? 'AND vehicle_type = $4' : ''}
              AND last_location_at IS NOT NULL
              AND last_location_at >= NOW() - ($2 || ' seconds')::interval
              AND NOT EXISTS (
@@ -306,8 +253,8 @@ export async function dispatchNextDriverForBooking(
              )
            RETURNING id, user_id`,
           vehicleCategory
-            ? [candidate.driverId, String(maxAgeSec), vehicleCategory]
-            : [candidate.driverId, String(maxAgeSec)]
+            ? [candidate.driverId, String(maxAgeSec), bCheck.rows[0].service_type, vehicleCategory]
+            : [candidate.driverId, String(maxAgeSec), bCheck.rows[0].service_type]
         ).catch(() => ({ rows: [], rowCount: 0 }));
 
         if ((lockRes.rowCount ?? 0) === 0) {
@@ -329,13 +276,7 @@ export async function dispatchNextDriverForBooking(
         );
 
         if ((ins.rowCount ?? 0) === 0) {
-          await client.query(
-            `UPDATE drivers
-             SET driver_state = CASE WHEN is_online THEN 'AVAILABLE' ELSE 'OFFLINE' END,
-                 is_available = is_online
-             WHERE id = $1`,
-            [candidate.driverId]
-          );
+          await recalculateDriverAvailability(candidate.driverId, client);
           return { stop: false as const, reserved: false as const };
         }
 
@@ -355,7 +296,7 @@ export async function dispatchNextDriverForBooking(
       });
 
       if (reservation.reserved) {
-        await removeDriverFromGeoIndex(candidate.driverId, candidate.vehicleType).catch(() => {});
+        await syncDriverPoolSnapshot(candidate.driverId).catch(() => {});
 
         ioInstance?.to(`driver:${candidate.driverId}`).emit('driver:ride:offer', {
           bookingId: b.id,
@@ -756,9 +697,9 @@ export async function acceptRideDispatch(params: {
       );
     }
 
-    // 1. Concurrency check: one driver must never accept two active rides
-    const existingActiveRes = await client.query<{ id: string }>(
-      `SELECT id FROM bookings
+    // 1. Concurrency check across ALL services (Ride, Food Delivery, Parcel Delivery)
+    const existingActiveRes = await client.query<{ id: string; service_type: string }>(
+      `SELECT id, service_type FROM bookings
        WHERE driver_id = $1
          AND id != $2
          AND status IN ('Rider Assigned', 'Arrived', 'On the Way')
@@ -767,7 +708,7 @@ export async function acceptRideDispatch(params: {
     );
     if (existingActiveRes.rows[0]) {
       throw new DriverUnavailableError(
-        `Driver already has an active trip (${existingActiveRes.rows[0].id}) in progress.`
+        `Driver already has an active ${existingActiveRes.rows[0].service_type} assignment (${existingActiveRes.rows[0].id}) in progress.`
       );
     }
 
@@ -852,13 +793,6 @@ export async function acceptRideDispatch(params: {
       throw new Error('Ride was already accepted by another driver or cancelled.');
     }
 
-    await client.query(
-      `UPDATE drivers
-       SET driver_state = 'ON_TRIP', is_available = FALSE, updated_at = NOW()
-       WHERE id = $1`,
-      [driver.id]
-    );
-
     const otherOfferedRes = await client.query<{ driver_id: string }>(
       `SELECT driver_id FROM ride_dispatches
        WHERE booking_id = $1 AND driver_id != $2 AND status = 'offered'`,
@@ -887,6 +821,8 @@ export async function acceptRideDispatch(params: {
         client
       );
     }
+
+    await recalculateDriverAvailability(driver.id, client);
 
     if (pickupDistKm > 0) {
       const etaToPickup = Math.max(2, Math.round((pickupDistKm / 24) * 60) + 1);
@@ -928,7 +864,10 @@ export async function acceptRideDispatch(params: {
     return (await getBookingByIdForApi(result.id))!;
   }
 
-  await removeDriverFromGeoIndex(result.driverId, result.vehicleType).catch(() => {});
+  await syncDriverPoolSnapshot(result.driverId).catch(() => {});
+  for (const otherId of result.otherOfferedDriverIds) {
+    await syncDriverPoolSnapshot(otherId).catch(() => {});
+  }
 
   // Refine pickup ETA outside lock using road routing
   if (
@@ -1245,6 +1184,7 @@ export async function startRideTrip(params: {
     }
 
     const row = res.rows[0];
+    await recalculateDriverAvailability(row.driver_id, client);
     const seedLat = row.current_lat ?? row.pickup_lat;
     const seedLng = row.current_lng ?? row.pickup_lng;
     if (seedLat !== null && seedLng !== null) {
@@ -1258,6 +1198,8 @@ export async function startRideTrip(params: {
 
     return row;
   });
+
+  await syncDriverPoolSnapshot(booking.driver_id).catch(() => {});
 
   if (
     booking.service_type === 'Food Delivery' &&

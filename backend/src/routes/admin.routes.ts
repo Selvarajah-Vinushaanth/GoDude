@@ -33,6 +33,13 @@ adminRouter.get('/overview', async (_req: AuthenticatedRequest, res) => {
         online: string;
         available: string;
         reserved: string;
+        assigned: string;
+        on_ride: string;
+        on_food_delivery: string;
+        on_parcel_delivery: string;
+        unavailable: string;
+        offline: string;
+        stale_gps: string;
         on_trip: string;
       }>(
         `SELECT
@@ -71,8 +78,8 @@ adminRouter.get('/overview', async (_req: AuthenticatedRequest, res) => {
       query<{ total_credited_lkr: string; total_withdrawn_lkr: string; total_donated_lkr: string }>(
         `SELECT
            COALESCE(SUM(amount_lkr) FILTER (WHERE type IN ('credit_ride', 'credit_order')), 0)::text AS total_credited_lkr,
-           COALESCE(SUM(amount_lkr) FILTER (WHERE type = 'bank_withdrawal'), 0)::text AS total_withdrawn_lkr,
-           COALESCE(SUM(amount_lkr) FILTER (WHERE type = 'charity_donation'), 0)::text AS total_donated_lkr
+           COALESCE(ABS(SUM(amount_lkr) FILTER (WHERE type = 'withdrawal_bank')), 0)::text AS total_withdrawn_lkr,
+           COALESCE(ABS(SUM(amount_lkr) FILTER (WHERE type = 'donation_charity')), 0)::text AS total_donated_lkr
          FROM savings_transactions`
       ),
       query(
@@ -136,6 +143,15 @@ adminRouter.get('/overview', async (_req: AuthenticatedRequest, res) => {
           total: Number(driversAgg.rows[0]?.total ?? 0),
           online: Number(driversAgg.rows[0]?.online ?? 0),
           available: Number(driversAgg.rows[0]?.available ?? 0),
+          reserved: Number(driversAgg.rows[0]?.reserved ?? 0),
+          assigned: Number(driversAgg.rows[0]?.assigned ?? 0),
+          onRide: Number(driversAgg.rows[0]?.on_ride ?? 0),
+          onFoodDelivery: Number(driversAgg.rows[0]?.on_food_delivery ?? 0),
+          onParcelDelivery: Number(driversAgg.rows[0]?.on_parcel_delivery ?? 0),
+          unavailable: Number(driversAgg.rows[0]?.unavailable ?? 0),
+          offline: Number(driversAgg.rows[0]?.offline ?? 0),
+          staleGps: Number(driversAgg.rows[0]?.stale_gps ?? 0),
+          onTrip: Number(driversAgg.rows[0]?.on_trip ?? 0),
         },
         restaurants: {
           total: Number(restaurantsAgg.rows[0]?.total ?? 0),

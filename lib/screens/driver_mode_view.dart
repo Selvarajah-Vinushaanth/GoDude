@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../components/glass_ui.dart';
 import '../components/visual_assets.dart';
 import '../services/api_client.dart';
 import '../services/location_service.dart';
@@ -654,66 +655,60 @@ class _DriverModeViewState extends State<DriverModeView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
+          GlassHeroHeader(
+            glowColor: AppTheme.skyBlue,
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-            decoration: const BoxDecoration(
-              color: AppTheme.darkNavy,
-              borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
-            ),
-            child: SafeArea(
-              bottom: false,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  InkWell(
-                    onTap: widget.onBackHome,
-                    borderRadius: BorderRadius.circular(12),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Row(
-                        children: [
-                          Icon(Icons.arrow_back, size: 16, color: Colors.white),
-                          SizedBox(width: 4),
-                          Text('Home',
-                              style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold)),
-                        ],
-                      ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                InkWell(
+                  onTap: widget.onBackHome,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
+                    child: const Row(
                       children: [
-                        Text(
-                          'Driver Partner Console',
-                          textAlign: TextAlign.right,
-                          style: TextStyle(
-                              color: AppTheme.skyBlue,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w900),
-                        ),
-                        Text(
-                          'Real-Time Dispatch & GPS Meter',
-                          textAlign: TextAlign.right,
-                          style: TextStyle(
-                              color: Color(0xFFBAE6FD),
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold),
-                        ),
+                        Icon(Icons.arrow_back, size: 16, color: Colors.white),
+                        SizedBox(width: 4),
+                        Text('Home',
+                            style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold)),
                       ],
                     ),
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        'Driver Partner Console',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                            color: AppTheme.skyBlue,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w900),
+                      ),
+                      Text(
+                        'Real-Time Dispatch & GPS Meter',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                            color: Color(0xFFBAE6FD),
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
           Padding(
@@ -741,13 +736,9 @@ class _DriverModeViewState extends State<DriverModeView> {
                   ),
 
                 // Vehicle Registration / Status Card
-                Container(
+                GlassCard(
                   padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: AppTheme.slate200),
-                  ),
+                  borderRadius: 22,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -755,12 +746,45 @@ class _DriverModeViewState extends State<DriverModeView> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Expanded(
-                            child: Text(
-                              hasDriverProfile
-                                  ? 'Vehicle & Online Status'
-                                  : 'Register as Driver Partner',
-                              style: const TextStyle(
-                                  fontSize: 14, fontWeight: FontWeight.w900),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  hasDriverProfile
+                                      ? 'Vehicle & Online Status'
+                                      : 'Register as Driver Partner',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w900,
+                                    color: AppTheme.primaryText(context),
+                                  ),
+                                ),
+                                if (hasDriverProfile) ...[
+                                  const SizedBox(height: 6),
+                                  Builder(builder: (ctx) {
+                                    final drv = widget.profile.driverProfile!;
+                                    final liveState = _activeTrip != null
+                                        ? (drv.driverState == 'OFFLINE'
+                                            ? 'ASSIGNED'
+                                            : drv.driverState)
+                                        : (_isOnline
+                                            ? (_pendingOffers.isNotEmpty
+                                                ? 'RESERVED'
+                                                : (drv.driverState == 'OFFLINE'
+                                                    ? 'AVAILABLE'
+                                                    : drv.driverState))
+                                            : 'OFFLINE');
+                                    return GlassStatusPill(
+                                      label:
+                                          GlassStatusPill.formatDriverStateLabel(
+                                              liveState),
+                                      color:
+                                          GlassStatusPill.colorForDriverState(
+                                              liveState),
+                                    );
+                                  }),
+                                ],
+                              ],
                             ),
                           ),
                           if (hasDriverProfile)
@@ -1177,25 +1201,27 @@ class _DriverModeViewState extends State<DriverModeView> {
                   ],
                 ),
                 if (_pendingOffers.isEmpty)
-                  Container(
+                  GlassCard(
                     padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppTheme.slate200),
-                    ),
+                    borderRadius: 18,
                     child: Text(
                       _isOnline
                           ? 'Listening for nearby passenger, parcel & food delivery requests...'
                           : 'Go ONLINE above to receive ride requests.',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(
-                          fontSize: 12, color: AppTheme.slate500),
+                      style: TextStyle(
+                          fontSize: 12, color: AppTheme.mutedText(context)),
                     ),
                   )
                 else
                   ..._pendingOffers.map((o) {
                     final id = o['id'] as String;
+                    final svc = (o['serviceType'] as String? ?? 'Ride').trim();
+                    final svcColor = svc == 'Food Delivery'
+                        ? AppTheme.foodGreen
+                        : svc == 'Parcel Delivery'
+                            ? AppTheme.savingsOrange
+                            : AppTheme.primaryBlue;
                     final distKm = (o['distanceToPickupKm'] as num?)?.toDouble();
                     final expiresRaw = o['expiresAt'] as String?;
                     DateTime? expiresDt;
@@ -1206,14 +1232,11 @@ class _DriverModeViewState extends State<DriverModeView> {
                         ?.difference(DateTime.now())
                         .inSeconds
                         .clamp(0, 999);
-                    return Container(
+                    return GlassCard(
                       margin: const EdgeInsets.only(bottom: 10),
                       padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppTheme.primaryBlue),
-                      ),
+                      borderRadius: 20,
+                      borderColor: svcColor.withValues(alpha: 0.55),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../types/godude.dart';
 import '../theme/app_theme.dart';
 import '../utils/calculations.dart';
+import '../components/glass_ui.dart';
 import '../components/visual_assets.dart';
 import '../services/api_client.dart';
 import '../services/location_service.dart';
@@ -413,25 +414,17 @@ class _FoodsViewState extends State<FoodsView> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // TOP GREEN STICKY HEADER
-              Container(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-                decoration: const BoxDecoration(
-                  color: Color(0xFF0E3A1F),
-                  borderRadius:
-                      BorderRadius.vertical(bottom: Radius.circular(26)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Color(0x33000000),
-                      blurRadius: 16,
-                      offset: Offset(0, 6),
-                    ),
-                  ],
-                ),
-                child: SafeArea(
-                  bottom: false,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+              GlassHeroHeader(
+                glowColor: AppTheme.foodGreenLight,
+                gradientColors: const [
+                  Color(0xFF062C17),
+                  Color(0xFF0D4424),
+                  Color(0xFF14532D),
+                ],
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                       // Header Nav Row
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -600,7 +593,6 @@ class _FoodsViewState extends State<FoodsView> {
                       ),
                     ],
                   ),
-                ),
               ),
 
               // BODY CONTENT
@@ -704,14 +696,10 @@ class _FoodsViewState extends State<FoodsView> {
 
                       // Restaurants List
                       if (matchedResults.isEmpty)
-                        Container(
-                          padding: const EdgeInsets.all(24),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: AppTheme.slate200),
-                          ),
-                          child: const Text(
+                        const GlassCard(
+                          padding: EdgeInsets.all(24),
+                          borderRadius: 20,
+                          child: Text(
                             'No restaurants available right now. New restaurants registered in GO dUDe Partner appear here in real time.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
@@ -731,20 +719,9 @@ class _FoodsViewState extends State<FoodsView> {
                               ? item.matchingItems.first
                               : null;
 
-                          return Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: AppTheme.slate200),
-                              boxShadow: const [
-                                BoxShadow(
-                                  color: Color(0x06000000),
-                                  blurRadius: 8,
-                                  offset: Offset(0, 2),
-                                ),
-                              ],
-                            ),
+                          return GlassCard(
+                            padding: const EdgeInsets.all(14),
+                            borderRadius: 22,
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [

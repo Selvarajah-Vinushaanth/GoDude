@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../components/visual_assets.dart';
 import '../services/api_client.dart';
 import '../theme/app_theme.dart';
+import '../components/glass_ui.dart';
 import '../types/godude.dart';
 import '../utils/calculations.dart';
 
@@ -143,24 +144,12 @@ class _ActivityViewState extends State<ActivityView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
+          GlassHeroHeader(
+            glowColor: AppTheme.skyBlue,
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-            decoration: const BoxDecoration(
-              color: AppTheme.darkNavy,
-              borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
-              boxShadow: [
-                BoxShadow(
-                  color: Color(0x33000000),
-                  blurRadius: 16,
-                  offset: Offset(0, 6),
-                ),
-              ],
-            ),
-            child: SafeArea(
-              bottom: false,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -245,7 +234,6 @@ class _ActivityViewState extends State<ActivityView> {
                   ),
                 ],
               ),
-            ),
           ),
 
           if (_contactToast != null)

@@ -1,4 +1,51 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class ThemeController extends ChangeNotifier {
+  static final ThemeController instance = ThemeController._();
+  ThemeController._();
+
+  static const String _prefKey = 'godude_theme_mode';
+  ThemeMode _mode = ThemeMode.light;
+
+  ThemeMode get mode => _mode;
+  bool get isDarkMode => _mode == ThemeMode.dark;
+
+  Future<void> load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_prefKey);
+      if (saved == 'dark') {
+        _mode = ThemeMode.dark;
+      } else if (saved == 'system') {
+        _mode = ThemeMode.system;
+      } else {
+        _mode = ThemeMode.light;
+      }
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> setMode(ThemeMode next) async {
+    if (_mode == next) return;
+    _mode = next;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _prefKey,
+        next == ThemeMode.dark
+            ? 'dark'
+            : next == ThemeMode.system
+                ? 'system'
+                : 'light',
+      );
+    } catch (_) {}
+  }
+
+  Future<void> toggleLightDark() =>
+      setMode(_mode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark);
+}
 
 class AppTheme {
   // Brand colors
@@ -36,22 +83,226 @@ class AppTheme {
 
   static const Color pageBg = Color(0xFFE8EEF5);
   static const Color mobilePhoneBg = Color(0xFFF4F7FB);
+  static const Color darkPhoneBg = Color(0xFF050B16);
+
+  // Design System Radii & Spacing
+  static const double radiusSm = 12;
+  static const double radiusMd = 16;
+  static const double radiusLg = 22;
+  static const double radiusXl = 28;
+
+  // Motion Tokens
+  static const Duration fastDuration = Duration(milliseconds: 160);
+  static const Duration normalDuration = Duration(milliseconds: 240);
+  static const Curve smoothCurve = Curves.easeOutCubic;
+
+  static bool isDark(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark;
+
+  static Color cardSurface(BuildContext context) =>
+      isDark(context) ? navySurface : Colors.white;
+
+  static Color glassTint(BuildContext context) => isDark(context)
+      ? navySurface.withValues(alpha: 0.78)
+      : Colors.white.withValues(alpha: 0.84);
+
+  static Color glassBorder(BuildContext context) => isDark(context)
+      ? Colors.white.withValues(alpha: 0.14)
+      : Colors.white.withValues(alpha: 0.82);
+
+  static Color subtleBorder(BuildContext context) =>
+      isDark(context) ? Colors.white.withValues(alpha: 0.12) : slate200;
+
+  static Color primaryText(BuildContext context) =>
+      isDark(context) ? Colors.white : slate900;
+
+  static Color secondaryText(BuildContext context) =>
+      isDark(context) ? slate300 : slate600;
+
+  static Color mutedText(BuildContext context) =>
+      isDark(context) ? slate400 : slate500;
+
+  static LinearGradient canvasGradient(BuildContext context) {
+    if (isDark(context)) {
+      return const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Color(0xFF040A15),
+          Color(0xFF0A162C),
+          Color(0xFF061120),
+        ],
+      );
+    }
+    return const LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [
+        Color(0xFFF6F9FF),
+        Color(0xFFEEF4FC),
+        Color(0xFFF7FAF9),
+      ],
+    );
+  }
 
   static ThemeData get lightTheme {
+    final base = ColorScheme.fromSeed(
+      seedColor: primaryBlue,
+      brightness: Brightness.light,
+      surface: mobilePhoneBg,
+      onSurface: slate900,
+    );
     return ThemeData(
       useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: primaryBlue,
-        brightness: Brightness.light,
-        surface: mobilePhoneBg,
-        onSurface: slate900,
-      ),
+      colorScheme: base,
       scaffoldBackgroundColor: mobilePhoneBg,
       fontFamily: 'Roboto',
       appBarTheme: const AppBarTheme(
         backgroundColor: darkNavy,
         foregroundColor: Colors.white,
         elevation: 0,
+      ),
+      cardTheme: CardThemeData(
+        color: Colors.white.withValues(alpha: 0.9),
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(radiusLg),
+          side: const BorderSide(color: slate200),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: Colors.white,
+        elevation: 16,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+        ),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          textStyle: const TextStyle(fontWeight: FontWeight.w800),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: Colors.white.withValues(alpha: 0.88),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: slate200),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: slate200),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: primaryBlue, width: 1.6),
+        ),
+      ),
+      dividerTheme: const DividerThemeData(
+        color: slate200,
+        thickness: 1,
+      ),
+    );
+  }
+
+  static ThemeData get darkTheme {
+    final base = ColorScheme.fromSeed(
+      seedColor: skyBlue,
+      brightness: Brightness.dark,
+      surface: navySurface,
+      onSurface: Colors.white,
+    );
+    return ThemeData(
+      useMaterial3: true,
+      colorScheme: base,
+      scaffoldBackgroundColor: darkPhoneBg,
+      fontFamily: 'Roboto',
+      appBarTheme: const AppBarTheme(
+        backgroundColor: darkNavy,
+        foregroundColor: Colors.white,
+        elevation: 0,
+      ),
+      cardTheme: CardThemeData(
+        color: navySurface.withValues(alpha: 0.85),
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(radiusLg),
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: navySurface,
+        elevation: 16,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+        ),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: navySurface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          textStyle: const TextStyle(fontWeight: FontWeight.w800),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: darkNavy.withValues(alpha: 0.72),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.16)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.16)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: skyBlue, width: 1.6),
+        ),
+      ),
+      dividerTheme: DividerThemeData(
+        color: Colors.white.withValues(alpha: 0.10),
+        thickness: 1,
       ),
     );
   }

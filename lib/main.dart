@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'components/glass_ui.dart';
 import 'components/visual_assets.dart';
 import 'l10n/app_localizations.dart';
 import 'screens/activity_view.dart';
@@ -23,6 +24,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppConfig.load();
   await LocaleController.instance.load();
+  await ThemeController.instance.load();
   runApp(const GoDudeApp());
 }
 
@@ -37,12 +39,17 @@ class GoDudeApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: LocaleController.instance,
+      animation: Listenable.merge([
+        LocaleController.instance,
+        ThemeController.instance,
+      ]),
       builder: (context, _) {
         return MaterialApp(
           title: 'GO dUDe – Sri Lanka Super App',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: ThemeController.instance.mode,
           home: GoDudeRootShell(
             apiClient: apiClient,
           ),
@@ -850,46 +857,13 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
               top: 14,
               left: 20,
               right: 20,
-              child: Center(
-                child: Material(
-                  elevation: 8,
-                  borderRadius: BorderRadius.circular(16),
-                  color: AppTheme.darkNavy.withValues(alpha: 0.95),
-                  child: Container(
-                    constraints: const BoxConstraints(maxWidth: 440),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 10),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: AppTheme.skyBlue.withValues(alpha: 0.35),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            _toastMessage!,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                        InkWell(
-                          onTap: () => setState(() => _toastMessage = null),
-                          child: const Text(
-                            'OK',
-                            style: TextStyle(
-                              color: AppTheme.skyBlue,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
-                        ),
-                      ],
+              child: SafeArea(
+                bottom: false,
+                child: Center(
+                  child: GlassEntrance(
+                    child: GlassToastBanner(
+                      message: _toastMessage!,
+                      onDismiss: () => setState(() => _toastMessage = null),
                     ),
                   ),
                 ),
@@ -1011,85 +985,62 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
   }
 
   Widget _buildPhoneAppInner() {
-    return Column(
+    final l10n = LocaleController.instance;
+    final currentTabIndex = switch (_activeTab) {
+      MainTab.home => 0,
+      MainTab.activity => 1,
+      MainTab.offers => 2,
+      MainTab.profile => 3,
+    };
+    final activeNavColor = _activeService == ActiveServiceView.foods
+        ? AppTheme.foodGreen
+        : _activeService == ActiveServiceView.pickdrop
+            ? AppTheme.savingsOrange
+            : AppTheme.primaryBlue;
+
+    return Stack(
       children: [
-        Expanded(child: _renderActiveScreen()),
-        Container(
-          height: 64,
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.96),
-            border: const Border(top: BorderSide(color: AppTheme.slate200)),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x0A000000),
-                blurRadius: 10,
-                offset: Offset(0, -3),
-              ),
-            ],
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(gradient: AppTheme.canvasGradient(context)),
+            child: _renderActiveScreen(),
           ),
-          child: Row(
-            children: [
-              _buildBottomNavBtn(
-                tab: MainTab.home,
-                label: LocaleController.instance.tr('nav_home'),
-                icon: Icons.home,
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: GlassFloatingNavBar(
+            currentIndex: currentTabIndex,
+            onTap: (idx) => _handleNavigateMainTab(MainTab.values[idx]),
+            items: [
+              GlassNavDestination(
+                label: l10n.tr('nav_home'),
+                icon: Icons.home_rounded,
+                activeColor: activeNavColor,
               ),
-              _buildBottomNavBtn(
-                tab: MainTab.activity,
+              GlassNavDestination(
                 label: _activeBookings.isEmpty
-                    ? LocaleController.instance.tr('nav_activity')
-                    : '${LocaleController.instance.tr('nav_activity')} (${_activeBookings.length})',
-                icon: Icons.assignment,
+                    ? l10n.tr('nav_activity')
+                    : '${l10n.tr('nav_activity')} (${_activeBookings.length})',
+                icon: Icons.receipt_long_rounded,
+                activeColor: AppTheme.primaryBlue,
+                badgeCount: _activeBookings.length,
               ),
-              _buildBottomNavBtn(
-                tab: MainTab.offers,
-                label: LocaleController.instance.tr('nav_offers'),
-                icon: Icons.local_offer,
+              GlassNavDestination(
+                label: l10n.tr('nav_offers'),
+                icon: Icons.local_offer_rounded,
+                activeColor: AppTheme.savingsOrange,
               ),
-              _buildBottomNavBtn(
-                tab: MainTab.profile,
-                label: LocaleController.instance.tr('nav_profile'),
-                icon: Icons.person,
+              GlassNavDestination(
+                label: l10n.tr('nav_profile'),
+                icon: Icons.person_rounded,
+                activeColor: AppTheme.primaryBlue,
               ),
             ],
           ),
         ),
       ],
-    );
-  }
-
-  Widget _buildBottomNavBtn({
-    required MainTab tab,
-    required String label,
-    required IconData icon,
-  }) {
-    final isSelected =
-        _activeService == ActiveServiceView.none && _activeTab == tab;
-
-    return Expanded(
-      child: InkWell(
-        onTap: () => _handleNavigateMainTab(tab),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 22,
-              color: isSelected ? AppTheme.primaryBlue : AppTheme.slate500,
-            ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              maxLines: 1,
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: isSelected ? FontWeight.w900 : FontWeight.w600,
-                color: isSelected ? AppTheme.primaryBlue : AppTheme.slate500,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -1343,13 +1294,10 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
+        GlassCard(
+          enableBlur: true,
           padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: AppTheme.slate200),
-          ),
+          borderRadius: 24,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1705,36 +1653,64 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
     required Color activeColor,
     required VoidCallback onTap,
   }) {
-    return InkWell(
+    final isDark = AppTheme.isDark(context);
+    return GlassPressScale(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
+      child: AnimatedContainer(
+        duration: AppTheme.fastDuration,
+        curve: AppTheme.smoothCurve,
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: isActive ? activeColor.withValues(alpha: 0.1) : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isActive ? activeColor : AppTheme.slate200,
-            width: isActive ? 2 : 1,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: isActive
+                ? [
+                    activeColor.withValues(alpha: 0.22),
+                    activeColor.withValues(alpha: 0.10),
+                  ]
+                : isDark
+                    ? [
+                        AppTheme.navySurface.withValues(alpha: 0.85),
+                        AppTheme.darkNavy.withValues(alpha: 0.8),
+                      ]
+                    : [
+                        Colors.white.withValues(alpha: 0.94),
+                        AppTheme.slate50.withValues(alpha: 0.88),
+                      ],
           ),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: isActive ? activeColor : AppTheme.subtleBorder(context),
+            width: isActive ? 1.8 : 1,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: (isActive ? activeColor : Colors.black)
+                  .withValues(alpha: isActive ? 0.16 : 0.04),
+              blurRadius: 14,
+              offset: const Offset(0, 6),
+            ),
+          ],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Icon(icon,
-                size: 18, color: isActive ? activeColor : AppTheme.slate600),
+                size: 18,
+                color: isActive ? activeColor : AppTheme.secondaryText(context)),
             const SizedBox(height: 6),
             Text(
               title,
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: isActive ? activeColor : AppTheme.slate900,
+                fontWeight: FontWeight.w800,
+                color: isActive ? activeColor : AppTheme.primaryText(context),
               ),
             ),
             Text(
               sub,
-              style: const TextStyle(fontSize: 9, color: AppTheme.slate500),
+              style: TextStyle(fontSize: 9.5, color: AppTheme.mutedText(context)),
             ),
           ],
         ),

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../components/glass_ui.dart';
 import '../components/visual_assets.dart';
 import '../l10n/app_localizations.dart';
 import '../services/api_client.dart';
@@ -688,25 +689,24 @@ class _PickDropViewState extends State<PickDropView> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // HEADER
-              Container(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-                decoration: const BoxDecoration(
-                  color: AppTheme.darkNavy,
-                  borderRadius:
-                      BorderRadius.vertical(bottom: Radius.circular(26)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Color(0x33000000),
-                      blurRadius: 16,
-                      offset: Offset(0, 6),
-                    ),
-                  ],
-                ),
-                child: SafeArea(
-                  bottom: false,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+              GlassHeroHeader(
+                glowColor:
+                    _isParcel ? AppTheme.savingsOrange : AppTheme.skyBlue,
+                gradientColors: _isParcel
+                    ? const [
+                        Color(0xFF091426),
+                        Color(0xFF191F3A),
+                        Color(0xFF421F08),
+                      ]
+                    : const [
+                        Color(0xFF061224),
+                        Color(0xFF0C2042),
+                        Color(0xFF102A54),
+                      ],
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -791,9 +791,8 @@ class _PickDropViewState extends State<PickDropView> {
                           ],
                         ),
                       ),
-                    ],
-                  ),
-                ),
+                ],
+              ),
               ),
 
               Padding(
@@ -830,13 +829,9 @@ class _PickDropViewState extends State<PickDropView> {
                     ],
 
                     // Pickup & Destination Box
-                    Container(
+                    GlassCard(
                       padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: AppTheme.slate200),
-                      ),
+                      borderRadius: 22,
                       child: Column(
                         children: [
                           Row(

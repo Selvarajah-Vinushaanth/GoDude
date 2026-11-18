@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../theme/app_theme.dart';
+import '../components/glass_ui.dart';
 import '../types/godude.dart';
 import '../utils/calculations.dart';
 
@@ -150,25 +151,12 @@ class _ProfileViewState extends State<ProfileView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
-                decoration: const BoxDecoration(
-                  color: AppTheme.darkNavy,
-                  borderRadius:
-                      BorderRadius.vertical(bottom: Radius.circular(26)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Color(0x33000000),
-                      blurRadius: 16,
-                      offset: Offset(0, 6),
-                    ),
-                  ],
-                ),
-                child: SafeArea(
-                  bottom: false,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+              GlassHeroHeader(
+                glowColor: AppTheme.skyBlue,
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 22),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -299,7 +287,6 @@ class _ProfileViewState extends State<ProfileView> {
                       ],
                     ],
                   ),
-                ),
               ),
               Padding(
                 padding: const EdgeInsets.all(16.0),
@@ -358,7 +345,87 @@ class _ProfileViewState extends State<ProfileView> {
                         ),
                       ),
                     ],
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 14),
+                    AnimatedBuilder(
+                      animation: ThemeController.instance,
+                      builder: (context, _) {
+                        final darkOn = ThemeController.instance.isDarkMode;
+                        return GlassCard(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 10),
+                          borderRadius: 18,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        color: (darkOn
+                                                ? AppTheme.skyBlue
+                                                : AppTheme.primaryBlue)
+                                            .withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Icon(
+                                        darkOn
+                                            ? Icons.dark_mode_rounded
+                                            : Icons.light_mode_rounded,
+                                        size: 18,
+                                        color: darkOn
+                                            ? AppTheme.skyBlue
+                                            : AppTheme.primaryBlue,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'Glass Appearance',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w800,
+                                              color:
+                                                  AppTheme.primaryText(context),
+                                            ),
+                                          ),
+                                          Text(
+                                            darkOn
+                                                ? 'Dark Frost Mode active'
+                                                : 'Light Frost Mode active',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              color: AppTheme.mutedText(context),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Switch(
+                                value: darkOn,
+                                activeThumbColor: AppTheme.skyBlue,
+                                onChanged: (_) =>
+                                    ThemeController.instance.toggleLightDark(),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 18),
 
                     // Saved Addresses
                     Row(

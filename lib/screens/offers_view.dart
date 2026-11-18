@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../types/godude.dart';
 import '../theme/app_theme.dart';
+import '../components/glass_ui.dart';
 import '../utils/calculations.dart';
 
 class OffersView extends StatefulWidget {
@@ -198,24 +199,17 @@ class _OffersViewState extends State<OffersView> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // HEADER (NAVY FROSTED)
-          Container(
+          GlassHeroHeader(
+            glowColor: AppTheme.savingsGold,
+            gradientColors: const [
+              Color(0xFF071529),
+              Color(0xFF0E2346),
+              Color(0xFF2B1B0C),
+            ],
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-            decoration: const BoxDecoration(
-              color: AppTheme.darkNavy,
-              borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
-              boxShadow: [
-                BoxShadow(
-                  color: Color(0x33000000),
-                  blurRadius: 16,
-                  offset: Offset(0, 6),
-                ),
-              ],
-            ),
-            child: SafeArea(
-              bottom: false,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                   const Text(
                     'Exclusive Offers & Deals',
                     style: TextStyle(
@@ -304,7 +298,6 @@ class _OffersViewState extends State<OffersView> {
                   ),
                 ],
               ),
-            ),
           ),
 
           // TAB 1: BROWSE OFFERS

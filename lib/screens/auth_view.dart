@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import '../components/glass_ui.dart';
 import '../components/visual_assets.dart';
 import '../l10n/app_localizations.dart';
 import '../services/api_client.dart';
@@ -225,72 +226,134 @@ class _AuthViewState extends State<AuthView> {
   @override
   Widget build(BuildContext context) {
     final loc = LocaleController.instance;
+    final isDark = AppTheme.isDark(context);
     return Scaffold(
       backgroundColor: AppTheme.darkNavy,
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: const [
-                  LanguageSwitcherChip(darkBackground: true),
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Color(0xFF040D1E),
+                    Color(0xFF091B3A),
+                    Color(0xFF0D2856),
+                  ],
+                ),
+              ),
+              child: Stack(
+                children: [
+                  Positioned(
+                    top: -70,
+                    right: -50,
+                    child: Container(
+                      width: 240,
+                      height: 240,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [
+                            AppTheme.skyBlue.withValues(alpha: 0.28),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    bottom: -80,
+                    left: -50,
+                    child: Container(
+                      width: 260,
+                      height: 260,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [
+                            AppTheme.primaryBlue.withValues(alpha: 0.24),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
-            Expanded(
-              child: Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(20),
-                  child: Container(
-                    constraints: const BoxConstraints(maxWidth: 420),
-                    padding: const EdgeInsets.all(24),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(28),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x33000000),
-                          blurRadius: 24,
-                          offset: Offset(0, 12),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const Center(
-                          child: GoDudeBrandLogo(
-                              size: 'lg', isDarkBackground: false),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          _step == _AuthStep.completeProfile
-                              ? loc.tr('complete_profile')
-                              : loc.tr('welcome_back'),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w900,
-                            color: AppTheme.slate900,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          _step == _AuthStep.completeProfile
-                              ? loc.tr('complete_profile_sub')
-                              : (widget.isPartnerApp
-                                  ? loc.tr('partner_tagline')
-                                  : loc.tr('customer_tagline')),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppTheme.slate600,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        const SizedBox(height: 20),
+          ),
+          SafeArea(
+            child: Column(
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(20, 12, 20, 4),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      LanguageSwitcherChip(darkBackground: true),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(20),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 420),
+                        child: GlassEntrance(
+                          child: GlassCard(
+                            enableBlur: true,
+                            blurSigma: 20,
+                            borderRadius: 28,
+                            padding: const EdgeInsets.all(24),
+                            gradientColors: isDark
+                                ? [
+                                    AppTheme.navySurface.withValues(alpha: 0.88),
+                                    AppTheme.darkNavy.withValues(alpha: 0.82),
+                                  ]
+                                : [
+                                    Colors.white.withValues(alpha: 0.94),
+                                    const Color(0xFFF3F8FF).withValues(alpha: 0.88),
+                                  ],
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Center(
+                                  child: GoDudeBrandLogo(
+                                    size: 'lg',
+                                    isDarkBackground: isDark,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  _step == _AuthStep.completeProfile
+                                      ? loc.tr('complete_profile')
+                                      : loc.tr('welcome_back'),
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: -0.3,
+                                    color: AppTheme.primaryText(context),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  _step == _AuthStep.completeProfile
+                                      ? loc.tr('complete_profile_sub')
+                                      : (widget.isPartnerApp
+                                          ? loc.tr('partner_tagline')
+                                          : loc.tr('customer_tagline')),
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppTheme.secondaryText(context),
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                                const SizedBox(height: 20),
 
                         if (_step == _AuthStep.phone) ...[
                           if (widget.isPartnerApp) ...[
@@ -583,13 +646,23 @@ class _AuthViewState extends State<AuthView> {
 
                         if (_error != null) ...[
                           const SizedBox(height: 12),
-                          Text(
-                            _error!,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Color(0xFFDC2626),
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: Colors.red.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                  color: Colors.red.withValues(alpha: 0.3)),
+                            ),
+                            child: Text(
+                              _error!,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Color(0xFFDC2626),
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
                         ],
@@ -599,8 +672,12 @@ class _AuthViewState extends State<AuthView> {
                 ),
               ),
             ),
-          ],
+          ),
         ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../types/godude.dart';
 import '../theme/app_theme.dart';
+import '../components/glass_ui.dart';
 import '../utils/calculations.dart';
 
 class SavingsView extends StatefulWidget {
@@ -190,29 +191,17 @@ class _SavingsViewState extends State<SavingsView> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // ORANGE & NAVY FROSTED HEADER
-              Container(
+              GlassHeroHeader(
+                glowColor: AppTheme.savingsOrange,
+                gradientColors: const [
+                  Color(0xFF0A1628),
+                  Color(0xFF172B54),
+                  Color(0xFF3E1C0A),
+                ],
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Color(0xFF0F243C), Color(0xFF1E3A8A)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius:
-                      BorderRadius.vertical(bottom: Radius.circular(26)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Color(0x33000000),
-                      blurRadius: 16,
-                      offset: Offset(0, 6),
-                    ),
-                  ],
-                ),
-                child: SafeArea(
-                  bottom: false,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -329,7 +318,6 @@ class _SavingsViewState extends State<SavingsView> {
                       ),
                     ],
                   ),
-                ),
               ),
 
               // MAIN CONTENT

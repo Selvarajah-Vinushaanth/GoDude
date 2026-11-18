@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'components/glass_ui.dart';
 import 'components/visual_assets.dart';
 import 'l10n/app_localizations.dart';
 import 'screens/activity_view.dart';
@@ -17,6 +18,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppConfig.load();
   await LocaleController.instance.load();
+  await ThemeController.instance.load();
   runApp(const GoDudePartnerApp());
 }
 
@@ -31,12 +33,17 @@ class GoDudePartnerApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: LocaleController.instance,
+      animation: Listenable.merge([
+        LocaleController.instance,
+        ThemeController.instance,
+      ]),
       builder: (context, _) {
         return MaterialApp(
           title: 'GO dUDe Partner – Driver & Restaurant Console',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: ThemeController.instance.mode,
           home: PartnerRootShell(
             apiClient: apiClient,
           ),
@@ -294,46 +301,35 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
     }
 
     return Scaffold(
-      backgroundColor: AppTheme.mobilePhoneBg,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: Stack(
         children: [
-          Column(
-            children: [
-              Expanded(child: _renderTab()),
-              _buildBottomNav(),
-            ],
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration:
+                  BoxDecoration(gradient: AppTheme.canvasGradient(context)),
+              child: _renderTab(),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: _buildBottomNav(),
           ),
           if (_toastMessage != null)
             Positioned(
               top: 14,
               left: 20,
               right: 20,
-              child: Material(
-                elevation: 8,
-                borderRadius: BorderRadius.circular(14),
-                color: AppTheme.darkNavy,
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          _toastMessage!,
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                      InkWell(
-                        onTap: () => setState(() => _toastMessage = null),
-                        child: const Text('OK',
-                            style: TextStyle(
-                                color: AppTheme.skyBlue,
-                                fontWeight: FontWeight.w900)),
-                      ),
-                    ],
+              child: SafeArea(
+                bottom: false,
+                child: Center(
+                  child: GlassEntrance(
+                    child: GlassToastBanner(
+                      message: _toastMessage!,
+                      onDismiss: () => setState(() => _toastMessage = null),
+                    ),
                   ),
                 ),
               ),
@@ -404,64 +400,273 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
       await showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
-        backgroundColor: Colors.white,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        builder: (ctx) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'GO dUDe Admin Operations',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
-                        color: AppTheme.slate900,
+        backgroundColor: Colors.transparent,
+        builder: (ctx) => Container(
+          decoration: BoxDecoration(
+            color: AppTheme.isDark(ctx) ? AppTheme.navySurface : Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+            border: Border(
+              top: BorderSide(color: AppTheme.glassBorder(ctx), width: 1.2),
+            ),
+          ),
+          child: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppTheme.slate300,
+                        borderRadius: BorderRadius.circular(99),
                       ),
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.close),
-                      onPressed: () => Navigator.of(ctx).pop(),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'GO dUDe Admin Operations',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: -0.3,
+                              color: AppTheme.primaryText(ctx),
+                            ),
+                          ),
+                          Text(
+                            'Unified Ride, Food & Parcel Real-Time Command',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppTheme.mutedText(ctx),
+                            ),
+                          ),
+                        ],
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  GridView.count(
+                    crossAxisCount: 2,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    crossAxisSpacing: 10,
+                    mainAxisSpacing: 10,
+                    childAspectRatio: 1.7,
+                    children: [
+                      GlassCard(
+                        padding: const EdgeInsets.all(12),
+                        borderRadius: 18,
+                        borderColor: AppTheme.primaryBlue.withValues(alpha: 0.28),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'ACTIVE FLEET',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w900,
+                                color: AppTheme.primaryBlue,
+                              ),
+                            ),
+                            Text(
+                              '${drivers['online'] ?? 0} / ${drivers['total'] ?? 0}',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w900,
+                                color: AppTheme.primaryText(ctx),
+                              ),
+                            ),
+                            Text(
+                              '${drivers['available'] ?? 0} available now',
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: AppTheme.mutedText(ctx),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      GlassCard(
+                        padding: const EdgeInsets.all(12),
+                        borderRadius: 18,
+                        borderColor: AppTheme.foodGreen.withValues(alpha: 0.28),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'RESTAURANTS',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w900,
+                                color: AppTheme.foodGreen,
+                              ),
+                            ),
+                            Text(
+                              '${restaurants['open'] ?? 0} / ${restaurants['total'] ?? 0}',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w900,
+                                color: AppTheme.primaryText(ctx),
+                              ),
+                            ),
+                            Text(
+                              'Open vs Registered',
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: AppTheme.mutedText(ctx),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      GlassCard(
+                        padding: const EdgeInsets.all(12),
+                        borderRadius: 18,
+                        borderColor: AppTheme.foodGreen.withValues(alpha: 0.28),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'COMPLETED REVENUE',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w900,
+                                color: AppTheme.foodGreen,
+                              ),
+                            ),
+                            Text(
+                              'LKR ${revenue['completedRevenueLKR'] ?? 0}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w900,
+                                color: AppTheme.foodGreen,
+                              ),
+                            ),
+                            Text(
+                              'Refunded LKR ${revenue['refundedVolumeLKR'] ?? 0} · ${revenue['cancelledCount'] ?? 0} cancelled',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                color: AppTheme.mutedText(ctx),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      GlassCard(
+                        padding: const EdgeInsets.all(12),
+                        borderRadius: 18,
+                        borderColor: AppTheme.savingsOrange.withValues(alpha: 0.28),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              '10% SAVINGS POOL',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w900,
+                                color: AppTheme.savingsOrange,
+                              ),
+                            ),
+                            Text(
+                              'LKR ${savings['totalCreditedLKR'] ?? 0}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w900,
+                                color: AppTheme.savingsOrange,
+                              ),
+                            ),
+                            Text(
+                              'Donated LKR ${savings['totalDonatedLKR'] ?? 0}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                color: AppTheme.mutedText(ctx),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  GlassCard(
+                    padding: const EdgeInsets.all(14),
+                    borderRadius: 18,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Unified Driver & Courier State Breakdown',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w900,
+                            color: AppTheme.primaryText(ctx),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            GlassStatusPill(
+                              label: 'AVAILABLE: ${drivers['available'] ?? 0}',
+                              color: AppTheme.foodGreen,
+                            ),
+                            GlassStatusPill(
+                              label: 'RESERVED: ${drivers['reserved'] ?? 0}',
+                              color: AppTheme.deepSky,
+                            ),
+                            GlassStatusPill(
+                              label: 'ASSIGNED: ${drivers['assigned'] ?? 0}',
+                              color: AppTheme.primaryBlue,
+                            ),
+                            GlassStatusPill(
+                              label: 'ON RIDE: ${drivers['onRide'] ?? 0}',
+                              color: AppTheme.rideBlue,
+                            ),
+                            GlassStatusPill(
+                              label: 'FOOD: ${drivers['onFoodDelivery'] ?? 0}',
+                              color: AppTheme.foodGreen,
+                            ),
+                            GlassStatusPill(
+                              label: 'PARCEL: ${drivers['onParcelDelivery'] ?? 0}',
+                              color: AppTheme.savingsOrange,
+                            ),
+                            GlassStatusPill(
+                              label: 'STALE GPS: ${drivers['staleGps'] ?? 0}',
+                              color: Colors.amber.shade700,
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'Drivers: ${drivers['online'] ?? 0} online / ${drivers['total'] ?? 0} total (${drivers['available'] ?? 0} available)',
-                  style: const TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Restaurants: ${restaurants['open'] ?? 0} open / ${restaurants['total'] ?? 0} registered',
-                  style: const TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Completed Revenue: LKR ${revenue['completedRevenueLKR'] ?? 0} · Refunded: LKR ${revenue['refundedVolumeLKR'] ?? 0} (${revenue['cancelledCount'] ?? 0} cancelled)',
-                  style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: AppTheme.foodGreen),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '10% Savings Credited: LKR ${savings['totalCreditedLKR'] ?? 0} · Donated: LKR ${savings['totalDonatedLKR'] ?? 0}',
-                  style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: AppTheme.savingsOrange),
-                ),
-                const SizedBox(height: 16),
-              ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -716,56 +921,51 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
 
   Widget _buildBottomNav() {
     final l10n = LocaleController.instance;
-    return Container(
-      height: 64,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(top: BorderSide(color: AppTheme.slate200)),
-      ),
-      child: Row(
-        children: [
-          if (_canAccessDriver)
-            _navBtn(
-                PartnerTab.driver, l10n.tr('nav_driver'), Icons.directions_car),
-          if (_canAccessRestaurant)
-            _navBtn(PartnerTab.restaurant, l10n.tr('nav_restaurant'),
-                Icons.storefront),
-          _navBtn(PartnerTab.history, l10n.tr('nav_history'), Icons.assignment),
-          _navBtn(PartnerTab.account, l10n.tr('nav_partner'), Icons.person),
-        ],
-      ),
-    );
-  }
+    final tabs = <PartnerTab>[
+      if (_canAccessDriver) PartnerTab.driver,
+      if (_canAccessRestaurant) PartnerTab.restaurant,
+      PartnerTab.history,
+      PartnerTab.account,
+    ];
+    final currentIndex = tabs.indexOf(_activeTab).clamp(0, tabs.length - 1);
 
-  Widget _navBtn(PartnerTab tab, String label, IconData icon) {
-    final sel = _activeTab == tab;
-    return Expanded(
-      child: InkWell(
-        onTap: () {
-          setState(() => _activeTab = tab);
-          if (tab == PartnerTab.history) {
-            unawaited(_loadPartnerWorkspace());
-          }
-        },
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon,
-                size: 22,
-                color: sel ? AppTheme.darkNavy : AppTheme.slate500),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              maxLines: 1,
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: sel ? FontWeight.w900 : FontWeight.w600,
-                color: sel ? AppTheme.darkNavy : AppTheme.slate500,
-              ),
-            ),
-          ],
-        ),
-      ),
+    return GlassFloatingNavBar(
+      currentIndex: currentIndex,
+      onTap: (idx) {
+        final target = tabs[idx];
+        setState(() => _activeTab = target);
+        if (target == PartnerTab.history) {
+          unawaited(_loadPartnerWorkspace());
+        }
+      },
+      items: tabs.map((t) {
+        switch (t) {
+          case PartnerTab.driver:
+            return GlassNavDestination(
+              label: l10n.tr('nav_driver'),
+              icon: Icons.directions_car_rounded,
+              activeColor: AppTheme.primaryBlue,
+            );
+          case PartnerTab.restaurant:
+            return GlassNavDestination(
+              label: l10n.tr('nav_restaurant'),
+              icon: Icons.storefront_rounded,
+              activeColor: AppTheme.foodGreen,
+            );
+          case PartnerTab.history:
+            return GlassNavDestination(
+              label: l10n.tr('nav_history'),
+              icon: Icons.assignment_rounded,
+              activeColor: AppTheme.savingsOrange,
+            );
+          case PartnerTab.account:
+            return GlassNavDestination(
+              label: l10n.tr('nav_partner'),
+              icon: Icons.person_rounded,
+              activeColor: AppTheme.darkNavy,
+            );
+        }
+      }).toList(),
     );
   }
 }

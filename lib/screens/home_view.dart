@@ -3,6 +3,7 @@ import '../l10n/app_localizations.dart';
 import '../types/godude.dart';
 import '../theme/app_theme.dart';
 import '../utils/calculations.dart';
+import '../components/glass_ui.dart';
 import '../components/visual_assets.dart';
 
 class HomeView extends StatefulWidget {
@@ -137,24 +138,17 @@ class _HomeViewState extends State<HomeView> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // STICKY TOP FROSTED NAVY HEADER
-          Container(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-            decoration: const BoxDecoration(
-              color: AppTheme.darkNavy,
-              borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
-              boxShadow: [
-                BoxShadow(
-                  color: Color(0x33000000),
-                  blurRadius: 16,
-                  offset: Offset(0, 6),
-                ),
-              ],
-            ),
-            child: SafeArea(
-              bottom: false,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+          GlassHeroHeader(
+            glowColor: AppTheme.skyBlue,
+            gradientColors: const [
+              Color(0xFF061224),
+              Color(0xFF0A1D3D),
+              Color(0xFF0F2B56),
+            ],
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                   // Top Row: Brand Logo, SL Pill, Wallet Balance, Profile Button
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -276,11 +270,15 @@ class _HomeViewState extends State<HomeView> {
                               const Icon(Icons.location_on,
                                   size: 16, color: AppTheme.skyBlue),
                               const SizedBox(width: 4),
-                              Text(
-                                '${LocaleController.instance.tr('deliver_to')}: ',
-                                style: const TextStyle(
-                                  color: AppTheme.slate300,
-                                  fontSize: 11,
+                              Flexible(
+                                child: Text(
+                                  '${LocaleController.instance.tr('deliver_to')}: ',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: AppTheme.slate300,
+                                    fontSize: 11,
+                                  ),
                                 ),
                               ),
                               Icon(
@@ -291,7 +289,7 @@ class _HomeViewState extends State<HomeView> {
                                 color: AppTheme.slate300,
                               ),
                               const SizedBox(width: 4),
-                              Flexible(
+                              Expanded(
                                 child: Text(
                                   widget.currentLocation.name
                                       .split('·')[0]
@@ -527,15 +525,25 @@ class _HomeViewState extends State<HomeView> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      InkWell(
+                      GlassPressScale(
                         onTap: _handleSearchSubmit,
-                        borderRadius: BorderRadius.circular(20),
                         child: Container(
-                          height: 40,
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          height: 42,
+                          padding: const EdgeInsets.symmetric(horizontal: 18),
                           decoration: BoxDecoration(
-                            color: AppTheme.primaryBlue,
+                            gradient: const LinearGradient(
+                              colors: [AppTheme.skyBlue, AppTheme.primaryBlue],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
                             borderRadius: BorderRadius.circular(20),
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppTheme.primaryBlue.withValues(alpha: 0.35),
+                                blurRadius: 12,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
                           ),
                           alignment: Alignment.center,
                           child: const Text(
@@ -543,7 +551,7 @@ class _HomeViewState extends State<HomeView> {
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: 12,
-                              fontWeight: FontWeight.bold,
+                              fontWeight: FontWeight.w900,
                             ),
                           ),
                         ),
@@ -552,7 +560,6 @@ class _HomeViewState extends State<HomeView> {
                   ),
                 ],
               ),
-            ),
           ),
 
           // MAIN BODY CONTENT
@@ -568,7 +575,8 @@ class _HomeViewState extends State<HomeView> {
                   physics: const NeverScrollableScrollPhysics(),
                   crossAxisSpacing: 12,
                   mainAxisSpacing: 12,
-                  childAspectRatio: 1.35,
+                  childAspectRatio:
+                      MediaQuery.sizeOf(context).width < 360 ? 1.02 : 1.32,
                   children: [
                     // Card 1: Food Delivery (Green)
                     _buildServiceCard(
@@ -721,28 +729,15 @@ class _HomeViewState extends State<HomeView> {
                   Builder(
                     builder: (context) {
                       final offer = widget.offers[_activeBannerIdx % widget.offers.length];
-                      return Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [
-                              Color(0xFF0C0A09),
-                              Color(0xFF0F172A),
-                              Color(0xFF451A03),
-                            ],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          borderRadius: BorderRadius.circular(22),
-                          border: Border.all(color: Colors.white12),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x20000000),
-                              blurRadius: 10,
-                              offset: Offset(0, 4),
-                            ),
-                          ],
-                        ),
+                      return GlassCard(
+                        padding: const EdgeInsets.all(16),
+                        borderRadius: 24,
+                        gradientColors: const [
+                          Color(0xFF0A0D18),
+                          Color(0xFF0F1B33),
+                          Color(0xFF421C06),
+                        ],
+                        borderColor: AppTheme.savingsGold.withValues(alpha: 0.25),
                         child: Row(
                           children: [
                             Expanded(
@@ -1357,12 +1352,20 @@ class _HomeViewState extends State<HomeView> {
                                             color: Colors.white70,
                                             fontSize: 9),
                                       ),
-                                      Text(
-                                        '$monthlyProgressPct% Goal',
-                                        style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 9,
-                                            fontWeight: FontWeight.bold),
+                                      Flexible(
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 4),
+                                          child: Text(
+                                            '$monthlyProgressPct% Goal',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 9,
+                                                fontWeight: FontWeight.bold),
+                                          ),
+                                        ),
                                       ),
                                       const Text(
                                         '100',
@@ -1462,55 +1465,89 @@ class _HomeViewState extends State<HomeView> {
   }) {
     final textColor = darkText ? AppTheme.slate950 : Colors.white;
 
-    return InkWell(
+    return GlassPressScale(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
       child: Container(
-        padding: const EdgeInsets.all(12),
+        clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: gradient,
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
-          boxShadow: const [
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.32),
+            width: 1.1,
+          ),
+          boxShadow: [
             BoxShadow(
-              color: Color(0x15000000),
-              blurRadius: 8,
-              offset: Offset(0, 3),
+              color: gradient.first.withValues(alpha: 0.28),
+              blurRadius: 16,
+              offset: const Offset(0, 8),
             ),
           ],
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        child: Stack(
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: TextStyle(
-                      color: textColor,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w900,
-                      height: 1.15,
+            Positioned(
+              right: -18,
+              top: -18,
+              child: Container(
+                width: 78,
+                height: 78,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withValues(alpha: darkText ? 0.22 : 0.12),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: TextStyle(
+                            color: textColor,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: -0.2,
+                            height: 1.15,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(
+                              alpha: darkText ? 0.35 : 0.16),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(icon, size: 22, color: textColor),
+                      ),
+                    ],
+                  ),
+                  Flexible(
+                    child: Text(
+                      actionLabel,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: textColor.withValues(alpha: 0.96),
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
-                ),
-                Icon(icon, size: 26, color: textColor.withValues(alpha: 0.85)),
-              ],
-            ),
-            Text(
-              actionLabel,
-              style: TextStyle(
-                color: textColor.withValues(alpha: 0.95),
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
+                ],
               ),
             ),
           ],

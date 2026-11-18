@@ -15,6 +15,8 @@ import 'package:godude_app/services/app_config.dart';
 import 'package:godude_app/services/location_service.dart';
 import 'package:godude_app/services/socket_service.dart';
 import 'package:godude_app/types/godude.dart';
+import 'package:godude_app/theme/app_theme.dart';
+import 'package:godude_app/components/glass_ui.dart';
 import 'package:godude_app/components/visual_assets.dart';
 
 const _testLocations = [
@@ -1060,5 +1062,37 @@ void main() {
     await tester.tap(find.text('Rebook Parcel'));
     await tester.pump();
     expect(rebookedId, 'PAR-GD-DONE');
+  });
+
+  testWidgets('Glassmorphism theme toggle switches Light/Dark Frost Mode & renders cleanly on narrow 320px phones',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({'godude_access_token': 'tok-ui'});
+    addTearDown(() async {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      await ThemeController.instance.setMode(ThemeMode.light);
+    });
+
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
+
+    final client = _FakeApiClient(role: 'customer');
+    await tester.pumpWidget(GoDudeApp(apiClient: client));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(GlassFloatingNavBar), findsOneWidget);
+    expect(find.byType(GlassHeroHeader), findsOneWidget);
+
+    await tester.tap(find.text('Profile'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Glass Appearance'), findsOneWidget);
+    expect(find.text('Light Frost Mode active'), findsOneWidget);
+
+    await tester.tap(find.byType(Switch).first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Dark Frost Mode active'), findsOneWidget);
+    expect(ThemeController.instance.isDarkMode, isTrue);
   });
 }

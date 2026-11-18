@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../components/glass_ui.dart';
 import '../services/api_client.dart';
 import '../services/location_service.dart';
 import '../theme/app_theme.dart';
@@ -529,17 +530,17 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
+          GlassHeroHeader(
+            glowColor: AppTheme.foodGreenLight,
+            gradientColors: const [
+              Color(0xFF052915),
+              Color(0xFF0E3A1F),
+              Color(0xFF14532D),
+            ],
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
-            decoration: const BoxDecoration(
-              color: Color(0xFF0E3A1F),
-              borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
-            ),
-            child: SafeArea(
-              bottom: false,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -675,7 +676,6 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                   ],
                 ],
               ),
-            ),
           ),
           Padding(
             padding: const EdgeInsets.all(16),

@@ -51,6 +51,7 @@ services:
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-change_this_access_secret_min_32_chars_long}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-change_this_refresh_secret_min_32_chars_long}
       OTP_MODE: ${OTP_MODE:-log}
+      OTP_SKIP_VERIFICATION: ${OTP_SKIP_VERIFICATION:-false}
       TEXTLK_API_URL: ${TEXTLK_API_URL:-https://app.text.lk/api/v3/sms/send}
       TEXTLK_API_TOKEN: ${TEXTLK_API_TOKEN:-}
       TEXTLK_SENDER_ID: ${TEXTLK_SENDER_ID:-}

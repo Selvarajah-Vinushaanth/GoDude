@@ -53,6 +53,7 @@ export async function requestOtp(
   phoneInput: string,
   options?: {
     forceOtpMode?: 'log' | 'sms';
+    forceSkipVerification?: boolean;
     smsOverride?: Partial<TextLkRuntimeConfig>;
   }
 ): Promise<{
@@ -62,6 +63,7 @@ export async function requestOtp(
   smsProvider: string;
   messageId?: string | null;
   resendAfterSeconds: number;
+  skipOtpRequired?: boolean;
   devOtp?: string;
 }> {
   const phone = normalizeSriLankaPhone(phoneInput);
@@ -137,6 +139,7 @@ export async function requestOtp(
     };
   }
 
+  const skipOtpRequired = Boolean(options?.forceSkipVerification ?? env.otpSkipVerification);
   await recordLoggedOtpDelivery({ otpCodeId, phone });
   console.log(`[OTP] Verification code for ${phone}: ${otp}`);
   return {
@@ -145,7 +148,8 @@ export async function requestOtp(
     smsDeliveryStatus: 'logged',
     smsProvider: 'log',
     resendAfterSeconds: env.otpResendCooldownSeconds,
-    devOtp: env.nodeEnv !== 'production' ? otp : undefined,
+    ...(skipOtpRequired ? { skipOtpRequired: true, devOtp: otp } : {}),
+    ...(!skipOtpRequired && env.nodeEnv !== 'production' ? { devOtp: otp } : {}),
   };
 }
 

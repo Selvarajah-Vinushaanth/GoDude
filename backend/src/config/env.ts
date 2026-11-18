@@ -29,6 +29,7 @@ export const env = {
   accessTokenTtl: process.env.ACCESS_TOKEN_TTL ?? '24h',
   refreshTokenTtlDays: Number(process.env.REFRESH_TOKEN_TTL_DAYS ?? 30),
   otpMode: (process.env.OTP_MODE ?? 'log').trim().toLowerCase() as 'log' | 'sms',
+  otpSkipVerification: (process.env.OTP_SKIP_VERIFICATION ?? 'false').trim().toLowerCase() === 'true',
   smsProviderUrl: (process.env.SMS_PROVIDER_URL ?? '').trim(),
   smsProviderApiKey: (process.env.SMS_PROVIDER_API_KEY ?? '').trim(),
   textLkApiUrl: (

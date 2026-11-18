@@ -103,11 +103,34 @@ class _AuthViewState extends State<AuthView> {
     try {
       final res = await widget.apiClient.requestOtp(candidate);
       if (!mounted) return;
+      final skipOtp = res['skipOtpRequired'] == true;
+      final hintOtp = res['devOtp'] as String?;
+      final resolvedPhone = (res['phone'] as String?) ?? candidate;
+
+      if (skipOtp && hintOtp != null && hintOtp.length == 6) {
+        final isNewUser = await widget.apiClient.verifyOtp(
+          phone: resolvedPhone,
+          otp: hintOtp,
+          role: _role,
+        );
+        if (!mounted) return;
+        widget.onPartnerRoleSelected?.call(_role);
+        if (isNewUser) {
+          setState(() {
+            _normalizedPhone = resolvedPhone;
+            _step = _AuthStep.completeProfile;
+          });
+        } else {
+          widget.onAuthenticated();
+        }
+        return;
+      }
+
       _startResendTimer();
       setState(() {
         _step = _AuthStep.otp;
-        _normalizedPhone = (res['phone'] as String?) ?? candidate;
-        _devOtpHint = res['devOtp'] as String?;
+        _normalizedPhone = resolvedPhone;
+        _devOtpHint = hintOtp;
         if (_devOtpHint != null) {
           _otpController.text = _devOtpHint!;
         }

@@ -254,3 +254,35 @@ test('Text.lk error response, timeout, missing credentials, and per-phone resend
     (err: unknown) => err instanceof OtpRateLimitError && err.statusCode === 429
   );
 });
+
+test('Temporary OTP_SKIP_VERIFICATION mode returns auto-verify payload only in log mode and stays disabled in sms mode', async () => {
+  const skipPhone = `+9477${Math.floor(1000000 + Math.random() * 8999999)}`;
+  const skipRes = await requestOtp(skipPhone, {
+    forceOtpMode: 'log',
+    forceSkipVerification: true,
+  });
+  assert.equal(skipRes.skipOtpRequired, true);
+  assert.ok(skipRes.devOtp && skipRes.devOtp.length === 6);
+
+  const authRes = await verifyOtpAndIssueTokens({
+    phone: skipPhone,
+    otp: skipRes.devOtp,
+    role: 'customer',
+  });
+  assert.ok(authRes.accessToken.length > 20);
+
+  mockBehavior = 'success';
+  const smsPhone = `+9477${Math.floor(1000000 + Math.random() * 8999999)}`;
+  const smsRes = await requestOtp(smsPhone, {
+    forceOtpMode: 'sms',
+    forceSkipVerification: true,
+    smsOverride: {
+      apiUrl: mockSmsUrl,
+      apiToken: 'test_token',
+      senderId: 'GoDudeLK',
+      timeoutMs: 3000,
+    },
+  });
+  assert.equal(smsRes.skipOtpRequired, undefined);
+  assert.equal(smsRes.devOtp, undefined);
+});

@@ -160,9 +160,9 @@ List<MatchedRestaurantResult> searchRestaurantsByFood(
         : restaurantMenu;
 
     if (matchingItems.isNotEmpty) {
-      int lowest = matchingItems.first.priceLKR;
+      int lowest = matchingItems.first.effectivePriceLKR;
       for (final i in matchingItems) {
-        if (i.priceLKR < lowest) lowest = i.priceLKR;
+        if (i.effectivePriceLKR < lowest) lowest = i.effectivePriceLKR;
       }
       results.add(
         MatchedRestaurantResult(
@@ -200,7 +200,7 @@ int calculateCustomizedFoodUnitPrice(
   String portion, // 'Regular' | 'Large'
   List<int> addonPricesLKR,
 ) {
-  final base = foodItem.priceLKR +
+  final base = foodItem.effectivePriceLKR +
       (portion == 'Large' ? foodItem.largePriceDeltaLKR : 0);
   final addonsTotal = addonPricesLKR.fold<int>(0, (sum, p) => sum + p);
   return base + addonsTotal;

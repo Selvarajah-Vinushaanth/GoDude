@@ -23,6 +23,14 @@ import {
   VehicleTierRow,
 } from './pricing.service.js';
 import { BookingApiRecord, getBookingByIdForApi } from './bookings.service.js';
+import { notifyRestaurantOwner, notifyUser } from './notification.service.js';
+
+function isDispatchableBookingStatus(serviceType: string, status: string): boolean {
+  if (serviceType === 'Food Delivery') {
+    return status === 'Preparing' || status === 'Ready for Pickup';
+  }
+  return status === 'Searching';
+}
 
 export class VehicleMismatchError extends Error {
   constructor(message: string) {
@@ -54,6 +62,9 @@ export function startDispatchSweepWorker(): void {
   sweepTimer = setInterval(() => {
     void expireTimedOutDispatchOffers().catch((err) => {
       console.error('[DispatchSweep] Error sweeping expired offers:', err);
+    });
+    void expireUnacceptedRestaurantOrders().catch((err) => {
+      console.error('[DispatchSweep] Error sweeping unaccepted food orders:', err);
     });
   }, env.dispatchSweepIntervalMs);
   sweepTimer.unref?.();
@@ -167,6 +178,7 @@ export async function dispatchNextDriverForBooking(
     estimated_distance_km: string;
     total_paid_lkr: number;
     parcel_note: string | null;
+    restaurant_id: string | null;
     driver_id: string | null;
     status: string;
   }>('SELECT * FROM bookings WHERE id = $1 LIMIT 1', [bookingId]);
@@ -175,7 +187,7 @@ export async function dispatchNextDriverForBooking(
   if (
     !b ||
     b.driver_id ||
-    b.status !== 'Searching' ||
+    !isDispatchableBookingStatus(b.service_type, b.status) ||
     b.pickup_lat === null ||
     b.pickup_lng === null
   ) {
@@ -241,14 +253,21 @@ export async function dispatchNextDriverForBooking(
 
     for (const candidate of candidates) {
       const reservation = await withTransaction(async (client) => {
-        const bCheck = await client.query<{ status: string; driver_id: string | null }>(
-          `SELECT status, driver_id FROM bookings WHERE id = $1 FOR UPDATE`,
+        const bCheck = await client.query<{
+          status: string;
+          service_type: string;
+          driver_id: string | null;
+        }>(
+          `SELECT status, service_type, driver_id FROM bookings WHERE id = $1 FOR UPDATE`,
           [b.id]
         );
         if (
           !bCheck.rows[0] ||
           bCheck.rows[0].driver_id ||
-          bCheck.rows[0].status !== 'Searching'
+          !isDispatchableBookingStatus(
+            bCheck.rows[0].service_type,
+            bCheck.rows[0].status
+          )
         ) {
           return { stop: true as const, reserved: false as const };
         }
@@ -679,13 +698,14 @@ export async function acceptRideDispatch(params: {
       id: string;
       customer_id: string;
       driver_id: string | null;
+      restaurant_id: string | null;
       service_type: string;
       status: string;
       vehicle_type: string | null;
       pickup_lat: number | null;
       pickup_lng: number | null;
     }>(
-      `SELECT id, customer_id, driver_id, service_type, status, vehicle_type, pickup_lat, pickup_lng
+      `SELECT id, customer_id, driver_id, restaurant_id, service_type, status, vehicle_type, pickup_lat, pickup_lng
        FROM bookings WHERE id = $1 FOR UPDATE`,
       [params.bookingId]
     );
@@ -704,6 +724,8 @@ export async function acceptRideDispatch(params: {
       return {
         id: bookingRow.id,
         customer_id: bookingRow.customer_id,
+        restaurant_id: bookingRow.restaurant_id,
+        service_type: bookingRow.service_type,
         pickup_lat: bookingRow.pickup_lat,
         pickup_lng: bookingRow.pickup_lng,
         driverId: driver.id,
@@ -758,9 +780,9 @@ export async function acceptRideDispatch(params: {
       [params.bookingId, driver.id]
     );
     const dispatchRow = dispatchRes.rows[0];
-    if (bookingRow.service_type !== 'Food Delivery' && !dispatchRow) {
+    if (!dispatchRow) {
       throw new DriverUnavailableError(
-        'This ride offer is not assigned to you or has already expired.'
+        'This offer is not assigned to you or has already expired.'
       );
     }
     if (dispatchRow) {
@@ -780,27 +802,27 @@ export async function acceptRideDispatch(params: {
       }
     }
 
-    // Prevent uninvited driver from stealing a Passenger/Parcel booking actively reserved for another driver
-    if (bookingRow.service_type !== 'Food Delivery') {
-      const reservedOtherRes = await client.query<{ driver_id: string }>(
-        `SELECT driver_id FROM ride_dispatches
-         WHERE booking_id = $1
-           AND driver_id != $2
-           AND status = 'offered'
-           AND (expires_at IS NULL OR expires_at > NOW())
-         LIMIT 1`,
-        [params.bookingId, driver.id]
+    // Prevent uninvited driver from stealing a booking actively reserved for another driver
+    const reservedOtherRes = await client.query<{ driver_id: string }>(
+      `SELECT driver_id FROM ride_dispatches
+       WHERE booking_id = $1
+         AND driver_id != $2
+         AND status = 'offered'
+         AND (expires_at IS NULL OR expires_at > NOW())
+       LIMIT 1`,
+      [params.bookingId, driver.id]
+    );
+    if (reservedOtherRes.rows[0]) {
+      throw new DriverUnavailableError(
+        'This order is currently reserved for another nearby driver.'
       );
-      if (reservedOtherRes.rows[0]) {
-        throw new DriverUnavailableError(
-          'This ride is currently reserved for another nearby driver.'
-        );
-      }
     }
 
     const updated = await client.query<{
       id: string;
       customer_id: string;
+      restaurant_id: string | null;
+      service_type: string;
       pickup_lat: number | null;
       pickup_lng: number | null;
     }>(
@@ -816,7 +838,7 @@ export async function acceptRideDispatch(params: {
            status = 'Searching'
            OR (service_type = 'Food Delivery' AND status IN ('Confirmed', 'Preparing', 'Ready for Pickup', 'Rider Assigned'))
          )
-       RETURNING id, customer_id, pickup_lat, pickup_lng`,
+       RETURNING id, customer_id, restaurant_id, service_type, pickup_lat, pickup_lng`,
       [params.bookingId, driver.id]
     );
 
@@ -930,6 +952,26 @@ export async function acceptRideDispatch(params: {
   ioInstance?.to(`user:${result.customer_id}`).emit('booking:status:updated', apiBooking);
   ioInstance?.to(`user:${params.driverUserId}`).emit('booking:status:updated', apiBooking);
   ioInstance?.to(`driver:${result.driverId}`).emit('booking:status:updated', apiBooking);
+  if (result.restaurant_id) {
+    ioInstance?.to(`restaurant:${result.restaurant_id}`).emit('merchant:order:updated', apiBooking);
+    void notifyRestaurantOwner({
+      restaurantId: result.restaurant_id,
+      bookingId: result.id,
+      eventType: 'rider_assigned',
+      title: 'Delivery Rider Assigned',
+      body: `A rider accepted pickup for order ${result.id}.`,
+    });
+  }
+  if (result.service_type === 'Food Delivery') {
+    void notifyUser({
+      userId: result.customer_id,
+      bookingId: result.id,
+      roleTarget: 'customer',
+      eventType: 'rider_assigned',
+      title: 'Delivery Rider Assigned',
+      body: `Your rider is heading to pick up order ${result.id}.`,
+    });
+  }
 
   for (const otherDriverId of result.otherOfferedDriverIds) {
     ioInstance?.to(`driver:${otherDriverId}`).emit('driver:ride:offer:closed', {
@@ -1006,7 +1048,10 @@ export async function expireTimedOutDispatchOffers(params?: {
          AND rd.status = 'offered'
          AND rd.reserved_until IS NOT NULL
          AND b.driver_id IS NULL
-         AND b.status = 'Searching'
+         AND (
+           b.status = 'Searching'
+           OR (b.service_type = 'Food Delivery' AND b.status IN ('Preparing', 'Ready for Pickup'))
+         )
          AND ${timeCondition}
          ${bookingFilter}
        RETURNING rd.booking_id, rd.driver_id`,
@@ -1054,13 +1099,19 @@ export async function markDriverArrived(params: {
   bookingId: string;
   driverUserId: string;
 }): Promise<BookingApiRecord> {
-  const res = await query<{ id: string; customer_id: string; driver_id: string }>(
+  const res = await query<{
+    id: string;
+    customer_id: string;
+    driver_id: string;
+    restaurant_id: string | null;
+    service_type: string;
+  }>(
     `UPDATE bookings b
      SET status = 'Arrived', progress_step = 3, eta_mins = 0, updated_at = NOW()
      FROM drivers d
      WHERE b.id = $1 AND b.driver_id = d.id AND d.user_id = $2
        AND b.status IN ('Rider Assigned', 'Preparing', 'Ready for Pickup')
-     RETURNING b.id, b.customer_id, b.driver_id`,
+     RETURNING b.id, b.customer_id, b.driver_id, b.restaurant_id, b.service_type`,
     [params.bookingId, params.driverUserId]
   );
 
@@ -1073,6 +1124,16 @@ export async function markDriverArrived(params: {
   ioInstance?.to(`user:${res.rows[0].customer_id}`).emit('booking:status:updated', booking);
   ioInstance?.to(`user:${params.driverUserId}`).emit('booking:status:updated', booking);
   ioInstance?.to(`driver:${res.rows[0].driver_id}`).emit('booking:status:updated', booking);
+  if (res.rows[0].restaurant_id) {
+    ioInstance?.to(`restaurant:${res.rows[0].restaurant_id}`).emit('merchant:order:updated', booking);
+    void notifyRestaurantOwner({
+      restaurantId: res.rows[0].restaurant_id,
+      bookingId: booking.id,
+      eventType: 'rider_arrived',
+      title: 'Rider Arrived at Restaurant',
+      body: `Delivery rider has arrived to collect order ${booking.id}.`,
+    });
+  }
   return booking;
 }
 
@@ -1085,22 +1146,27 @@ export async function startRideTrip(params: {
       id: string;
       customer_id: string;
       driver_id: string;
+      restaurant_id: string | null;
+      service_type: string;
       current_lat: number | null;
       current_lng: number | null;
       pickup_lat: number | null;
       pickup_lng: number | null;
+      dest_lat: number | null;
+      dest_lng: number | null;
     }>(
       `UPDATE bookings b
        SET status = 'On the Way',
            progress_step = 4,
            started_at = NOW(),
+           picked_up_at = NOW(),
            actual_distance_km = 0,
            eta_mins = GREATEST(2, ROUND((COALESCE(NULLIF(b.estimated_distance_km, 0), 2.5) / 24.0) * 60)::int),
            updated_at = NOW()
        FROM drivers d
        WHERE b.id = $1 AND b.driver_id = d.id AND d.user_id = $2
          AND b.status = 'Arrived'
-       RETURNING b.id, b.customer_id, b.driver_id, d.current_lat, d.current_lng, b.pickup_lat, b.pickup_lng`,
+       RETURNING b.id, b.customer_id, b.driver_id, b.restaurant_id, b.service_type, d.current_lat, d.current_lng, b.pickup_lat, b.pickup_lng, b.dest_lat, b.dest_lng`,
       [params.bookingId, params.driverUserId]
     );
 
@@ -1123,11 +1189,45 @@ export async function startRideTrip(params: {
     return row;
   });
 
+  if (
+    booking.service_type === 'Food Delivery' &&
+    booking.pickup_lat !== null &&
+    booking.pickup_lng !== null &&
+    booking.dest_lat !== null &&
+    booking.dest_lng !== null
+  ) {
+    try {
+      const road = await computeRoute(
+        Number(booking.pickup_lat),
+        Number(booking.pickup_lng),
+        Number(booking.dest_lat),
+        Number(booking.dest_lng)
+      );
+      await query(
+        'UPDATE bookings SET eta_mins = $2, route_polyline = $3::jsonb WHERE id = $1',
+        [booking.id, road.estimatedMinutes, JSON.stringify(road.polyline)]
+      );
+    } catch {}
+  }
+
   const apiBooking = (await getBookingByIdForApi(booking.id))!;
   ioInstance?.to(`booking:${booking.id}`).emit('booking:status:updated', apiBooking);
   ioInstance?.to(`user:${booking.customer_id}`).emit('booking:status:updated', apiBooking);
   ioInstance?.to(`user:${params.driverUserId}`).emit('booking:status:updated', apiBooking);
   ioInstance?.to(`driver:${booking.driver_id}`).emit('booking:status:updated', apiBooking);
+  if (booking.restaurant_id) {
+    ioInstance?.to(`restaurant:${booking.restaurant_id}`).emit('merchant:order:updated', apiBooking);
+  }
+  if (booking.service_type === 'Food Delivery') {
+    void notifyUser({
+      userId: booking.customer_id,
+      bookingId: booking.id,
+      roleTarget: 'customer',
+      eventType: 'food_picked_up',
+      title: 'Order Picked Up',
+      body: `Your rider has picked up order ${booking.id} and is on the way!`,
+    });
+  }
   return apiBooking;
 }
 
@@ -1411,6 +1511,7 @@ export async function completeRideTrip(params: {
       id: string;
       customer_id: string;
       driver_id: string;
+      restaurant_id: string | null;
       service_type: string;
       booking_mode: string;
       vehicle_type: string | null;
@@ -1427,7 +1528,7 @@ export async function completeRideTrip(params: {
       driver_lat: number | null;
       driver_lng: number | null;
     }>(
-      `SELECT b.id, b.customer_id, b.driver_id, b.service_type, b.booking_mode, b.vehicle_type,
+      `SELECT b.id, b.customer_id, b.driver_id, b.restaurant_id, b.service_type, b.booking_mode, b.vehicle_type,
               b.status, b.payment_method, b.subtotal_lkr, b.total_paid_lkr, b.savings_earned_lkr,
               b.actual_distance_km, b.estimated_distance_km, b.started_at,
               d.vehicle_type AS driver_vehicle_type, d.is_online AS driver_online,
@@ -1554,6 +1655,26 @@ export async function completeRideTrip(params: {
   ioInstance?.to(`user:${completed.customer_id}`).emit('booking:status:updated', apiBooking);
   ioInstance?.to(`user:${params.driverUserId}`).emit('booking:status:updated', apiBooking);
   ioInstance?.to(`driver:${completed.driver_id}`).emit('booking:status:updated', apiBooking);
+  if (completed.restaurant_id) {
+    ioInstance?.to(`restaurant:${completed.restaurant_id}`).emit('merchant:order:updated', apiBooking);
+    void notifyRestaurantOwner({
+      restaurantId: completed.restaurant_id,
+      bookingId: completed.id,
+      eventType: 'food_delivered_merchant',
+      title: 'Order Delivered',
+      body: `Order ${completed.id} has been delivered to customer.`,
+    });
+  }
+  if (completed.service_type === 'Food Delivery') {
+    void notifyUser({
+      userId: completed.customer_id,
+      bookingId: completed.id,
+      roleTarget: 'customer',
+      eventType: 'food_delivered',
+      title: 'Order Delivered',
+      body: `Enjoy your meal! Order ${completed.id} was delivered.`,
+    });
+  }
   return apiBooking;
 }
 
@@ -1572,6 +1693,7 @@ export async function cancelBooking(params: {
       driver_online: boolean | null;
       driver_lat: number | null;
       driver_lng: number | null;
+      restaurant_id: string | null;
       restaurant_owner_id: string | null;
       service_type: string;
       booking_mode: string;
@@ -1590,6 +1712,7 @@ export async function cancelBooking(params: {
       `SELECT b.id, b.customer_id, b.driver_id, d.user_id AS driver_user_id,
               d.vehicle_type AS driver_vehicle_type, d.is_online AS driver_online,
               d.current_lat AS driver_lat, d.current_lng AS driver_lng,
+              b.restaurant_id,
               r.owner_user_id AS restaurant_owner_id,
               b.service_type, b.booking_mode, b.vehicle_type,
               b.pickup_address, b.pickup_lat, b.pickup_lng,
@@ -1611,6 +1734,15 @@ export async function cancelBooking(params: {
     }
     if (b.status === 'Cancelled') {
       return { ...b, wasRequeued: false, expiredDriverIds: [] as string[] };
+    }
+    if (
+      b.service_type === 'Food Delivery' &&
+      b.status === 'On the Way' &&
+      b.customer_id === params.userId &&
+      b.restaurant_owner_id !== params.userId &&
+      b.driver_user_id !== params.userId
+    ) {
+      throw new Error('Food order is already picked up and out for delivery; cancellation is not allowed after pickup.');
     }
 
     // If the assigned driver cancels BEFORE picking up the passenger/parcel/food,
@@ -1655,7 +1787,11 @@ export async function cancelBooking(params: {
     );
 
     await client.query(
-      `UPDATE payment_transactions SET status = 'refunded' WHERE booking_id = $1`,
+      `UPDATE payment_transactions
+       SET status = 'refunded',
+           refund_amount_lkr = COALESCE(amount_lkr, 0),
+           refunded_at = NOW()
+       WHERE booking_id = $1`,
       [b.id]
     );
 
@@ -1709,5 +1845,109 @@ export async function cancelBooking(params: {
   if (cancelled.driver_id) {
     ioInstance?.to(`driver:${cancelled.driver_id}`).emit('booking:status:updated', apiBooking);
   }
+  if (cancelled.restaurant_id) {
+    ioInstance?.to(`restaurant:${cancelled.restaurant_id}`).emit('merchant:order:updated', apiBooking);
+    void notifyRestaurantOwner({
+      restaurantId: cancelled.restaurant_id,
+      bookingId: cancelled.id,
+      eventType: cancelled.wasRequeued ? 'food_driver_reassigned' : 'food_order_cancelled',
+      title: cancelled.wasRequeued ? 'Driver Released Pickup' : 'Order Cancelled',
+      body: cancelled.wasRequeued
+        ? `Previous driver released order ${cancelled.id}; dispatching another rider.`
+        : `Order ${cancelled.id} was cancelled.`,
+    });
+  }
+  if (cancelled.status === 'Cancelled') {
+    void notifyUser({
+      userId: cancelled.customer_id,
+      bookingId: cancelled.id,
+      roleTarget: 'customer',
+      eventType: 'booking_cancelled',
+      title: 'Order Cancelled & Refunded',
+      body: `Order ${cancelled.id} has been cancelled and refunded.`,
+    });
+  }
   return apiBooking;
+}
+
+export async function expireUnacceptedRestaurantOrders(params?: {
+  bookingId?: string;
+  timeoutSeconds?: number;
+}): Promise<{ expiredCount: number }> {
+  const timeoutSec = Math.max(
+    5,
+    params?.timeoutSeconds ?? env.restaurantAcceptTimeoutSeconds
+  );
+  const timedOutRows = await withTransaction(async (client) => {
+    const values: unknown[] = [String(timeoutSec)];
+    const extraFilter = params?.bookingId ? 'AND id = $2' : '';
+    if (params?.bookingId) {
+      values.push(params.bookingId);
+    }
+
+    const res = await client.query<{
+      id: string;
+      customer_id: string;
+      restaurant_id: string | null;
+    }>(
+      `UPDATE bookings
+       SET status = 'Cancelled',
+           payment_status = 'Refunded',
+           cancelled_reason = 'Restaurant did not accept order within configured timeout',
+           eta_mins = 0,
+           updated_at = NOW()
+       WHERE service_type = 'Food Delivery'
+         AND status = 'Confirmed'
+         AND driver_id IS NULL
+         AND created_at <= NOW() - ($1 || ' seconds')::interval
+         ${extraFilter}
+       RETURNING id, customer_id, restaurant_id`,
+      values
+    );
+
+    for (const row of res.rows) {
+      await client.query(
+        `UPDATE payment_transactions
+         SET status = 'refunded', refund_amount_lkr = COALESCE(amount_lkr, 0), refunded_at = NOW()
+         WHERE booking_id = $1`,
+        [row.id]
+      );
+      await client.query(
+        `DELETE FROM savings_transactions
+         WHERE reference_id = $1 AND type = 'credit_order'`,
+        [row.id]
+      );
+    }
+    return res.rows;
+  });
+
+  for (const row of timedOutRows) {
+    const apiBooking = await getBookingByIdForApi(row.id);
+    if (apiBooking) {
+      ioInstance?.to(`booking:${row.id}`).emit('booking:status:updated', apiBooking);
+      ioInstance?.to(`user:${row.customer_id}`).emit('booking:status:updated', apiBooking);
+      if (row.restaurant_id) {
+        ioInstance?.to(`restaurant:${row.restaurant_id}`).emit('merchant:order:updated', apiBooking);
+      }
+    }
+    void notifyUser({
+      userId: row.customer_id,
+      bookingId: row.id,
+      roleTarget: 'customer',
+      eventType: 'restaurant_accept_timeout',
+      title: 'Order Auto-Cancelled',
+      body: `Restaurant did not respond in time for ${row.id}. Full refund issued.`,
+    });
+    if (row.restaurant_id) {
+      void notifyRestaurantOwner({
+        restaurantId: row.restaurant_id,
+        bookingId: row.id,
+        eventType: 'restaurant_accept_timeout_merchant',
+        title: 'Missed Order Timed Out',
+        body: `Order ${row.id} timed out awaiting acceptance.`,
+      });
+    }
+  }
+
+  return { expiredCount: timedOutRows.length };
 }

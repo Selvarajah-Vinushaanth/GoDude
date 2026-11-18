@@ -8,6 +8,7 @@ import 'package:godude_app/main_partner.dart';
 import 'package:godude_app/screens/activity_view.dart';
 import 'package:godude_app/screens/auth_view.dart';
 import 'package:godude_app/screens/driver_mode_view.dart';
+import 'package:godude_app/screens/foods_view.dart';
 import 'package:godude_app/services/api_client.dart';
 import 'package:godude_app/services/app_config.dart';
 import 'package:godude_app/services/location_service.dart';
@@ -744,5 +745,206 @@ void main() {
     await tester.tap(find.text('Retry Driver Search'));
     await tester.pump();
     expect(retriedId, 'RID-GD-NODRV');
+  });
+
+  testWidgets(
+      'FoodsView renders promo price & surfaces checkout errors clearly',
+      (WidgetTester tester) async {
+    const rest = Restaurant(
+      id: 'rest-ui-1',
+      name: 'Nallur Heritage Kitchen',
+      tagline: 'Northern Sri Lankan Flavors',
+      city: 'Jaffna',
+      address: 'Temple Rd, Nallur',
+      lat: 9.6742,
+      lng: 80.0294,
+      rating: 4.8,
+      reviewCount: 42,
+      deliveryTimeMins: 25,
+      deliveryFeeLKR: 180,
+      distanceKm: 1.5,
+      isOpen: true,
+      cuisineTags: ['Rice', 'Kottu'],
+      bannerColor: '#16A34A',
+      illustrationType: 'kottu',
+    );
+    const dish = FoodItem(
+      id: 'dish-ui-1',
+      restaurantId: 'rest-ui-1',
+      name: 'Nallur Promo Kottu',
+      category: 'Kottu',
+      description: 'Spicy mutton kottu',
+      priceLKR: 1600,
+      promoPriceLKR: 1300,
+      largePriceDeltaLKR: 300,
+      prepTimeMins: 15,
+      calories: 700,
+      illustrationType: 'kottu',
+      availableAddons: [],
+    );
+    final cartItem = CartItem(
+      cartItemId: 'dish-ui-1-Regular-Medium Spicy-',
+      foodItem: dish,
+      restaurantId: rest.id,
+      restaurantName: rest.name,
+      quantity: 1,
+      portion: 'Regular',
+      spiceLevel: 'Medium Spicy',
+      selectedAddons: const [],
+      specialInstructions: '',
+      unitTotalLKR: 1300,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FoodsView(
+            initialRestaurantId: rest.id,
+            restaurants: const [rest],
+            foodItems: const [dish],
+            cart: [cartItem],
+            offers: _testOffers,
+            currentLocation: _testLocations.first,
+            profile: CustomerProfile(
+              id: 'u1',
+              accountId: 'GD-1',
+              fullName: 'Kavi',
+              phone: '+94770000001',
+              email: 'kavi@godude.lk',
+              role: 'customer',
+              memberSince: '2026-11',
+              monthsActive: 1,
+              rating: 4.9,
+              selectedLocationId: 'loc-kollupitiya',
+              savedAddresses: const [],
+              bankAccounts: const [],
+              notificationsEnabled: true,
+              locationConsentEnabled: true,
+              foodOrdersCount: 0,
+              ridesAndCourierCount: 0,
+            ),
+            onAddToCart: (_) {},
+            onUpdateCartQuantity: (_, _) {},
+            onClearCart: () {},
+            onApplyOffer: (_) {},
+            onPlaceFoodOrder: ({
+              required String restaurantId,
+              required String deliveryAddress,
+              required String paymentMethod,
+              required List<CartItem> cartItems,
+              double? deliveryLat,
+              double? deliveryLng,
+              String? promoCode,
+              String? idempotencyKey,
+            }) async {
+              throw Exception('Minimum order is LKR 1500');
+            },
+            onBackHome: () {},
+            onGoToActivity: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // Strike-through & promo price shown on menu dish
+    expect(find.text('LKR 1,300'), findsWidgets);
+    expect(find.text('LKR 1,600'), findsOneWidget);
+
+    // Open checkout modal via floating cart bar
+    await tester.tap(find.textContaining('View Cart'));
+    await tester.pump();
+    expect(find.text('Order Summary & Checkout'), findsOneWidget);
+
+    await tester.tap(find.textContaining('Pay LKR'));
+    await tester.pump();
+    expect(find.text('Minimum order is LKR 1500'), findsOneWidget);
+  });
+
+  testWidgets(
+      'ActivityView hides Cancel after Food Delivery pickup and shows dual rating & Order Again on delivery',
+      (WidgetTester tester) async {
+    final onTheWayFood = ActivityBooking(
+      id: 'ORD-GD-OTW',
+      serviceType: 'Food Delivery',
+      bookingMode: 'food',
+      title: 'Jaffna Kitchen',
+      subtitle: '2x Mutton Kottu',
+      createdAt: 'Nov 18, 12:00 PM',
+      status: 'On the Way',
+      paymentMethod: 'Card (PayHere)',
+      paymentStatus: 'Paid (Verified)',
+      pickupAddress: 'Hospital Rd, Jaffna',
+      destinationAddress: 'Nallur',
+      subtotalLKR: 2400,
+      deliveryOrServiceFeeLKR: 150,
+      discountLKR: 0,
+      totalPaidLKR: 2550,
+      savingsEarnedLKR: 255,
+      etaMins: 12,
+      distanceKm: 2.5,
+      progressStep: 4,
+      foodLineItems: const [
+        {
+          'foodItemId': 'f1',
+          'name': 'Mutton Kottu',
+          'portion': 'Regular',
+          'quantity': 2,
+          'addonNames': ['Extra Gravy'],
+          'lineTotalLKR': 2400,
+        },
+      ],
+    );
+
+    final deliveredFood = ActivityBooking(
+      id: 'ORD-GD-DONE',
+      serviceType: 'Food Delivery',
+      bookingMode: 'food',
+      title: 'Galle Eats',
+      subtitle: '1x Lamprais',
+      createdAt: 'Nov 18, 1:00 PM',
+      status: 'Delivered',
+      paymentMethod: 'Cash',
+      paymentStatus: 'Collected',
+      pickupAddress: 'Galle Fort',
+      destinationAddress: 'Unawatuna',
+      subtotalLKR: 1200,
+      deliveryOrServiceFeeLKR: 120,
+      discountLKR: 0,
+      totalPaidLKR: 1320,
+      savingsEarnedLKR: 132,
+      etaMins: 0,
+      distanceKm: 3.1,
+      progressStep: 5,
+    );
+
+    String? reorderedId;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ActivityView(
+            bookings: [onTheWayFood, deliveredFood],
+            currentLocation: _testLocations.first,
+            onCancelBooking: (_) {},
+            onRateFoodBooking: (_, _, {int? restaurantRating}) {},
+            onReorderFoodOrder: (b) => reorderedId = b.id,
+            onBookNewService: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Cancel & Refund'), findsNothing);
+    expect(find.textContaining('2x Mutton Kottu (Regular) + Extra Gravy'),
+        findsOneWidget);
+    expect(find.text('Rate Food & Kitchen:'), findsOneWidget);
+    expect(find.text('Rate Delivery Rider:'), findsOneWidget);
+    expect(find.text('Order Again'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Order Again'));
+    await tester.tap(find.text('Order Again'));
+    await tester.pump();
+    expect(reorderedId, 'ORD-GD-DONE');
   });
 }

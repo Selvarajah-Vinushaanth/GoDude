@@ -5,7 +5,7 @@ import { AuthenticatedRequest, requireAuth } from '../middleware/auth.js';
 import { normalizeSriLankaPhone } from '../services/auth.service.js';
 
 export const profileRouter = Router();
-profileRouter.use(requireAuth);
+profileRouter.use('/me', requireAuth);
 
 async function buildFullProfile(userId: string) {
   const [userRes, addrRes, bankRes, driverRes, statsRes] = await Promise.all([
@@ -326,4 +326,54 @@ profileRouter.post('/me/enable-dual-partner', async (req: AuthenticatedRequest, 
 
   const profile = await buildFullProfile(req.user!.sub);
   res.json({ ok: true, profile });
+});
+
+profileRouter.get('/me/notifications', async (req: AuthenticatedRequest, res) => {
+  const rows = await query<{
+    id: string;
+    booking_id: string | null;
+    role_target: string;
+    event_type: string;
+    title: string;
+    body: string;
+    data: Record<string, unknown>;
+    is_read: boolean;
+    created_at: Date;
+  }>(
+    `SELECT id, booking_id, role_target, event_type, title, body, data, is_read, created_at
+     FROM notifications
+     WHERE user_id = $1
+     ORDER BY created_at DESC
+     LIMIT 50`,
+    [req.user!.sub]
+  );
+  res.json({
+    notifications: rows.rows.map((n) => ({
+      id: n.id,
+      bookingId: n.booking_id,
+      roleTarget: n.role_target,
+      eventType: n.event_type,
+      title: n.title,
+      body: n.body,
+      data: n.data ?? {},
+      isRead: Boolean(n.is_read),
+      createdAt: new Date(n.created_at).toISOString(),
+    })),
+  });
+});
+
+profileRouter.post('/me/notifications/read', async (req: AuthenticatedRequest, res) => {
+  const ids = (req.body as { ids?: string[] })?.ids;
+  if (Array.isArray(ids) && ids.length > 0) {
+    await query(
+      `UPDATE notifications SET is_read = TRUE WHERE user_id = $1 AND id = ANY($2::uuid[])`,
+      [req.user!.sub, ids]
+    );
+  } else {
+    await query(
+      `UPDATE notifications SET is_read = TRUE WHERE user_id = $1 AND is_read = FALSE`,
+      [req.user!.sub]
+    );
+  }
+  res.json({ ok: true });
 });

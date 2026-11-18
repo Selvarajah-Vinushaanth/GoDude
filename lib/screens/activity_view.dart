@@ -11,6 +11,9 @@ class ActivityView extends StatefulWidget {
   final ValueChanged<String> onCancelBooking;
   final Future<void> Function(String bookingId)? onRetryDispatch;
   final void Function(String bookingId, int rating)? onRateBooking;
+  final void Function(String bookingId, int rating, {int? restaurantRating})?
+      onRateFoodBooking;
+  final ValueChanged<ActivityBooking>? onReorderFoodOrder;
   final Future<void> Function()? onRefreshBookings;
   final Function(ActiveServiceView service) onBookNewService;
   final bool isPartnerMode;
@@ -22,6 +25,8 @@ class ActivityView extends StatefulWidget {
     required this.onCancelBooking,
     this.onRetryDispatch,
     this.onRateBooking,
+    this.onRateFoodBooking,
+    this.onReorderFoodOrder,
     this.onRefreshBookings,
     required this.onBookNewService,
     this.isPartnerMode = false,
@@ -34,6 +39,7 @@ class ActivityView extends StatefulWidget {
 class _ActivityViewState extends State<ActivityView> {
   String _filter = 'all'; // 'all' | 'active' | 'completed' | 'cancelled'
   String? _contactToast;
+  final Map<String, int> _selectedRestaurantRatings = {};
 
   bool _isBookingActive(ActivityBooking b) {
     return b.status != 'Delivered' &&
@@ -465,6 +471,76 @@ class _ActivityViewState extends State<ActivityView> {
                               ),
                             ),
 
+                            if (b.serviceType == 'Food Delivery' &&
+                                b.foodLineItems.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.slate50,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: AppTheme.slate200),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Order Items',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppTheme.slate600,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    ...b.foodLineItems.map(
+                                      (line) {
+                                        final qty =
+                                            (line['quantity'] as num?)?.toInt() ??
+                                                1;
+                                        final name =
+                                            line['name'] as String? ?? 'Item';
+                                        final portion =
+                                            line['portion'] as String? ??
+                                                'Regular';
+                                        final addonNames =
+                                            (line['addonNames'] as List<dynamic>? ??
+                                                    [])
+                                                .map((e) => e.toString())
+                                                .toList();
+                                        final lineTotal =
+                                            (line['lineTotalLKR'] as num?)
+                                                    ?.toInt() ??
+                                                0;
+                                        return Padding(
+                                          padding:
+                                              const EdgeInsets.only(bottom: 2),
+                                          child: Text(
+                                            '${qty}x $name ($portion)${addonNames.isNotEmpty ? " + ${addonNames.join(", ")}" : ""} · LKR ${formatLKR(lineTotal)}',
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              color: AppTheme.slate800,
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                    if (b.estimatedPrepMins > 0) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'Kitchen Prep Estimate: ~${b.estimatedPrepMins} mins',
+                                        style: const TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppTheme.foodGreen,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ],
+
                             if (isActive && !widget.isPartnerMode) ...[
                               if (originPin != null) ...[
                                 const SizedBox(height: 12),
@@ -513,11 +589,17 @@ class _ActivityViewState extends State<ActivityView> {
                                       const SizedBox(width: 8),
                                       Expanded(
                                         child: Text(
-                                          b.status == 'Arrived'
-                                              ? 'Driver Arrived at Pickup! Please meet your driver.'
-                                              : b.status == 'On the Way'
-                                                  ? 'Trip In Progress · Heading to destination (ETA ~${b.etaMins} min)'
-                                                  : 'Driver Assigned · Heading to pickup (ETA ~${b.etaMins} min)',
+                                          b.serviceType == 'Food Delivery'
+                                              ? (b.status == 'Arrived'
+                                                  ? 'Rider Arrived at Restaurant · Picking up your food'
+                                                  : b.status == 'On the Way'
+                                                      ? 'Food Picked Up · On the way to you (ETA ~${b.etaMins} min)'
+                                                      : 'Rider Assigned · Heading to restaurant (ETA ~${b.etaMins} min)')
+                                              : (b.status == 'Arrived'
+                                                  ? 'Driver Arrived at Pickup! Please meet your driver.'
+                                                  : b.status == 'On the Way'
+                                                      ? 'Trip In Progress · Heading to destination (ETA ~${b.etaMins} min)'
+                                                      : 'Driver Assigned · Heading to pickup (ETA ~${b.etaMins} min)'),
                                           style: TextStyle(
                                             fontSize: 11,
                                             fontWeight: FontWeight.w800,
@@ -596,10 +678,16 @@ class _ActivityViewState extends State<ActivityView> {
                                     children: [
                                       Text(
                                         b.noDriverReason ??
-                                            (b.searchRadiusKm != null &&
-                                                    b.searchRadiusKm! > 0
-                                                ? 'Searching eligible drivers within ${b.searchRadiusKm!.toStringAsFixed(0)} km via WebSocket...'
-                                                : 'Dispatching via WebSocket to nearby eligible drivers...'),
+                                            (b.serviceType == 'Food Delivery' &&
+                                                    b.status == 'Confirmed'
+                                                ? 'Waiting for restaurant to accept order...'
+                                                : b.searchRadiusKm != null &&
+                                                        b.searchRadiusKm! > 0
+                                                    ? 'Searching eligible drivers within ${b.searchRadiusKm!.toStringAsFixed(0)} km via WebSocket...'
+                                                    : b.serviceType ==
+                                                            'Food Delivery'
+                                                        ? 'Restaurant ${b.status.toLowerCase()} · Matching nearby delivery rider...'
+                                                        : 'Dispatching via WebSocket to nearby eligible drivers...'),
                                         style: TextStyle(
                                           fontSize: 11,
                                           fontWeight: FontWeight.bold,
@@ -635,43 +723,107 @@ class _ActivityViewState extends State<ActivityView> {
                                   ),
                                 ),
                               ],
-                              const SizedBox(height: 10),
-                              OutlinedButton(
-                                onPressed: () => widget.onCancelBooking(b.id),
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: Colors.red,
-                                  side: const BorderSide(color: Colors.red),
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 10),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
+                              if (!(b.serviceType == 'Food Delivery' &&
+                                  b.status == 'On the Way')) ...[
+                                const SizedBox(height: 10),
+                                OutlinedButton(
+                                  onPressed: () => widget.onCancelBooking(b.id),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: Colors.red,
+                                    side: const BorderSide(color: Colors.red),
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 10),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
                                   ),
+                                  child: const Text('Cancel & Refund',
+                                      style: TextStyle(fontSize: 11)),
                                 ),
-                                child: const Text('Cancel & Refund',
-                                    style: TextStyle(fontSize: 11)),
-                              ),
+                              ],
                             ],
 
                             if ((b.status == 'Completed' ||
                                     b.status == 'Delivered') &&
                                 !widget.isPartnerMode &&
                                 b.customerRating == null &&
-                                widget.onRateBooking != null) ...[
+                                (widget.onRateBooking != null ||
+                                    widget.onRateFoodBooking != null)) ...[
                               const SizedBox(height: 10),
+                              if (b.serviceType == 'Food Delivery') ...[
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    const Text('Rate Food & Kitchen:',
+                                        style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold)),
+                                    Row(
+                                      children:
+                                          List.generate(5, (starIdx) {
+                                        final stars = starIdx + 1;
+                                        final picked =
+                                            _selectedRestaurantRatings[b.id] ??
+                                                0;
+                                        return InkWell(
+                                          onTap: () => setState(() {
+                                            _selectedRestaurantRatings[b.id] =
+                                                stars;
+                                          }),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 3),
+                                            child: Icon(
+                                              stars <= picked
+                                                  ? Icons.star
+                                                  : Icons.star_border,
+                                              size: 20,
+                                              color: AppTheme.foodYellow,
+                                            ),
+                                          ),
+                                        );
+                                      }),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                              ],
                               Row(
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
                                 children: [
-                                  const Text('Rate Trip:',
-                                      style: TextStyle(
+                                  Text(
+                                      b.serviceType == 'Food Delivery'
+                                          ? 'Rate Delivery Rider:'
+                                          : 'Rate Trip:',
+                                      style: const TextStyle(
                                           fontSize: 11,
                                           fontWeight: FontWeight.bold)),
                                   Row(
                                     children: List.generate(5, (starIdx) {
                                       final stars = starIdx + 1;
                                       return InkWell(
-                                        onTap: () =>
-                                            widget.onRateBooking!(b.id, stars),
+                                        onTap: () {
+                                          if (b.serviceType ==
+                                                  'Food Delivery' &&
+                                              widget.onRateFoodBooking !=
+                                                  null) {
+                                            widget.onRateFoodBooking!(
+                                              b.id,
+                                              stars,
+                                              restaurantRating:
+                                                  _selectedRestaurantRatings[
+                                                          b.id] ??
+                                                      stars,
+                                            );
+                                          } else {
+                                            widget.onRateBooking?.call(
+                                              b.id,
+                                              stars,
+                                            );
+                                          }
+                                        },
                                         child: const Padding(
                                           padding: EdgeInsets.symmetric(
                                               horizontal: 3),
@@ -683,6 +835,19 @@ class _ActivityViewState extends State<ActivityView> {
                                     }),
                                   ),
                                 ],
+                              ),
+                            ],
+
+                            if ((b.status == 'Delivered' ||
+                                    b.status == 'Completed') &&
+                                !widget.isPartnerMode &&
+                                b.serviceType == 'Food Delivery' &&
+                                widget.onReorderFoodOrder != null) ...[
+                              const SizedBox(height: 10),
+                              OutlinedButton.icon(
+                                onPressed: () => widget.onReorderFoodOrder!(b),
+                                icon: const Icon(Icons.replay, size: 15),
+                                label: const Text('Order Again'),
                               ),
                             ],
 

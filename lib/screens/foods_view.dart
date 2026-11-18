@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../types/godude.dart';
 import '../theme/app_theme.dart';
 import '../utils/calculations.dart';
 import '../components/visual_assets.dart';
+import '../services/api_client.dart';
+import '../services/location_service.dart';
 
 class FoodsView extends StatefulWidget {
   final String initialQuery;
@@ -14,6 +17,8 @@ class FoodsView extends StatefulWidget {
   final List<PromotionalOffer> offers;
   final SriLankaLocation currentLocation;
   final CustomerProfile profile;
+  final ApiClient? apiClient;
+  final LocationService? locationService;
   final ValueChanged<CartItem> onAddToCart;
   final Function(String cartItemId, int delta) onUpdateCartQuantity;
   final VoidCallback onClearCart;
@@ -23,7 +28,10 @@ class FoodsView extends StatefulWidget {
     required String deliveryAddress,
     required String paymentMethod,
     required List<CartItem> cartItems,
+    double? deliveryLat,
+    double? deliveryLng,
     String? promoCode,
+    String? idempotencyKey,
   }) onPlaceFoodOrder;
   final VoidCallback onBackHome;
   final VoidCallback onGoToActivity;
@@ -39,6 +47,8 @@ class FoodsView extends StatefulWidget {
     required this.offers,
     required this.currentLocation,
     required this.profile,
+    this.apiClient,
+    this.locationService,
     required this.onAddToCart,
     required this.onUpdateCartQuantity,
     required this.onClearCart,
@@ -73,13 +83,28 @@ class _FoodsViewState extends State<FoodsView> {
   bool _isProcessingPayment = false;
   ActivityBooking? _confirmedReceipt;
 
+  // GPS discovery & server checkout quote state
+  List<Restaurant>? _discoveredRestaurants;
+  bool _isDiscoveringRestaurants = false;
+  String? _gpsNotice;
+  late double _activeDeliveryLat;
+  late double _activeDeliveryLng;
+  Map<String, dynamic>? _serverEstimate;
+  bool _isEstimating = false;
+  String? _checkoutError;
+  String? _customizeError;
+  String? _idempotencyKey;
+
+  List<Restaurant> get _effectiveRestaurants =>
+      _discoveredRestaurants ?? widget.restaurants;
+
   List<String> get _popularDishes {
-    final openIds = widget.restaurants
+    final openIds = _effectiveRestaurants
         .where((r) => r.isOpen)
         .map((r) => r.id)
         .toSet();
     return widget.foodItems
-        .where((f) => openIds.contains(f.restaurantId))
+        .where((f) => openIds.contains(f.restaurantId) && f.isAvailable)
         .map((f) => f.category.isNotEmpty ? f.category : f.name)
         .where((c) => c.isNotEmpty)
         .toSet()
@@ -95,6 +120,107 @@ class _FoodsViewState extends State<FoodsView> {
     _deliveryAddressController =
         TextEditingController(text: widget.currentLocation.address);
     _phoneController = TextEditingController(text: widget.profile.phone);
+    _activeDeliveryLat = widget.currentLocation.lat;
+    _activeDeliveryLng = widget.currentLocation.lng;
+    if (widget.apiClient != null) {
+      unawaited(_discoverNearbyRestaurants(acquireGps: true));
+    }
+  }
+
+  String _sortKeyForApi(RestaurantSortOption sort) {
+    switch (sort) {
+      case RestaurantSortOption.rating:
+        return 'rating';
+      case RestaurantSortOption.distance:
+        return 'distance';
+      case RestaurantSortOption.deliveryTime:
+        return 'eta';
+      case RestaurantSortOption.price:
+        return 'rating';
+    }
+  }
+
+  Future<void> _discoverNearbyRestaurants({bool acquireGps = false}) async {
+    final api = widget.apiClient;
+    if (api == null) return;
+    if (mounted) {
+      setState(() {
+        _isDiscoveringRestaurants = true;
+      });
+    }
+    try {
+      if (acquireGps && widget.locationService != null) {
+        final fixRes = await widget.locationService!.getCurrentFixDetailed();
+        if (fixRes.fix != null) {
+          _activeDeliveryLat = fixRes.fix!.lat;
+          _activeDeliveryLng = fixRes.fix!.lng;
+          _gpsNotice = null;
+          try {
+            final rev = await api.reverseGeocode(fixRes.fix!.lat, fixRes.fix!.lng);
+            if (_deliveryAddressController.text.trim().isEmpty ||
+                _deliveryAddressController.text == widget.currentLocation.address) {
+              _deliveryAddressController.text = rev.address;
+            }
+          } catch (_) {}
+        } else if (fixRes.errorMessage != null) {
+          _gpsNotice =
+              'GPS unavailable (${fixRes.errorMessage}). Showing saved area results or pick a saved address.';
+        }
+      }
+      final list = await api.fetchDiscoverableRestaurants(
+        lat: _activeDeliveryLat,
+        lng: _activeDeliveryLng,
+        sortBy: _sortKeyForApi(_sortBy),
+      );
+      if (!mounted) return;
+      setState(() {
+        _discoveredRestaurants = list;
+        _isDiscoveringRestaurants = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isDiscoveringRestaurants = false;
+      });
+    }
+  }
+
+  Future<void> _refreshEstimate() async {
+    final api = widget.apiClient;
+    if (api == null || widget.cart.isEmpty) return;
+    if (mounted) {
+      setState(() {
+        _isEstimating = true;
+        _checkoutError = null;
+      });
+    }
+    try {
+      final res = await api.estimateFoodOrder(
+        restaurantId: widget.cart[0].restaurantId,
+        deliveryLat: _activeDeliveryLat,
+        deliveryLng: _activeDeliveryLng,
+        promoCode: widget.appliedOffer?.promoCode,
+        cartItems: List.from(widget.cart),
+      );
+      if (!mounted) return;
+      setState(() {
+        _serverEstimate = Map<String, dynamic>.from(res);
+        _isEstimating = false;
+        if (res['withinDeliveryRadius'] == false) {
+          _checkoutError =
+              'Selected address is outside the restaurant\'s delivery radius (${res['deliveryRadiusKm'] ?? ''} km).';
+        } else if (res['meetsMinimumOrder'] == false) {
+          _checkoutError =
+              'Minimum order for this restaurant is LKR ${res['minOrderLKR'] ?? 0}.';
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isEstimating = false;
+        _checkoutError = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
   }
 
   @override
@@ -107,23 +233,29 @@ class _FoodsViewState extends State<FoodsView> {
   }
 
   Restaurant? get _activeRestaurant {
-    if (_selectedRestaurantId == null || widget.restaurants.isEmpty) return null;
-    final found = widget.restaurants
+    if (_selectedRestaurantId == null || _effectiveRestaurants.isEmpty) {
+      return null;
+    }
+    return _effectiveRestaurants
         .cast<Restaurant?>()
         .firstWhere((r) => r?.id == _selectedRestaurantId, orElse: () => null);
-    if (found == null || !found.isOpen) return null;
-    return found;
   }
 
   Restaurant? get _cartRestaurant {
-    if (widget.restaurants.isEmpty) return null;
+    if (_effectiveRestaurants.isEmpty) return null;
     if (widget.cart.isEmpty) return _activeRestaurant;
-    return widget.restaurants
+    return _effectiveRestaurants
         .cast<Restaurant?>()
         .firstWhere((r) => r?.id == widget.cart[0].restaurantId, orElse: () => null);
   }
 
-  int get _deliveryFeeLKR => _cartRestaurant?.deliveryFeeLKR ?? 0;
+  int get _deliveryFeeLKR =>
+      (_serverEstimate?['deliveryFeeLKR'] as num?)?.toInt() ??
+      _cartRestaurant?.deliveryFeeLKR ??
+      0;
+
+  int get _serviceFeeLKR =>
+      (_serverEstimate?['serviceFeeLKR'] as num?)?.toInt() ?? 0;
 
   CartTotalsResult get _cartTotals => calculateCartTotals(
         widget.cart,
@@ -131,12 +263,29 @@ class _FoodsViewState extends State<FoodsView> {
         widget.appliedOffer,
       );
 
+  int get _effectiveSubtotalLKR =>
+      (_serverEstimate?['subtotalLKR'] as num?)?.toInt() ??
+      _cartTotals.foodSubtotalLKR;
+
+  int get _effectiveDiscountLKR =>
+      (_serverEstimate?['discountLKR'] as num?)?.toInt() ??
+      _cartTotals.discountLKR;
+
+  int get _effectiveFinalPayableLKR =>
+      (_serverEstimate?['finalPayableLKR'] as num?)?.toInt() ??
+      (_cartTotals.finalPayableLKR + _serviceFeeLKR);
+
+  int get _effectiveSavingsLKR =>
+      (_serverEstimate?['savingsCreditLKR'] as num?)?.toInt() ??
+      (_effectiveFinalPayableLKR * 0.1).round();
+
   void _openCustomizeModal(FoodItem food) {
     setState(() {
       _customizingFood = food;
       _portion = 'Regular';
       _spiceLevel = food.isSpicy ? 'Sri Lankan Fiery' : 'Medium Spicy';
       _selectedAddons = [];
+      _customizeError = null;
       _specialInstructionsController.clear();
     });
   }
@@ -144,10 +293,30 @@ class _FoodsViewState extends State<FoodsView> {
   void _confirmAddToCart() {
     final food = _customizingFood;
     if (food == null) return;
+    if (!food.isAvailable) {
+      setState(() {
+        _customizeError = '${food.name} is currently out of stock.';
+      });
+      return;
+    }
+    if (food.minAddons > 0 && _selectedAddons.length < food.minAddons) {
+      setState(() {
+        _customizeError =
+            'Please select at least ${food.minAddons} customization option(s).';
+      });
+      return;
+    }
+    if (food.maxAddons > 0 && _selectedAddons.length > food.maxAddons) {
+      setState(() {
+        _customizeError =
+            'You can select at most ${food.maxAddons} customization option(s).';
+      });
+      return;
+    }
 
-    final rest = widget.restaurants.firstWhere(
+    final rest = _effectiveRestaurants.firstWhere(
       (r) => r.id == food.restaurantId,
-      orElse: () => widget.restaurants.first,
+      orElse: () => _effectiveRestaurants.first,
     );
 
     final unitTotal = calculateCustomizedFoodUnitPrice(
@@ -173,35 +342,51 @@ class _FoodsViewState extends State<FoodsView> {
     widget.onAddToCart(newItem);
     setState(() {
       _customizingFood = null;
+      _customizeError = null;
+      _idempotencyKey = null;
+      _serverEstimate = null;
     });
   }
 
   Future<void> _handlePlaceOrder() async {
-    if (widget.cart.isEmpty || _deliveryAddressController.text.trim().isEmpty) {
+    if (widget.cart.isEmpty) return;
+    if (_deliveryAddressController.text.trim().isEmpty) {
+      setState(() {
+        _checkoutError = 'Please enter or select a delivery address.';
+      });
       return;
     }
+    _idempotencyKey ??=
+        'food-${DateTime.now().microsecondsSinceEpoch}-${widget.cart[0].restaurantId}';
     setState(() {
       _isProcessingPayment = true;
+      _checkoutError = null;
     });
 
     try {
       final order = await widget.onPlaceFoodOrder(
         restaurantId: widget.cart[0].restaurantId,
         deliveryAddress: _deliveryAddressController.text.trim(),
+        deliveryLat: _activeDeliveryLat,
+        deliveryLng: _activeDeliveryLng,
         paymentMethod: _paymentMethod,
         cartItems: List.from(widget.cart),
         promoCode: widget.appliedOffer?.promoCode,
+        idempotencyKey: _idempotencyKey,
       );
       if (!mounted) return;
       setState(() {
         _isProcessingPayment = false;
         _showCheckoutModal = false;
         _confirmedReceipt = order;
+        _idempotencyKey = null;
+        _serverEstimate = null;
       });
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         setState(() {
           _isProcessingPayment = false;
+          _checkoutError = e.toString().replaceFirst('Exception: ', '');
         });
       }
     }
@@ -211,7 +396,7 @@ class _FoodsViewState extends State<FoodsView> {
   Widget build(BuildContext context) {
     final matchedResults = searchRestaurantsByFood(
       _searchController.text,
-      widget.restaurants,
+      _effectiveRestaurants,
       widget.foodItems,
       sortBy: _sortBy,
       cityFilter: 'All',
@@ -427,6 +612,61 @@ class _FoodsViewState extends State<FoodsView> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       // Sort bar
+                      if (_gpsNotice != null || _isDiscoveringRestaurants) ...[
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: _gpsNotice != null
+                                ? const Color(0xFFFFFBEB)
+                                : const Color(0xFFECFDF5),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: _gpsNotice != null
+                                  ? const Color(0xFFFDE68A)
+                                  : const Color(0xFFA7F3D0),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                _gpsNotice != null
+                                    ? Icons.location_off_outlined
+                                    : Icons.gps_fixed,
+                                size: 14,
+                                color: _gpsNotice != null
+                                    ? const Color(0xFFB45309)
+                                    : AppTheme.foodGreen,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _isDiscoveringRestaurants
+                                      ? 'Finding open kitchens delivering to your GPS location...'
+                                      : _gpsNotice!,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppTheme.slate800,
+                                  ),
+                                ),
+                              ),
+                              if (!_isDiscoveringRestaurants &&
+                                  widget.apiClient != null)
+                                TextButton(
+                                  onPressed: () => unawaited(
+                                    _discoverNearbyRestaurants(acquireGps: true),
+                                  ),
+                                  child: const Text(
+                                    'Retry GPS',
+                                    style: TextStyle(fontSize: 11),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
@@ -830,13 +1070,36 @@ class _FoodsViewState extends State<FoodsView> {
                               ],
                             ),
                             const SizedBox(height: 8),
-                            Text(
-                              'Delivery: ${_activeRestaurant!.deliveryTimeMins} mins · Fee: LKR ${_activeRestaurant!.deliveryFeeLKR} · Distance: ${_activeRestaurant!.distanceKm} km',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: AppTheme.foodGreen,
-                              ),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Delivery: ${_activeRestaurant!.deliveryTimeMins} mins · Fee: LKR ${_activeRestaurant!.deliveryFeeLKR} · Distance: ${_activeRestaurant!.distanceKm} km${_activeRestaurant!.minOrderLKR > 0 ? " · Min LKR ${_activeRestaurant!.minOrderLKR}" : ""}',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppTheme.foodGreen,
+                                    ),
+                                  ),
+                                ),
+                                if (!_activeRestaurant!.isOpen)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFEE2E2),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      _activeRestaurant!.storeStatus,
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF991B1B),
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ],
                         ),
@@ -927,16 +1190,37 @@ class _FoodsViewState extends State<FoodsView> {
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.start,
                                             children: [
-                                              Text(
-                                                'LKR ${formatLKR(item.priceLKR)}',
-                                                style: const TextStyle(
-                                                  fontSize: 13,
-                                                  fontWeight: FontWeight.w900,
-                                                  color: AppTheme.slate900,
-                                                ),
+                                              Row(
+                                                children: [
+                                                  Text(
+                                                    'LKR ${formatLKR(item.effectivePriceLKR)}',
+                                                    style: const TextStyle(
+                                                      fontSize: 13,
+                                                      fontWeight:
+                                                          FontWeight.w900,
+                                                      color: AppTheme.slate900,
+                                                    ),
+                                                  ),
+                                                  if (item.promoPriceLKR !=
+                                                          null &&
+                                                      item.promoPriceLKR! <
+                                                          item.priceLKR) ...[
+                                                    const SizedBox(width: 6),
+                                                    Text(
+                                                      'LKR ${formatLKR(item.priceLKR)}',
+                                                      style: const TextStyle(
+                                                        fontSize: 10,
+                                                        decoration:
+                                                            TextDecoration
+                                                                .lineThrough,
+                                                        color: AppTheme.slate400,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ],
                                               ),
                                               Text(
-                                                '+LKR ${(item.priceLKR * 0.1).round()} Savings',
+                                                '+LKR ${(item.effectivePriceLKR * 0.1).round()} Savings',
                                                 style: const TextStyle(
                                                   fontSize: 10,
                                                   fontWeight: FontWeight.bold,
@@ -946,8 +1230,12 @@ class _FoodsViewState extends State<FoodsView> {
                                             ],
                                           ),
                                           ElevatedButton.icon(
-                                            onPressed: () =>
-                                                _openCustomizeModal(item),
+                                            onPressed: (item.isAvailable &&
+                                                    (_activeRestaurant?.isOpen ??
+                                                        true))
+                                                ? () =>
+                                                    _openCustomizeModal(item)
+                                                : null,
                                             style: ElevatedButton.styleFrom(
                                               backgroundColor:
                                                   AppTheme.foodGreen,
@@ -962,11 +1250,20 @@ class _FoodsViewState extends State<FoodsView> {
                                                     BorderRadius.circular(10),
                                               ),
                                             ),
-                                            icon: const Icon(Icons.add,
-                                                size: 14),
-                                            label: const Text(
-                                              'Customize',
-                                              style: TextStyle(
+                                            icon: Icon(
+                                              item.isAvailable
+                                                  ? Icons.add
+                                                  : Icons.block,
+                                              size: 14,
+                                            ),
+                                            label: Text(
+                                              !item.isAvailable
+                                                  ? 'Out of Stock'
+                                                  : !(_activeRestaurant?.isOpen ??
+                                                          true)
+                                                      ? 'Closed'
+                                                      : 'Customize',
+                                              style: const TextStyle(
                                                 fontSize: 11,
                                                 fontWeight: FontWeight.bold,
                                               ),
@@ -1000,7 +1297,9 @@ class _FoodsViewState extends State<FoodsView> {
               onTap: () {
                 setState(() {
                   _showCheckoutModal = true;
+                  _checkoutError = null;
                 });
+                unawaited(_refreshEstimate());
               },
               borderRadius: BorderRadius.circular(20),
               child: Container(
@@ -1098,6 +1397,7 @@ class _FoodsViewState extends State<FoodsView> {
         setState(() {
           _sortBy = opt;
         });
+        unawaited(_discoverNearbyRestaurants());
       },
       borderRadius: BorderRadius.circular(8),
       child: Container(
@@ -1311,9 +1611,11 @@ class _FoodsViewState extends State<FoodsView> {
               // 3. Add-ons
               if (food.availableAddons.isNotEmpty) ...[
                 const SizedBox(height: 14),
-                const Text(
-                  '3. Extra Customizations (Optional)',
-                  style: TextStyle(
+                Text(
+                  food.minAddons > 0 || food.maxAddons > 0
+                      ? '3. Customizations (${food.minAddons > 0 ? "min ${food.minAddons}" : "optional"}${food.maxAddons > 0 ? ", max ${food.maxAddons}" : ""})'
+                      : '3. Extra Customizations (Optional)',
+                  style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
                       color: AppTheme.slate900),
@@ -1374,6 +1676,25 @@ class _FoodsViewState extends State<FoodsView> {
               ],
 
               const SizedBox(height: 14),
+              if (_customizeError != null) ...[
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  margin: const EdgeInsets.only(bottom: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF2F2),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFFECACA)),
+                  ),
+                  child: Text(
+                    _customizeError!,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: Color(0xFF991B1B),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
 
               // Kitchen Instructions
               const Text(
@@ -1587,8 +1908,12 @@ class _FoodsViewState extends State<FoodsView> {
                           children: [
                             IconButton(
                               icon: const Icon(Icons.remove, size: 16),
-                              onPressed: () =>
-                                  widget.onUpdateCartQuantity(item.cartItemId, -1),
+                              onPressed: () {
+                                widget.onUpdateCartQuantity(
+                                    item.cartItemId, -1);
+                                _idempotencyKey = null;
+                                unawaited(_refreshEstimate());
+                              },
                             ),
                             Text(
                               '${item.quantity}',
@@ -1597,8 +1922,12 @@ class _FoodsViewState extends State<FoodsView> {
                             ),
                             IconButton(
                               icon: const Icon(Icons.add, size: 16),
-                              onPressed: () =>
-                                  widget.onUpdateCartQuantity(item.cartItemId, 1),
+                              onPressed: () {
+                                widget.onUpdateCartQuantity(
+                                    item.cartItemId, 1);
+                                _idempotencyKey = null;
+                                unawaited(_refreshEstimate());
+                              },
                             ),
                           ],
                         ),
@@ -1635,6 +1964,8 @@ class _FoodsViewState extends State<FoodsView> {
                     return InkWell(
                       onTap: () {
                         widget.onApplyOffer(isApplied ? null : off);
+                        _idempotencyKey = null;
+                        unawaited(_refreshEstimate());
                       },
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -1669,6 +2000,38 @@ class _FoodsViewState extends State<FoodsView> {
               const SizedBox(height: 12),
 
               // Address & Contact
+              if (widget.profile.savedAddresses.isNotEmpty) ...[
+                SizedBox(
+                  height: 30,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: widget.profile.savedAddresses.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 6),
+                    itemBuilder: (context, idx) {
+                      final addr = widget.profile.savedAddresses[idx];
+                      return ActionChip(
+                        label: Text(
+                          '${addr.label}: ${addr.city}',
+                          style: const TextStyle(fontSize: 10),
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _deliveryAddressController.text =
+                                '${addr.addressLine}, ${addr.city}';
+                            if (addr.lat != null && addr.lng != null) {
+                              _activeDeliveryLat = addr.lat!;
+                              _activeDeliveryLng = addr.lng!;
+                            }
+                            _idempotencyKey = null;
+                          });
+                          unawaited(_refreshEstimate());
+                        },
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
               TextField(
                 controller: _deliveryAddressController,
                 style: const TextStyle(fontSize: 11),
@@ -1734,6 +2097,26 @@ class _FoodsViewState extends State<FoodsView> {
 
               const SizedBox(height: 14),
 
+              if (_checkoutError != null) ...[
+                Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF2F2),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFFECACA)),
+                  ),
+                  child: Text(
+                    _checkoutError!,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF991B1B),
+                    ),
+                  ),
+                ),
+              ],
+
               // Bill Breakdown
               Container(
                 padding: const EdgeInsets.all(12),
@@ -1744,18 +2127,38 @@ class _FoodsViewState extends State<FoodsView> {
                 ),
                 child: Column(
                   children: [
+                    if (_isEstimating) ...[
+                      const LinearProgressIndicator(minHeight: 2),
+                      const SizedBox(height: 8),
+                    ],
+                    if (_serverEstimate?['distanceKm'] != null) ...[
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Estimated Distance & ETA',
+                              style: TextStyle(
+                                  fontSize: 11, color: AppTheme.slate600)),
+                          Text(
+                            '${_serverEstimate!['distanceKm']} km · ~${_serverEstimate!['deliveryEtaMins']} mins',
+                            style: const TextStyle(
+                                fontSize: 11, fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                    ],
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         const Text('Food Items Subtotal',
                             style: TextStyle(
                                 fontSize: 11, color: AppTheme.slate600)),
-                        Text('LKR ${formatLKR(_cartTotals.foodSubtotalLKR)}',
+                        Text('LKR ${formatLKR(_effectiveSubtotalLKR)}',
                             style: const TextStyle(
                                 fontSize: 11, fontWeight: FontWeight.bold)),
                       ],
                     ),
-                    if (_cartTotals.discountLKR > 0) ...[
+                    if (_effectiveDiscountLKR > 0) ...[
                       const SizedBox(height: 4),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1763,7 +2166,7 @@ class _FoodsViewState extends State<FoodsView> {
                           Text('Promo Discount (${widget.appliedOffer?.promoCode})',
                               style: const TextStyle(
                                   fontSize: 11, color: AppTheme.foodGreen)),
-                          Text('-LKR ${formatLKR(_cartTotals.discountLKR)}',
+                          Text('-LKR ${formatLKR(_effectiveDiscountLKR)}',
                               style: const TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,
@@ -1778,11 +2181,25 @@ class _FoodsViewState extends State<FoodsView> {
                         const Text('Delivery Fee',
                             style: TextStyle(
                                 fontSize: 11, color: AppTheme.slate600)),
-                        Text('LKR ${formatLKR(_cartTotals.deliveryFeeLKR)}',
+                        Text('LKR ${formatLKR(_deliveryFeeLKR)}',
                             style: const TextStyle(
                                 fontSize: 11, fontWeight: FontWeight.bold)),
                       ],
                     ),
+                    if (_serviceFeeLKR > 0) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Platform Service Fee',
+                              style: TextStyle(
+                                  fontSize: 11, color: AppTheme.slate600)),
+                          Text('LKR ${formatLKR(_serviceFeeLKR)}',
+                              style: const TextStyle(
+                                  fontSize: 11, fontWeight: FontWeight.bold)),
+                        ],
+                      ),
+                    ],
                     const Divider(height: 16),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1792,7 +2209,7 @@ class _FoodsViewState extends State<FoodsView> {
                                 fontSize: 13,
                                 fontWeight: FontWeight.bold,
                                 color: AppTheme.slate900)),
-                        Text('LKR ${formatLKR(_cartTotals.finalPayableLKR)}',
+                        Text('LKR ${formatLKR(_effectiveFinalPayableLKR)}',
                             style: const TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w900,
@@ -1813,7 +2230,7 @@ class _FoodsViewState extends State<FoodsView> {
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              '+10% Savings Credit: LKR ${_cartTotals.savingsAllocationLKR} will be credited to your Savings Wallet.',
+                              '+10% Savings Credit: LKR $_effectiveSavingsLKR will be credited to your Savings Wallet.',
                               style: const TextStyle(
                                 fontSize: 10,
                                 color: Color(0xFF7C2D12),
@@ -1872,7 +2289,7 @@ class _FoodsViewState extends State<FoodsView> {
                           ),
                         )
                       : Text(
-                          'Pay LKR ${formatLKR(_cartTotals.finalPayableLKR)} & Confirm Order',
+                          'Pay LKR ${formatLKR(_effectiveFinalPayableLKR)} & Confirm Order',
                           style: const TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w900,

@@ -111,6 +111,7 @@ async function createUser(role: 'customer' | 'driver', fullName: string) {
   };
 }
 
+let driverPlateSeq = 1;
 async function createOnlineDriver(params: {
   name: string;
   vehicleType: string;
@@ -118,7 +119,7 @@ async function createOnlineDriver(params: {
   lng: number;
 }) {
   const u = await createUser('driver', params.name);
-  const plate = `NP DM-${Math.floor(1000 + Math.random() * 8999)}`;
+  const plate = `NP DM-${process.pid}-${driverPlateSeq++}-${Math.floor(10 + Math.random() * 89)}`;
   const reg = await api('/api/driver/register', {
     method: 'POST',
     token: u.token,

@@ -8,6 +8,7 @@ import { closeRedis, initRedis } from '../src/config/redis.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { pool } from '../src/db/pool.js';
 import { runCatalogSeed } from '../src/db/seed.js';
+import { signAccessToken } from '../src/services/auth.service.js';
 import { createSocketServer } from '../src/websocket/socket.js';
 
 let server: http.Server;
@@ -17,6 +18,37 @@ let sharedCustomerToken = '';
 let sharedDriverToken = '';
 let sharedDriverPhone = '';
 let sharedMerchantToken = '';
+let sharedAdminToken = '';
+
+async function getAdminToken(): Promise<string> {
+  if (sharedAdminToken) return sharedAdminToken;
+  const adminPhone = `+9477${Math.floor(1000000 + Math.random() * 8999999)}`;
+  const accountId = `ADM-${Math.floor(100000 + Math.random() * 899999)}`;
+  const ins = await pool.query<{ id: string; account_id: string; phone: string; role: string }>(
+    `INSERT INTO users (account_id, full_name, phone, role)
+     VALUES ($1, 'E2E Admin', $2, 'admin')
+     RETURNING id, account_id, phone, role`,
+    [accountId, adminPhone]
+  );
+  const u = ins.rows[0];
+  sharedAdminToken = signAccessToken({
+    sub: u.id,
+    accountId: u.account_id,
+    phone: u.phone,
+    role: u.role,
+  });
+  return sharedAdminToken;
+}
+
+async function approveRestaurant(restaurantId: string): Promise<void> {
+  const token = await getAdminToken();
+  const res = await api(`/api/admin/restaurants/${restaurantId}/approval`, {
+    method: 'PATCH',
+    token,
+    body: { approvalStatus: 'approved' },
+  });
+  assert.equal(res.status, 200);
+}
 
 test.before(async () => {
   await runMigrations();
@@ -283,6 +315,7 @@ test('Full end-to-end ride hailing + GPS tracking + Eats + 10% Savings flow', as
   });
   assert.equal(restCreate.status, 201);
   const createdRestId = (restCreate.json.restaurant as { id: string }).id;
+  await approveRestaurant(createdRestId);
 
   const dishCreate = await api('/api/merchant/menu', {
     method: 'POST',
@@ -394,6 +427,7 @@ test('Merchant / Restaurant Partner API: register restaurant, add menu item, rec
   });
   assert.equal(regRest.status, 201);
   const restId = (regRest.json.restaurant as { id: string }).id;
+  await approveRestaurant(restId);
 
   const addItem = await api('/api/merchant/menu', {
     method: 'POST',
@@ -445,18 +479,33 @@ test('Merchant / Restaurant Partner API: register restaurant, add menu item, rec
   const prepRes = await api(`/api/merchant/orders/${orderId}/status`, {
     method: 'POST',
     token: merchToken,
-    body: { status: 'Preparing' },
+    body: { status: 'Preparing', estimatedPrepTimeMins: 15 },
   });
   assert.equal(prepRes.status, 200);
   assert.equal((prepRes.json.order as { status: string }).status, 'Preparing');
 
-  const delivRes = await api(`/api/merchant/orders/${orderId}/status`, {
+  // Merchant must not bypass rider pickup directly into Delivered
+  const invalidDelivRes = await api(`/api/merchant/orders/${orderId}/status`, {
     method: 'POST',
     token: merchToken,
     body: { status: 'Delivered' },
   });
-  assert.equal(delivRes.status, 200);
-  assert.equal((delivRes.json.order as { status: string }).status, 'Delivered');
+  assert.equal(invalidDelivRes.status, 400);
+
+  const readyRes = await api(`/api/merchant/orders/${orderId}/status`, {
+    method: 'POST',
+    token: merchToken,
+    body: { status: 'Ready for Pickup' },
+  });
+  assert.equal(readyRes.status, 200);
+  assert.equal((readyRes.json.order as { status: string }).status, 'Ready for Pickup');
+
+  // Clean up test order so sharedDriverToken's dispatch reservation is released for later tests
+  await api(`/api/merchant/orders/${orderId}/status`, {
+    method: 'POST',
+    token: merchToken,
+    body: { status: 'Cancelled' },
+  });
 
   merchSocket.disconnect();
 });
@@ -525,6 +574,7 @@ test('Closed restaurants disappear from customer catalog in real time and reject
   });
   assert.equal(regRest.status, 201);
   const restId = (regRest.json.restaurant as { id: string }).id;
+  await approveRestaurant(restId);
 
   const addItem = await api('/api/merchant/menu', {
     method: 'POST',

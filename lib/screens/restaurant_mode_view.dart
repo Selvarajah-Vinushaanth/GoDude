@@ -1,18 +1,21 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/api_client.dart';
+import '../services/location_service.dart';
 import '../theme/app_theme.dart';
 import '../types/godude.dart';
 import '../utils/calculations.dart';
 
 class RestaurantModeView extends StatefulWidget {
   final ApiClient apiClient;
+  final LocationService? locationService;
   final List<ActivityBooking> liveIncomingOrders;
   final VoidCallback? onBack;
 
   const RestaurantModeView({
     super.key,
     required this.apiClient,
+    this.locationService,
     this.liveIncomingOrders = const [],
     this.onBack,
   });
@@ -24,7 +27,10 @@ class RestaurantModeView extends StatefulWidget {
 class _RestaurantModeViewState extends State<RestaurantModeView> {
   bool _loading = true;
   bool _isBusy = false;
-  String _subTab = 'orders'; // 'orders' | 'menu'
+  bool _detectingGps = false;
+  String _subTab = 'orders'; // 'orders' | 'menu' | 'settings'
+  String _orderFilter = 'all';
+  int _selectedPrepMins = 15;
   String? _statusMessage;
 
   Restaurant? _restaurant;
@@ -33,18 +39,27 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
   List<Map<String, dynamic>> _menuItems = [];
   Timer? _pollTimer;
 
-  // Registration form
+  // Registration & settings form
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _cityController = TextEditingController();
   final TextEditingController _addressController = TextEditingController();
   final TextEditingController _taglineController = TextEditingController();
+  final TextEditingController _phoneController = TextEditingController();
+  final TextEditingController _radiusController = TextEditingController(text: '8');
+  final TextEditingController _minOrderController = TextEditingController(text: '0');
+  final TextEditingController _prepTimeController = TextEditingController(text: '20');
+  final TextEditingController _feeController = TextEditingController(text: '250');
+  double? _gpsLat;
+  double? _gpsLng;
 
-  // New dish form
+  // New / Edit dish form
   bool _showAddDish = false;
+  String? _editingDishId;
   final TextEditingController _dishNameController = TextEditingController();
   final TextEditingController _dishCategoryController = TextEditingController();
   final TextEditingController _dishDescController = TextEditingController();
   final TextEditingController _dishPriceController = TextEditingController();
+  final TextEditingController _dishPromoPriceController = TextEditingController();
 
   @override
   void initState() {
@@ -71,11 +86,61 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
     _cityController.dispose();
     _addressController.dispose();
     _taglineController.dispose();
+    _phoneController.dispose();
+    _radiusController.dispose();
+    _minOrderController.dispose();
+    _prepTimeController.dispose();
+    _feeController.dispose();
     _dishNameController.dispose();
     _dishCategoryController.dispose();
     _dishDescController.dispose();
     _dishPriceController.dispose();
+    _dishPromoPriceController.dispose();
     super.dispose();
+  }
+
+  void _syncSettingsControllers(Restaurant rest) {
+    _phoneController.text = rest.contactPhone;
+    _radiusController.text = rest.deliveryRadiusKm.toStringAsFixed(1);
+    _minOrderController.text = rest.minOrderLKR.toString();
+    _prepTimeController.text = rest.prepTimeMins.toString();
+    _feeController.text = rest.deliveryFeeLKR.toString();
+    _addressController.text = rest.address;
+    _cityController.text = rest.city;
+    _gpsLat = rest.lat;
+    _gpsLng = rest.lng;
+  }
+
+  Future<void> _detectGpsForRestaurant() async {
+    final loc = widget.locationService;
+    if (loc == null) {
+      setState(() => _statusMessage = 'Location service is not available.');
+      return;
+    }
+    setState(() => _detectingGps = true);
+    try {
+      final fixRes = await loc.getCurrentFixDetailed();
+      if (fixRes.fix == null) {
+        setState(() {
+          _statusMessage =
+              fixRes.errorMessage ?? 'Unable to get device GPS coordinates.';
+        });
+        return;
+      }
+      _gpsLat = fixRes.fix!.lat;
+      _gpsLng = fixRes.fix!.lng;
+      try {
+        final rev = await widget.apiClient.reverseGeocode(_gpsLat!, _gpsLng!);
+        _addressController.text = rev.address;
+        _cityController.text = rev.city;
+      } catch (_) {}
+      setState(() {
+        _statusMessage =
+            'GPS locked (${_gpsLat!.toStringAsFixed(4)}, ${_gpsLng!.toStringAsFixed(4)}).';
+      });
+    } finally {
+      if (mounted) setState(() => _detectingGps = false);
+    }
   }
 
   Future<void> _loadMerchantData() async {
@@ -92,6 +157,7 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
         if (!mounted) return;
         setState(() {
           _restaurant = rest;
+          _syncSettingsControllers(rest);
           _orders = results[0] as List<ActivityBooking>;
           _menuItems = results[1] as List<Map<String, dynamic>>;
           _loading = false;
@@ -145,6 +211,13 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
         city: city,
         address: address,
         tagline: tagline,
+        lat: _gpsLat,
+        lng: _gpsLng,
+        contactPhone: _phoneController.text.trim(),
+        deliveryRadiusKm: double.tryParse(_radiusController.text.trim()),
+        minOrderLKR: int.tryParse(_minOrderController.text.trim()),
+        prepTimeMins: int.tryParse(_prepTimeController.text.trim()),
+        deliveryFeeLKR: int.tryParse(_feeController.text.trim()),
       );
       await _loadMerchantData();
     } catch (e) {
@@ -186,11 +259,68 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
     }
   }
 
-  Future<void> _advanceOrderStatus(String orderId, String nextStatus) async {
+  Future<void> _updateStoreStatus(String nextStatus) async {
     setState(() => _isBusy = true);
     try {
-      final updated =
-          await widget.apiClient.updateMerchantOrderStatus(orderId, nextStatus);
+      final updated = await widget.apiClient.updateMerchantRestaurant(
+        storeStatus: nextStatus,
+        isOpen: nextStatus == 'OPEN',
+      );
+      if (mounted) {
+        setState(() {
+          _restaurant = updated;
+          _statusMessage = 'Store status updated to $nextStatus.';
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _statusMessage = e.toString());
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _saveRestaurantSettings() async {
+    setState(() => _isBusy = true);
+    try {
+      final updated = await widget.apiClient.updateMerchantRestaurant(
+        contactPhone: _phoneController.text.trim(),
+        deliveryRadiusKm: double.tryParse(_radiusController.text.trim()),
+        minOrderLKR: int.tryParse(_minOrderController.text.trim()),
+        prepTimeMins: int.tryParse(_prepTimeController.text.trim()),
+        deliveryFeeLKR: int.tryParse(_feeController.text.trim()),
+        address: _addressController.text.trim(),
+        city: _cityController.text.trim(),
+        lat: _gpsLat,
+        lng: _gpsLng,
+      );
+      if (mounted) {
+        setState(() {
+          _restaurant = updated;
+          _syncSettingsControllers(updated);
+          _statusMessage = 'Restaurant settings saved!';
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _statusMessage = e.toString());
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _advanceOrderStatus(
+    String orderId,
+    String nextStatus, {
+    int? estimatedPrepTimeMins,
+    String? rejectionReason,
+  }) async {
+    setState(() => _isBusy = true);
+    try {
+      final updated = await widget.apiClient.updateMerchantOrderStatus(
+        orderId,
+        nextStatus,
+        estimatedPrepTimeMins: estimatedPrepTimeMins,
+        rejectionReason: rejectionReason,
+      );
       if (!mounted) return;
       setState(() {
         final idx = _orders.indexWhere((o) => o.id == orderId);
@@ -204,9 +334,46 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
     }
   }
 
-  Future<void> _addMenuItem() async {
+  Future<void> _promptRejectOrder(String orderId) async {
+    final reasonCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Reject Order $orderId'),
+        content: TextField(
+          controller: reasonCtrl,
+          decoration: const InputDecoration(
+            labelText: 'Rejection Reason (optional)',
+            hintText: 'e.g. Ingredient out of stock',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Back'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Reject Order'),
+          ),
+        ],
+      ),
+    );
+    final reason = reasonCtrl.text.trim();
+    reasonCtrl.dispose();
+    if (confirmed == true) {
+      await _advanceOrderStatus(
+        orderId,
+        'Cancelled',
+        rejectionReason: reason.isEmpty ? 'Restaurant declined order' : reason,
+      );
+    }
+  }
+
+  Future<void> _saveMenuItem() async {
     final name = _dishNameController.text.trim();
     final price = int.tryParse(_dishPriceController.text.trim()) ?? 0;
+    final promoPrice = int.tryParse(_dishPromoPriceController.text.trim());
     if (name.length < 2 || price < 50) {
       setState(() => _statusMessage =
           'Enter dish name (min 2 letters) and valid LKR price (min LKR 50).');
@@ -224,24 +391,114 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
 
     setState(() => _isBusy = true);
     try {
-      final item = await widget.apiClient.createMerchantMenuItem(
-        name: name,
-        category: category,
-        description: description,
-        priceLKR: price,
-      );
+      if (_editingDishId != null) {
+        final updated = await widget.apiClient.updateMerchantMenuItem(
+          _editingDishId!,
+          name: name,
+          category: category,
+          description: description,
+          priceLKR: price,
+          promoPriceLKR: promoPrice,
+          clearPromoPrice: promoPrice == null || promoPrice <= 0,
+        );
+        if (!mounted) return;
+        setState(() {
+          final idx = _menuItems.indexWhere((i) => i['id'] == _editingDishId);
+          if (idx >= 0) _menuItems[idx] = updated;
+          _editingDishId = null;
+          _showAddDish = false;
+          _statusMessage = 'Updated "$name"!';
+        });
+      } else {
+        final item = await widget.apiClient.createMerchantMenuItem(
+          name: name,
+          category: category,
+          description: description,
+          priceLKR: price,
+          promoPriceLKR: promoPrice,
+        );
+        if (!mounted) return;
+        setState(() {
+          _menuItems.insert(0, item);
+          _showAddDish = false;
+          _statusMessage = 'Added "$name" to live menu!';
+        });
+      }
+      _dishNameController.clear();
+      _dishDescController.clear();
+      _dishPromoPriceController.clear();
+    } catch (e) {
+      if (mounted) setState(() => _statusMessage = e.toString());
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _deleteMenuItem(String id) async {
+    setState(() => _isBusy = true);
+    try {
+      await widget.apiClient.deleteMerchantMenuItem(id);
       if (!mounted) return;
       setState(() {
-        _menuItems.insert(0, item);
-        _showAddDish = false;
-        _dishNameController.clear();
-        _dishDescController.clear();
-        _statusMessage = 'Added "$name" to live menu!';
+        _menuItems.removeWhere((item) => item['id'] == id);
+        _statusMessage = 'Menu item removed.';
       });
     } catch (e) {
       if (mounted) setState(() => _statusMessage = e.toString());
     } finally {
       if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _promptAddAddon(String itemId, String itemName) async {
+    final labelCtrl = TextEditingController();
+    final priceCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Add-on for $itemName'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: labelCtrl,
+              decoration: const InputDecoration(labelText: 'Add-on Label'),
+            ),
+            TextField(
+              controller: priceCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Price (LKR)'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+    final label = labelCtrl.text.trim();
+    final price = int.tryParse(priceCtrl.text.trim()) ?? -1;
+    labelCtrl.dispose();
+    priceCtrl.dispose();
+    if (ok == true && label.isNotEmpty && price >= 0) {
+      try {
+        await widget.apiClient.addMerchantAddon(
+          itemId: itemId,
+          label: label,
+          priceLKR: price,
+        );
+        await _loadMerchantData();
+        setState(() => _statusMessage = 'Add-on "$label" added.');
+      } catch (e) {
+        setState(() => _statusMessage = e.toString());
+      }
     }
   }
 
@@ -348,8 +605,72 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                             child: _subTabBtn(
                                 'menu', 'Menu (${_menuItems.length})'),
                           ),
+                          Expanded(
+                            child: _subTabBtn('settings', 'Settings'),
+                          ),
                         ],
                       ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: _restaurant!.approvalStatus == 'approved'
+                                ? const Color(0xFF166534)
+                                : const Color(0xFFB45309),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            'Approval: ${_restaurant!.approvalStatus.toUpperCase()}',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        Row(
+                          children: ['OPEN', 'CLOSED', 'TEMPORARILY_UNAVAILABLE']
+                              .map((st) {
+                            final active = _restaurant!.storeStatus == st;
+                            final label = st == 'TEMPORARILY_UNAVAILABLE'
+                                ? 'Paused'
+                                : st;
+                            return Padding(
+                              padding: const EdgeInsets.only(left: 4),
+                              child: InkWell(
+                                onTap: _isBusy
+                                    ? null
+                                    : () => _updateStoreStatus(st),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: active
+                                        ? AppTheme.foodYellow
+                                        : Colors.white12,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    label,
+                                    style: TextStyle(
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.bold,
+                                      color: active
+                                          ? AppTheme.slate950
+                                          : Colors.white70,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
                     ),
                   ],
                 ],
@@ -383,8 +704,10 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                   _buildOnboardingSection(),
                 ] else if (_subTab == 'orders') ...[
                   _buildOrdersSection(),
-                ] else ...[
+                ] else if (_subTab == 'menu') ...[
                   _buildMenuSection(),
+                ] else ...[
+                  _buildSettingsSection(),
                 ],
               ],
             ),
@@ -436,6 +759,20 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                 'Register New Restaurant',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900),
               ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _detectingGps ? null : _detectGpsForRestaurant,
+                icon: _detectingGps
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.my_location, size: 16),
+                label: Text(_gpsLat != null
+                    ? 'GPS Locked (${_gpsLat!.toStringAsFixed(4)}, ${_gpsLng!.toStringAsFixed(4)})'
+                    : 'Use Current GPS Location'),
+              ),
               const SizedBox(height: 10),
               TextField(
                 controller: _nameController,
@@ -448,7 +785,7 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
               TextField(
                 controller: _cityController,
                 decoration: const InputDecoration(
-                    labelText: 'City (Colombo, Kandy, Galle, Negombo)',
+                    labelText: 'City (auto-detected via GPS)',
                     border: OutlineInputBorder(),
                     isDense: true),
               ),
@@ -459,6 +796,41 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                     labelText: 'Street Address',
                     border: OutlineInputBorder(),
                     isDense: true),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _phoneController,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                    labelText: 'Contact Phone',
+                    border: OutlineInputBorder(),
+                    isDense: true),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _radiusController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                          labelText: 'Delivery Radius (km)',
+                          border: OutlineInputBorder(),
+                          isDense: true),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _minOrderController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                          labelText: 'Min Order (LKR)',
+                          border: OutlineInputBorder(),
+                          isDense: true),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 10),
               TextField(
@@ -530,6 +902,9 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
   }
 
   Widget _buildOrdersSection() {
+    final filteredOrders = _orderFilter == 'all'
+        ? _orders
+        : _orders.where((o) => o.status == _orderFilter).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -545,7 +920,31 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
             ),
           ],
         ),
-        if (_orders.isEmpty)
+        SizedBox(
+          height: 32,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            children: [
+              ('all', 'All'),
+              ('Confirmed', 'New'),
+              ('Preparing', 'Preparing'),
+              ('Ready for Pickup', 'Ready'),
+              ('Cancelled', 'Cancelled'),
+            ].map((entry) {
+              final active = _orderFilter == entry.$1;
+              return Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: ChoiceChip(
+                  label: Text(entry.$2, style: const TextStyle(fontSize: 11)),
+                  selected: active,
+                  onSelected: (_) => setState(() => _orderFilter = entry.$1),
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (filteredOrders.isEmpty)
           Container(
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
@@ -554,13 +953,13 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
               border: Border.all(color: AppTheme.slate200),
             ),
             child: const Text(
-              'No food orders yet. New customer orders appear here in real time.',
+              'No food orders in this status. New customer orders appear here in real time.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, color: AppTheme.slate500),
             ),
           )
         else
-          ..._orders.map((o) {
+          ...filteredOrders.map((o) {
             return Container(
               margin: const EdgeInsets.only(bottom: 12),
               padding: const EdgeInsets.all(14),
@@ -625,37 +1024,29 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                     ),
                   ],
                   const SizedBox(height: 10),
-                  if (o.status == 'Confirmed')
+                  if (o.status == 'Confirmed') ...[
                     Row(
                       children: [
-                        Expanded(
-                          flex: 2,
-                          child: ElevatedButton(
-                            onPressed: _isBusy
-                                ? null
-                                : () => _advanceOrderStatus(o.id, 'Preparing'),
-                            style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.foodGreen,
-                                foregroundColor: Colors.white),
-                            child: const Text('Accept & Start Preparing'),
-                          ),
+                        const Text(
+                          'Prep mins:',
+                          style: TextStyle(
+                              fontSize: 11, fontWeight: FontWeight.bold),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: _isBusy
-                                ? null
-                                : () => _advanceOrderStatus(o.id, 'Cancelled'),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.red,
-                              side: const BorderSide(color: Colors.red),
+                        const SizedBox(width: 6),
+                        for (final mins in [10, 15, 20, 30])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 4),
+                            child: ChoiceChip(
+                              label: Text('$mins',
+                                  style: const TextStyle(fontSize: 10)),
+                              selected: _selectedPrepMins == mins,
+                              onSelected: (_) =>
+                                  setState(() => _selectedPrepMins = mins),
                             ),
-                            child: const Text('Reject'),
                           ),
-                        ),
                       ],
-                    )
-                  else if (o.status == 'Preparing')
+                    ),
+                    const SizedBox(height: 8),
                     Row(
                       children: [
                         Expanded(
@@ -664,11 +1055,14 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                             onPressed: _isBusy
                                 ? null
                                 : () => _advanceOrderStatus(
-                                    o.id, 'Rider Assigned'),
+                                      o.id,
+                                      'Preparing',
+                                      estimatedPrepTimeMins: _selectedPrepMins,
+                                    ),
                             style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.primaryBlue,
+                                backgroundColor: AppTheme.foodGreen,
                                 foregroundColor: Colors.white),
-                            child: const Text('Ready · Dispatch Nearby Rider'),
+                            child: Text('Accept (${_selectedPrepMins}m prep)'),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -676,7 +1070,38 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                           child: OutlinedButton(
                             onPressed: _isBusy
                                 ? null
-                                : () => _advanceOrderStatus(o.id, 'Cancelled'),
+                                : () => _promptRejectOrder(o.id),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.red,
+                              side: const BorderSide(color: Colors.red),
+                            ),
+                            child: const Text('Reject'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ] else if (o.status == 'Preparing')
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: ElevatedButton(
+                            onPressed: _isBusy
+                                ? null
+                                : () => _advanceOrderStatus(
+                                    o.id, 'Ready for Pickup'),
+                            style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.primaryBlue,
+                                foregroundColor: Colors.white),
+                            child: const Text('Mark Ready for Pickup'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: _isBusy
+                                ? null
+                                : () => _promptRejectOrder(o.id),
                             style: OutlinedButton.styleFrom(
                               foregroundColor: Colors.red,
                               side: const BorderSide(color: Colors.red),
@@ -686,17 +1111,26 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                         ),
                       ],
                     )
-                  else if (o.status == 'Rider Assigned' ||
+                  else if (o.status == 'Ready for Pickup' ||
+                      o.status == 'Rider Assigned' ||
                       o.status == 'Arrived' ||
                       o.status == 'On the Way')
-                    ElevatedButton(
-                      onPressed: _isBusy
-                          ? null
-                          : () => _advanceOrderStatus(o.id, 'Delivered'),
-                      style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.darkNavy,
-                          foregroundColor: Colors.white),
-                      child: const Text('Mark Delivered'),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEFF6FF),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        o.driverOrRider != null
+                            ? 'Rider ${o.driverOrRider!.name} (${o.status}) handles pickup & delivery completion.'
+                            : 'Searching nearby rider for pickup (${o.status})...',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.primaryBlue,
+                        ),
+                      ),
                     ),
                 ],
               ),
@@ -716,7 +1150,22 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
             const Text('Menu Items',
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
             ElevatedButton.icon(
-              onPressed: () => setState(() => _showAddDish = !_showAddDish),
+              onPressed: () {
+                setState(() {
+                  if (_showAddDish) {
+                    _showAddDish = false;
+                    _editingDishId = null;
+                  } else {
+                    _editingDishId = null;
+                    _dishNameController.clear();
+                    _dishCategoryController.clear();
+                    _dishDescController.clear();
+                    _dishPriceController.clear();
+                    _dishPromoPriceController.clear();
+                    _showAddDish = true;
+                  }
+                });
+              },
               style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.foodGreen,
                   foregroundColor: Colors.white),
@@ -758,13 +1207,21 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                   decoration: const InputDecoration(
                       labelText: 'Price (LKR)', isDense: true),
                 ),
+                TextField(
+                  controller: _dishPromoPriceController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                      labelText: 'Promo Price (LKR, optional)', isDense: true),
+                ),
                 const SizedBox(height: 10),
                 ElevatedButton(
-                  onPressed: _isBusy ? null : _addMenuItem,
+                  onPressed: _isBusy ? null : _saveMenuItem,
                   style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.darkNavy,
                       foregroundColor: Colors.white),
-                  child: const Text('Save Dish to Menu'),
+                  child: Text(_editingDishId != null
+                      ? 'Update Dish'
+                      : 'Save Dish to Menu'),
                 ),
               ],
             ),
@@ -773,6 +1230,7 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
         const SizedBox(height: 10),
         ..._menuItems.map((item) {
           final isAvail = item['isAvailable'] as bool? ?? true;
+          final promo = (item['promoPriceLKR'] as num?)?.toInt();
           return Container(
             margin: const EdgeInsets.only(bottom: 8),
             padding: const EdgeInsets.all(12),
@@ -791,12 +1249,47 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                           style: const TextStyle(
                               fontSize: 13, fontWeight: FontWeight.bold)),
                       Text(
-                        '${item['category']} · LKR ${formatLKR((item['priceLKR'] as num?) ?? 0)}',
+                        '${item['category']} · LKR ${formatLKR((item['priceLKR'] as num?) ?? 0)}${promo != null ? " (Promo LKR ${formatLKR(promo)})" : ""}',
                         style: const TextStyle(
                             fontSize: 11, color: AppTheme.slate600),
                       ),
                     ],
                   ),
+                ),
+                IconButton(
+                  tooltip: 'Add Add-on',
+                  icon: const Icon(Icons.playlist_add, size: 18),
+                  onPressed: () => _promptAddAddon(
+                    item['id'] as String,
+                    item['name'] as String,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Edit Dish',
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  onPressed: () {
+                    setState(() {
+                      _editingDishId = item['id'] as String;
+                      _dishNameController.text = item['name'] as String? ?? '';
+                      _dishCategoryController.text =
+                          item['category'] as String? ?? '';
+                      _dishDescController.text =
+                          item['description'] as String? ?? '';
+                      _dishPriceController.text =
+                          '${item['priceLKR'] ?? ''}';
+                      _dishPromoPriceController.text =
+                          promo != null ? '$promo' : '';
+                      _showAddDish = true;
+                    });
+                  },
+                ),
+                IconButton(
+                  tooltip: 'Delete Dish',
+                  icon: const Icon(Icons.delete_outline,
+                      size: 18, color: Colors.red),
+                  onPressed: _isBusy
+                      ? null
+                      : () => _deleteMenuItem(item['id'] as String),
                 ),
                 Switch(
                   value: isAvail,
@@ -809,6 +1302,120 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
           );
         }),
       ],
+    );
+  }
+
+  Widget _buildSettingsSection() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppTheme.slate200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Restaurant Coverage & Operations',
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: _detectingGps ? null : _detectGpsForRestaurant,
+            icon: const Icon(Icons.my_location, size: 16),
+            label: Text(_gpsLat != null
+                ? 'Update GPS (${_gpsLat!.toStringAsFixed(4)}, ${_gpsLng!.toStringAsFixed(4)})'
+                : 'Detect Current GPS Coordinates'),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _addressController,
+            decoration: const InputDecoration(
+                labelText: 'Street Address',
+                border: OutlineInputBorder(),
+                isDense: true),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _cityController,
+            decoration: const InputDecoration(
+                labelText: 'City',
+                border: OutlineInputBorder(),
+                isDense: true),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _phoneController,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+                labelText: 'Contact Phone',
+                border: OutlineInputBorder(),
+                isDense: true),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _radiusController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                      labelText: 'Delivery Radius (km)',
+                      border: OutlineInputBorder(),
+                      isDense: true),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  controller: _minOrderController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                      labelText: 'Min Order (LKR)',
+                      border: OutlineInputBorder(),
+                      isDense: true),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _prepTimeController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                      labelText: 'Default Prep Time (mins)',
+                      border: OutlineInputBorder(),
+                      isDense: true),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  controller: _feeController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                      labelText: 'Delivery Fee (LKR)',
+                      border: OutlineInputBorder(),
+                      isDense: true),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ElevatedButton(
+            onPressed: _isBusy ? null : _saveRestaurantSettings,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.foodGreen,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Save Store Settings'),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -76,9 +76,6 @@ export function createApp() {
 
   app.use('/api/auth', authLimiter, authRouter);
   app.use('/api', apiLimiter);
-  app.use('/api', bootstrapRouter);
-  app.use('/api', profileRouter);
-  app.use('/api', ridesRouter);
   app.use('/api/driver', driverRouter);
   app.use('/api/merchant', merchantRouter);
   app.use('/api/foods', foodsRouter);
@@ -86,6 +83,9 @@ export function createApp() {
   app.use('/api/offers', offersRouter);
   app.use('/api/payments', paymentsRouter);
   app.use('/api/admin', adminRouter);
+  app.use('/api', bootstrapRouter);
+  app.use('/api', profileRouter);
+  app.use('/api', ridesRouter);
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'Endpoint not found' });

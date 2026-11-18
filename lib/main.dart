@@ -400,6 +400,22 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
           }
         });
       },
+      onNotificationNew: (notif) {
+        if (!mounted) return;
+        final title = notif['title'] as String?;
+        final body = notif['body'] as String?;
+        final message = [
+          if (title != null && title.isNotEmpty) title,
+          if (body != null && body.isNotEmpty) body,
+        ].join(' · ');
+        if (message.isNotEmpty) {
+          _showToast(message);
+        }
+        final bookingId = notif['bookingId'] as String?;
+        if (bookingId != null && bookingId.isNotEmpty) {
+          unawaited(_syncBookingsFromServer());
+        }
+      },
     );
   }
 
@@ -525,7 +541,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
     }
   }
 
-  void _handleAddToCart(CartItem newItem) {
+  void _applyCartItem(CartItem newItem) {
     setState(() {
       final existingIdx =
           _cart.indexWhere((i) => i.cartItemId == newItem.cartItemId);
@@ -536,6 +552,37 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
       }
     });
     _showToast('Added ${newItem.foodItem.name} (${newItem.portion}) to cart');
+  }
+
+  void _handleAddToCart(CartItem newItem) {
+    if (_cart.isNotEmpty && _cart.first.restaurantId != newItem.restaurantId) {
+      final existingRestaurant = _cart.first.restaurantName;
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Replace Cart Items?'),
+          content: Text(
+            'Your cart currently has items from $existingRestaurant. Clear cart and add ${newItem.foodItem.name} from ${newItem.restaurantName}?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Keep Existing'),
+            ),
+            FilledButton(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                setState(() => _cart.clear());
+                _applyCartItem(newItem);
+              },
+              child: const Text('Replace Cart'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    _applyCartItem(newItem);
   }
 
   void _handleUpdateCartQuantity(String cartItemId, int delta) {
@@ -570,26 +617,101 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
     required String deliveryAddress,
     required String paymentMethod,
     required List<CartItem> cartItems,
+    double? deliveryLat,
+    double? deliveryLng,
     String? promoCode,
+    String? idempotencyKey,
   }) async {
     final order = await _apiClient.placeFoodOrder(
       restaurantId: restaurantId,
       deliveryAddress: deliveryAddress,
-      deliveryLat: _currentLocation.lat,
-      deliveryLng: _currentLocation.lng,
+      deliveryLat: deliveryLat ?? _currentLocation.lat,
+      deliveryLng: deliveryLng ?? _currentLocation.lng,
       paymentMethod: paymentMethod,
       promoCode: promoCode,
       cartItems: cartItems,
+      idempotencyKey: idempotencyKey,
     );
     setState(() {
       _upsertBooking(order);
       _cart.clear();
     });
+    _socketService.subscribeToBooking(order.id);
     await _refreshSavingsAndProfile();
     _showToast(
-      'Order ${order.id} confirmed! +LKR ${order.savingsEarnedLKR} credited to Savings.',
+      'Order ${order.id} placed! +LKR ${order.savingsEarnedLKR} credited to Savings.',
     );
     return order;
+  }
+
+  Future<void> _handleReorderFood(ActivityBooking booking) async {
+    final rest = _restaurants
+        .where((r) => r.name == booking.title.split('(').first.trim())
+        .firstOrNull;
+    if (booking.foodLineItems.isEmpty) {
+      _handleOpenService(ActiveServiceView.foods, restaurantId: rest?.id);
+      return;
+    }
+    String? targetRestaurantId = rest?.id;
+    String targetRestaurantName =
+        rest?.name ?? booking.title.split('(').first.trim();
+    final rebuiltItems = <CartItem>[];
+    for (final line in booking.foodLineItems) {
+      final foodItemId = line['foodItemId'] as String?;
+      if (foodItemId == null) continue;
+      final match = _foodItems
+          .where((item) => item.id == foodItemId && item.isAvailable)
+          .firstOrNull;
+      if (match == null) continue;
+      targetRestaurantId ??= match.restaurantId;
+      final itemRest = _restaurants
+          .where((r) => r.id == match.restaurantId)
+          .firstOrNull;
+      if (itemRest != null) {
+        targetRestaurantName = itemRest.name;
+      }
+      final lineAddonNames = (line['addonNames'] as List<dynamic>? ?? [])
+          .map((e) => e.toString())
+          .toList();
+      final addons = match.availableAddons
+          .where((a) => lineAddonNames.contains(a.label))
+          .toList();
+      final addonSum = addons.fold<int>(0, (s, a) => s + a.priceLKR);
+      final portion = line['portion'] as String? ?? 'Regular';
+      final qty = (line['quantity'] as num?)?.toInt() ?? 1;
+      final base = portion == 'Large'
+          ? match.effectivePriceLKR + match.largePriceDeltaLKR
+          : match.effectivePriceLKR;
+      rebuiltItems.add(
+        CartItem(
+          cartItemId:
+              '${match.id}-$portion-Medium Spicy-${addons.map((a) => a.id).join(",")}',
+          foodItem: match,
+          restaurantId: match.restaurantId,
+          restaurantName: targetRestaurantName,
+          quantity: qty,
+          portion: portion,
+          spiceLevel: 'Medium Spicy',
+          selectedAddons: addons,
+          specialInstructions: '',
+          unitTotalLKR: base + addonSum,
+        ),
+      );
+    }
+    if (rebuiltItems.isNotEmpty) {
+      setState(() {
+        _cart
+          ..clear()
+          ..addAll(rebuiltItems);
+      });
+      _showToast('Added ${rebuiltItems.length} previous item(s) to cart.');
+    } else {
+      _showToast('Some previous items are currently unavailable.');
+    }
+    _handleOpenService(
+      ActiveServiceView.foods,
+      restaurantId: targetRestaurantId,
+    );
   }
 
   Future<void> _handleCancelBooking(String bookingId) async {
@@ -605,9 +727,17 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
     }
   }
 
-  Future<void> _handleRateBooking(String bookingId, int rating) async {
+  Future<void> _handleRateBooking(
+    String bookingId,
+    int rating, {
+    int? restaurantRating,
+  }) async {
     try {
-      final rated = await _apiClient.rateBooking(bookingId, rating);
+      final rated = await _apiClient.rateBooking(
+        bookingId,
+        rating,
+        restaurantRating: restaurantRating,
+      );
       setState(() {
         _upsertBooking(rated);
       });
@@ -976,6 +1106,8 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
         offers: _offers,
         currentLocation: _currentLocation,
         profile: profile,
+        apiClient: _apiClient,
+        locationService: _locationService,
         onAddToCart: _handleAddToCart,
         onUpdateCartQuantity: _handleUpdateCartQuantity,
         onClearCart: () => setState(() => _cart.clear()),
@@ -1096,6 +1228,8 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
             }
           },
           onRateBooking: _handleRateBooking,
+          onRateFoodBooking: _handleRateBooking,
+          onReorderFoodOrder: _handleReorderFood,
           onRefreshBookings: _syncBookingsFromServer,
           onBookNewService: (srv) => _handleOpenService(srv),
         );

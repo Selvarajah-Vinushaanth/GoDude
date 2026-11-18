@@ -430,12 +430,17 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
       `SELECT b.id
        FROM bookings b
        WHERE b.driver_id IS NULL
-         AND b.status = 'Searching'
+         AND (
+           b.status = 'Searching'
+           OR (b.service_type = 'Food Delivery' AND b.status IN ('Preparing', 'Ready for Pickup'))
+         )
          AND (b.vehicle_type IS NULL OR b.vehicle_type = $1)
-         AND b.created_at > NOW() - INTERVAL '1 hour'
+         AND b.created_at > NOW() - INTERVAL '2 hours'
          AND NOT EXISTS (
            SELECT 1 FROM ride_dispatches rd_any
-           WHERE rd_any.booking_id = b.id AND rd_any.status = 'offered'
+           WHERE rd_any.booking_id = b.id
+             AND rd_any.status = 'offered'
+             AND (rd_any.expires_at IS NULL OR rd_any.expires_at > NOW())
          )
          AND NOT EXISTS (
            SELECT 1 FROM ride_dispatches rd_self
@@ -448,37 +453,6 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
     for (const row of waitingRes.rows) {
       await dispatchNextDriverForBooking(row.id).catch(() => {});
     }
-
-    // Preserve Food Delivery offer attachment (compatible Food Delivery bookings have vehicle_type IS NULL)
-    await query(
-      `INSERT INTO ride_dispatches (booking_id, driver_id, distance_to_pickup_km, status)
-       SELECT b.id,
-              $1,
-              ROUND((ST_Distance(
-                ST_SetSRID(ST_MakePoint(b.pickup_lng, b.pickup_lat), 4326)::geography,
-                ST_SetSRID(ST_MakePoint($3::double precision, $2::double precision), 4326)::geography
-              ) / 1000.0)::numeric, 2),
-              'offered'
-       FROM bookings b
-       WHERE b.driver_id IS NULL
-         AND b.service_type = 'Food Delivery'
-         AND b.status IN ('Confirmed', 'Preparing', 'Ready for Pickup', 'Rider Assigned')
-         AND b.pickup_lat IS NOT NULL
-         AND b.pickup_lng IS NOT NULL
-         AND b.created_at > NOW() - INTERVAL '2 hours'
-         AND NOT EXISTS (
-           SELECT 1 FROM ride_dispatches rd2
-           WHERE rd2.booking_id = b.id AND rd2.driver_id = $1
-         )
-         AND NOT EXISTS (
-           SELECT 1 FROM ride_dispatches rd_other
-           WHERE rd_other.driver_id = $1
-             AND rd_other.status = 'offered'
-             AND rd_other.reserved_until IS NOT NULL
-         )
-       ON CONFLICT DO NOTHING`,
-      [driver.id, driver.current_lat, driver.current_lng]
-    );
   }
 
   const [offersRes, activeRes] = await Promise.all([
@@ -497,7 +471,7 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
          AND (b.vehicle_type IS NULL OR b.vehicle_type = $2)
          AND (
            b.status = 'Searching'
-           OR (b.service_type = 'Food Delivery' AND b.status IN ('Confirmed', 'Preparing', 'Ready for Pickup', 'Rider Assigned'))
+           OR (b.service_type = 'Food Delivery' AND b.status IN ('Preparing', 'Ready for Pickup'))
          )
        ORDER BY rd.offered_at DESC`,
       [driver.id, driver.vehicle_type]

@@ -5,40 +5,207 @@ import { query, withTransaction } from '../db/pool.js';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth.js';
 import { getBookingByIdForApi } from '../services/bookings.service.js';
 import { generateBookingRef, getSocketIo } from '../services/dispatch.service.js';
-import { computeRoute } from '../services/geo.service.js';
 import {
-  calculatePromoDiscount,
-  calculateSavingsAllocation,
-  isPromoOfferExpired,
-  PromoOfferRow,
-} from '../services/pricing.service.js';
+  discoverRestaurants,
+  validateAndPriceFoodOrder,
+} from '../services/food.service.js';
+import { notifyRestaurantOwner, notifyUser } from '../services/notification.service.js';
 
 export const foodsRouter = Router();
 
 foodsRouter.get('/restaurants', async (req, res) => {
-  const city = (req.query.city as string | undefined)?.trim();
-  const rows = await query(
-    city && city !== 'All'
-      ? 'SELECT * FROM restaurants WHERE is_open = TRUE AND city = $1 ORDER BY rating DESC, review_count DESC'
-      : 'SELECT * FROM restaurants WHERE is_open = TRUE ORDER BY rating DESC, review_count DESC',
-    city && city !== 'All' ? [city] : []
-  );
-  res.json({ restaurants: rows.rows });
+  try {
+    const city = (req.query.city as string | undefined)?.trim();
+    const latRaw = req.query.lat !== undefined ? Number(req.query.lat) : undefined;
+    const lngRaw = req.query.lng !== undefined ? Number(req.query.lng) : undefined;
+    const sortBy = (req.query.sortBy as string | undefined) as
+      | 'rating'
+      | 'distance'
+      | 'eta'
+      | undefined;
+    const includeUnavailable = req.query.includeClosed === 'true';
+
+    const restaurants = await discoverRestaurants({
+      lat: latRaw !== undefined && !Number.isNaN(latRaw) ? latRaw : undefined,
+      lng: lngRaw !== undefined && !Number.isNaN(lngRaw) ? lngRaw : undefined,
+      city,
+      sortBy,
+      includeUnavailable,
+    });
+    res.json({ restaurants });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to discover restaurants',
+    });
+  }
+});
+
+foodsRouter.get('/restaurants/:id/reviews', async (req, res) => {
+  const restaurantId = String(req.params.id);
+  const [restRes, revRes] = await Promise.all([
+    query<{
+      id: string;
+      name: string;
+      rating: string;
+      review_count: number;
+      delivery_time_mins: number;
+    }>(
+      `SELECT id, name, rating, review_count, delivery_time_mins
+       FROM restaurants WHERE id = $1 LIMIT 1`,
+      [restaurantId]
+    ),
+    query<{
+      booking_id: string;
+      customer_name: string;
+      rating: number;
+      review: string | null;
+      created_at: Date;
+    }>(
+      `SELECT b.id AS booking_id, u.full_name AS customer_name,
+              COALESCE(b.restaurant_rating, b.customer_rating) AS rating,
+              COALESCE(b.restaurant_review, b.customer_review) AS review,
+              b.updated_at AS created_at
+       FROM bookings b
+       JOIN users u ON u.id = b.customer_id
+       WHERE b.restaurant_id = $1
+         AND b.service_type = 'Food Delivery'
+         AND COALESCE(b.restaurant_rating, b.customer_rating) IS NOT NULL
+       ORDER BY b.updated_at DESC
+       LIMIT 30`,
+      [restaurantId]
+    ),
+  ]);
+
+  if (!restRes.rows[0]) {
+    res.status(404).json({ error: 'Restaurant not found' });
+    return;
+  }
+
+  res.json({
+    restaurantId,
+    name: restRes.rows[0].name,
+    averageRating: Number(restRes.rows[0].rating),
+    reviewCount: Number(restRes.rows[0].review_count),
+    reviews: revRes.rows.map((r) => ({
+      bookingId: r.booking_id,
+      customerName: r.customer_name,
+      rating: Number(r.rating),
+      review: r.review ?? '',
+      createdAt: new Date(r.created_at).toISOString(),
+    })),
+  });
 });
 
 foodsRouter.get('/items', async (req, res) => {
   const restaurantId = (req.query.restaurantId as string | undefined)?.trim();
-  const items = await query(
-    restaurantId
-      ? `SELECT fi.* FROM food_items fi
-         INNER JOIN restaurants r ON r.id = fi.restaurant_id
-         WHERE fi.restaurant_id = $1 AND fi.is_available = TRUE AND r.is_open = TRUE`
-      : `SELECT fi.* FROM food_items fi
-         INNER JOIN restaurants r ON r.id = fi.restaurant_id
-         WHERE fi.is_available = TRUE AND r.is_open = TRUE`,
-    restaurantId ? [restaurantId] : []
-  );
-  res.json({ foodItems: items.rows });
+  const [itemsRes, addonsRes] = await Promise.all([
+    query(
+      restaurantId
+        ? `SELECT fi.* FROM food_items fi
+           INNER JOIN restaurants r ON r.id = fi.restaurant_id
+           WHERE fi.restaurant_id = $1
+             AND fi.is_available = TRUE
+             AND fi.is_deleted = FALSE
+             AND r.approval_status = 'approved'
+             AND r.is_open = TRUE
+             AND r.store_status = 'OPEN'
+           ORDER BY fi.is_popular DESC, fi.name ASC`
+        : `SELECT fi.* FROM food_items fi
+           INNER JOIN restaurants r ON r.id = fi.restaurant_id
+           WHERE fi.is_available = TRUE
+             AND fi.is_deleted = FALSE
+             AND r.approval_status = 'approved'
+             AND r.is_open = TRUE
+             AND r.store_status = 'OPEN'
+           ORDER BY fi.is_popular DESC, fi.name ASC`,
+      restaurantId ? [restaurantId] : []
+    ),
+    query('SELECT * FROM food_addons WHERE is_available = TRUE'),
+  ]);
+
+  const addonsByItem = new Map<string, Array<{ id: string; label: string; priceLKR: number }>>();
+  for (const a of addonsRes.rows) {
+    const list = addonsByItem.get(a.food_item_id as string) ?? [];
+    list.push({
+      id: a.id as string,
+      label: a.label as string,
+      priceLKR: Number(a.price_lkr),
+    });
+    addonsByItem.set(a.food_item_id as string, list);
+  }
+
+  res.json({
+    foodItems: itemsRes.rows.map((f) => ({
+      id: f.id,
+      restaurantId: f.restaurant_id,
+      name: f.name,
+      category: f.category,
+      description: f.description,
+      priceLKR: Number(f.price_lkr),
+      promoPriceLKR:
+        f.promo_price_lkr !== null && f.promo_price_lkr !== undefined
+          ? Number(f.promo_price_lkr)
+          : null,
+      largePriceDeltaLKR: Number(f.large_price_delta_lkr),
+      isPopular: Boolean(f.is_popular),
+      isSpicy: Boolean(f.is_spicy),
+      prepTimeMins: Number(f.prep_time_mins),
+      calories: Number(f.calories),
+      illustrationType: f.illustration_type,
+      imageUrl: f.image_url ?? '',
+      minAddons: Number(f.min_addons ?? 0),
+      maxAddons: Number(f.max_addons ?? 10),
+      availableAddons: addonsByItem.get(f.id as string) ?? [],
+    })),
+  });
+});
+
+const orderItemSchema = z.object({
+  foodItemId: z.string().min(2),
+  quantity: z.number().int().min(1).max(30),
+  portion: z.enum(['Regular', 'Large']),
+  spiceLevel: z.string().min(2).max(40).optional().default('Medium Spicy'),
+  addonIds: z.array(z.string()).default([]),
+  specialInstructions: z.string().max(250).optional().default(''),
+});
+
+const estimateFoodSchema = z.object({
+  restaurantId: z.string().min(2),
+  deliveryLat: z.number().min(-90).max(90).optional(),
+  deliveryLng: z.number().min(-180).max(180).optional(),
+  promoCode: z.string().max(40).optional(),
+  items: z.array(orderItemSchema).min(1),
+});
+
+foodsRouter.post('/estimate', requireAuth, async (req, res) => {
+  try {
+    const data = estimateFoodSchema.parse(req.body);
+    const quote = await validateAndPriceFoodOrder({
+      restaurantId: data.restaurantId,
+      deliveryLat: data.deliveryLat,
+      deliveryLng: data.deliveryLng,
+      promoCode: data.promoCode,
+      items: data.items,
+    });
+
+    res.json({
+      restaurantId: quote.restaurant.id,
+      restaurantName: quote.restaurant.name,
+      subtotalLKR: quote.subtotalLKR,
+      discountLKR: quote.discountLKR,
+      deliveryFeeLKR: quote.deliveryFeeLKR,
+      serviceFeeLKR: quote.serviceFeeLKR,
+      finalPayableLKR: quote.finalPayableLKR,
+      savingsCreditLKR: quote.savingsCreditLKR,
+      distanceKm: quote.routeDistanceKm,
+      deliveryEtaMins: quote.deliveryEtaMins,
+      routePolyline: quote.routePolyline,
+    });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to calculate order estimate',
+    });
+  }
 });
 
 const orderSchema = z.object({
@@ -48,194 +215,118 @@ const orderSchema = z.object({
   deliveryLng: z.number().min(-180).max(180).optional(),
   paymentMethod: z.string().min(2).max(60),
   promoCode: z.string().max(40).optional(),
-  items: z
-    .array(
-      z.object({
-        foodItemId: z.string().min(2),
-        quantity: z.number().int().min(1).max(30),
-        portion: z.enum(['Regular', 'Large']),
-        spiceLevel: z.string().min(2).max(40),
-        addonIds: z.array(z.string()).default([]),
-        specialInstructions: z.string().max(250).optional().default(''),
-      })
-    )
-    .min(1),
+  idempotencyKey: z.string().min(8).max(120).optional(),
+  deferPaymentConfirmation: z.boolean().optional().default(false),
+  items: z.array(orderItemSchema).min(1),
 });
 
 foodsRouter.post('/orders', requireAuth, async (req: AuthenticatedRequest, res) => {
   try {
     const data = orderSchema.parse(req.body);
+    const headerIdem = req.header('idempotency-key')?.trim();
+    const idempotencyKey = data.idempotencyKey?.trim() || (headerIdem || null);
 
-    const bookingId = await withTransaction(async (client) => {
-      const restRes = await client.query<{
-        id: string;
-        name: string;
-        address: string;
-        lat: number;
-        lng: number;
-        delivery_fee_lkr: number;
-        delivery_time_mins: number;
-        distance_km: string;
-        is_open: boolean;
-      }>('SELECT * FROM restaurants WHERE id = $1', [data.restaurantId]);
-
-      const restaurant = restRes.rows[0];
-      if (!restaurant) {
-        throw new Error('Selected restaurant not found.');
+    if (idempotencyKey) {
+      const existingRes = await query<{ id: string }>(
+        `SELECT id FROM bookings
+         WHERE customer_id = $1 AND idempotency_key = $2
+         LIMIT 1`,
+        [req.user!.sub, idempotencyKey]
+      );
+      if (existingRes.rows[0]) {
+        const existingBooking = (await getBookingByIdForApi(existingRes.rows[0].id))!;
+        res.status(200).json({ booking: existingBooking, deduplicated: true });
+        return;
       }
-      if (!restaurant.is_open) {
-        throw new Error(`${restaurant.name} is currently closed for new orders.`);
-      }
+    }
 
-      let subtotalLKR = 0;
-      const itemsSummary: string[] = [];
-      const lineRecords: Array<{
-        foodItemId: string;
-        foodName: string;
-        quantity: number;
-        portion: 'Regular' | 'Large';
-        spiceLevel: string;
-        addons: Array<{ id: string; label: string; priceLKR: number }>;
-        specialInstructions: string;
-        unitTotalLKR: number;
-      }> = [];
+    const created = await withTransaction(async (client) => {
+      const quote = await validateAndPriceFoodOrder({
+        client,
+        restaurantId: data.restaurantId,
+        deliveryLat: data.deliveryLat,
+        deliveryLng: data.deliveryLng,
+        promoCode: data.promoCode,
+        items: data.items,
+      });
 
-      for (const item of data.items) {
-        const fRes = await client.query<{
-          id: string;
-          name: string;
-          price_lkr: number;
-          large_price_delta_lkr: number;
-        }>(
-          'SELECT id, name, price_lkr, large_price_delta_lkr FROM food_items WHERE id = $1 AND restaurant_id = $2',
-          [item.foodItemId, restaurant.id]
-        );
-        const food = fRes.rows[0];
-        if (!food) {
-          throw new Error(`Food item ${item.foodItemId} does not belong to ${restaurant.name}.`);
-        }
-
-        const addons: Array<{ id: string; label: string; priceLKR: number }> = [];
-        if (item.addonIds.length > 0) {
-          const aRes = await client.query<{
-            id: string;
-            label: string;
-            price_lkr: number;
-          }>(
-            'SELECT id, label, price_lkr FROM food_addons WHERE food_item_id = $1 AND id = ANY($2)',
-            [food.id, item.addonIds]
-          );
-          for (const a of aRes.rows) {
-            addons.push({
-              id: a.id,
-              label: a.label,
-              priceLKR: Number(a.price_lkr),
-            });
-          }
-        }
-
-        const unitTotalLKR =
-          Number(food.price_lkr) +
-          (item.portion === 'Large' ? Number(food.large_price_delta_lkr) : 0) +
-          addons.reduce((s, a) => s + a.priceLKR, 0);
-
-        subtotalLKR += unitTotalLKR * item.quantity;
-        itemsSummary.push(`${item.quantity}x ${food.name} (${item.portion})`);
-        lineRecords.push({
-          foodItemId: food.id,
-          foodName: food.name,
-          quantity: item.quantity,
-          portion: item.portion,
-          spiceLevel: item.spiceLevel,
-          addons,
-          specialInstructions: item.specialInstructions,
-          unitTotalLKR,
-        });
-      }
-
-      let promoOffer: PromoOfferRow | null = null;
-      if (data.promoCode?.trim()) {
-        const pRes = await client.query<PromoOfferRow>(
-          `SELECT id, promo_code, discount_label, min_spend_lkr, max_discount_lkr, valid_until
-           FROM promotional_offers
-           WHERE UPPER(promo_code) = UPPER($1)`,
-          [data.promoCode.trim()]
-        );
-        promoOffer = pRes.rows[0] ?? null;
-        if (!promoOffer) {
-          throw new Error(`Promo code "${data.promoCode.trim()}" is invalid.`);
-        }
-        if (isPromoOfferExpired(promoOffer.valid_until)) {
-          throw new Error(`Promo code "${promoOffer.promo_code}" has expired.`);
-        }
-        if (subtotalLKR < promoOffer.min_spend_lkr) {
-          throw new Error(
-            `Promo code "${promoOffer.promo_code}" requires a minimum spend of LKR ${promoOffer.min_spend_lkr}.`
-          );
-        }
-      }
-
-      const discountLKR = calculatePromoDiscount(subtotalLKR, promoOffer);
-      const netFoodLKR = Math.max(0, subtotalLKR - discountLKR);
-      const deliveryFeeLKR = Number(restaurant.delivery_fee_lkr);
-      const finalPayableLKR = netFoodLKR + deliveryFeeLKR;
-      const savings = calculateSavingsAllocation(netFoodLKR);
-
-      let routeDistanceKm = Number(restaurant.distance_km);
-      let routePolyline: Array<{ lat: number; lng: number }> = [];
-      if (data.deliveryLat !== undefined && data.deliveryLng !== undefined) {
-        const computed = await computeRoute(
-          Number(restaurant.lat),
-          Number(restaurant.lng),
-          data.deliveryLat,
-          data.deliveryLng
-        );
-        routeDistanceKm = computed.distanceKm;
-        routePolyline = computed.polyline;
-      }
+      const isCod = data.paymentMethod.toLowerCase().includes('cash');
+      const initialPaymentStatus = data.deferPaymentConfirmation
+        ? 'Payment Pending'
+        : isCod
+          ? 'Cash on Delivery (Pending)'
+          : 'Paid (Verified)';
+      const initialPaymentTxStatus = data.deferPaymentConfirmation
+        ? 'pending'
+        : 'verified';
 
       const newId = generateBookingRef('ORD');
+      const restaurant = quote.restaurant;
 
-      await client.query(
-        `INSERT INTO bookings (
-          id, customer_id, restaurant_id, service_type, booking_mode, title, subtitle,
-          status, progress_step, payment_method, payment_status,
-          pickup_address, pickup_lat, pickup_lng, destination_address, dest_lat, dest_lng,
-          route_polyline, subtotal_lkr, delivery_or_service_fee_lkr, discount_lkr, total_paid_lkr,
-          savings_earned_lkr, eta_mins, estimated_distance_km, items_summary
-        ) VALUES (
-          $1, $2, $3, 'Food Delivery', 'food', $4, $5,
-          'Confirmed', 1, $6, 'Paid (Verified)',
-          $7, $8, $9, $10, $11, $12,
-          $13::jsonb, $14, $15, $16, $17,
-          $18, $19, $20, $21::jsonb
-        )`,
-        [
-          newId,
-          req.user!.sub,
-          restaurant.id,
-          restaurant.name,
-          itemsSummary.slice(0, 2).join(', '),
-          data.paymentMethod,
-          restaurant.address,
-          restaurant.lat,
-          restaurant.lng,
-          data.deliveryAddress,
-          data.deliveryLat ?? null,
-          data.deliveryLng ?? null,
-          JSON.stringify(routePolyline),
-          subtotalLKR,
-          deliveryFeeLKR,
-          discountLKR,
-          finalPayableLKR,
-          savings.savingsCreditLKR,
-          restaurant.delivery_time_mins,
-          routeDistanceKm,
-          JSON.stringify(itemsSummary),
-        ]
-      );
+      try {
+        await client.query(
+          `INSERT INTO bookings (
+            id, customer_id, restaurant_id, service_type, booking_mode, title, subtitle,
+            status, progress_step, payment_method, payment_status,
+            pickup_address, pickup_lat, pickup_lng, destination_address, dest_lat, dest_lng,
+            route_polyline, subtotal_lkr, delivery_or_service_fee_lkr, service_fee_lkr,
+            discount_lkr, total_paid_lkr, savings_earned_lkr, eta_mins,
+            estimated_prep_mins, estimated_distance_km, items_summary, idempotency_key
+          ) VALUES (
+            $1, $2, $3, 'Food Delivery', 'food', $4, $5,
+            'Confirmed', 1, $6, $7,
+            $8, $9, $10, $11, $12, $13,
+            $14::jsonb, $15, $16, $17,
+            $18, $19, $20, $21,
+            $22, $23, $24::jsonb, $25
+          )`,
+          [
+            newId,
+            req.user!.sub,
+            restaurant.id,
+            restaurant.name,
+            quote.itemsSummary.slice(0, 2).join(', '),
+            data.paymentMethod,
+            initialPaymentStatus,
+            restaurant.address,
+            restaurant.lat,
+            restaurant.lng,
+            data.deliveryAddress,
+            data.deliveryLat ?? null,
+            data.deliveryLng ?? null,
+            JSON.stringify(quote.routePolyline),
+            quote.subtotalLKR,
+            quote.deliveryFeeLKR,
+            quote.serviceFeeLKR,
+            quote.discountLKR,
+            quote.finalPayableLKR,
+            quote.savingsCreditLKR,
+            quote.deliveryEtaMins,
+            Number(restaurant.prep_time_mins ?? restaurant.delivery_time_mins ?? 20),
+            quote.routeDistanceKm,
+            JSON.stringify(quote.itemsSummary),
+            idempotencyKey,
+          ]
+        );
+      } catch (insertErr: unknown) {
+        if (
+          idempotencyKey &&
+          typeof insertErr === 'object' &&
+          insertErr !== null &&
+          (insertErr as { code?: string }).code === '23505'
+        ) {
+          const dupRes = await client.query<{ id: string }>(
+            `SELECT id FROM bookings WHERE customer_id = $1 AND idempotency_key = $2 LIMIT 1`,
+            [req.user!.sub, idempotencyKey]
+          );
+          if (dupRes.rows[0]) {
+            return { id: dupRes.rows[0].id, deduplicated: true, restaurantName: restaurant.name };
+          }
+        }
+        throw insertErr;
+      }
 
-      for (const line of lineRecords) {
+      for (const line of quote.lineRecords) {
         await client.query(
           `INSERT INTO booking_food_items (
             booking_id, food_item_id, food_name, quantity, portion, spice_level,
@@ -257,35 +348,56 @@ foodsRouter.post('/orders', requireAuth, async (req: AuthenticatedRequest, res) 
 
       await client.query(
         `INSERT INTO payment_transactions (booking_id, user_id, method, amount_lkr, status, idempotency_key)
-         VALUES ($1, $2, $3, $4, 'verified', $5)`,
-        [newId, req.user!.sub, data.paymentMethod, finalPayableLKR, `pay-${newId}`]
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [newId, req.user!.sub, data.paymentMethod, quote.finalPayableLKR, initialPaymentTxStatus, `pay-${newId}`]
       );
 
-      if (savings.savingsCreditLKR > 0) {
+      if (quote.savingsCreditLKR > 0 && !data.deferPaymentConfirmation) {
         const savId = `SAV-${crypto.randomInt(100000, 999999)}`;
         await client.query(
           `INSERT INTO savings_transactions (
             id, user_id, type, title, reference_id, eligible_base_amount_lkr, amount_lkr, status
-          ) VALUES ($1, $2, 'credit_order', $3, $4, $5, $6, 'Completed')`,
+          ) VALUES ($1, $2, 'credit_order', $3, $4, $5, $6, 'Completed')
+          ON CONFLICT (reference_id, type, user_id) DO NOTHING`,
           [
             savId,
             req.user!.sub,
             `10% Savings · ${restaurant.name}`,
             newId,
-            savings.eligibleAmountLKR,
-            savings.savingsCreditLKR,
+            quote.savingsEligibleAmountLKR,
+            quote.savingsCreditLKR,
           ]
         );
       }
 
-      return newId;
+      return { id: newId, deduplicated: false, restaurantName: restaurant.name };
     });
 
-    const booking = (await getBookingByIdForApi(bookingId))!;
-    const io = getSocketIo();
-    io?.to(`user:${req.user!.sub}`).emit('booking:status:updated', booking);
-    io?.to(`restaurant:${data.restaurantId}`).emit('merchant:order:new', booking);
-    res.status(201).json({ booking });
+    const booking = (await getBookingByIdForApi(created.id))!;
+    if (!created.deduplicated) {
+      const io = getSocketIo();
+      io?.to(`user:${req.user!.sub}`).emit('booking:status:updated', booking);
+      io?.to(`restaurant:${data.restaurantId}`).emit('merchant:order:new', booking);
+      void notifyUser({
+        userId: req.user!.sub,
+        bookingId: booking.id,
+        roleTarget: 'customer',
+        eventType: 'order_placed',
+        title: 'Order Placed',
+        body: `Your order ${booking.id} was sent to ${created.restaurantName}.`,
+      });
+      void notifyRestaurantOwner({
+        restaurantId: data.restaurantId,
+        bookingId: booking.id,
+        eventType: 'merchant_new_order',
+        title: 'New Food Order Received',
+        body: `Order ${booking.id} · ${booking.subtitle} (LKR ${booking.totalPaidLKR})`,
+      });
+    }
+    res.status(created.deduplicated ? 200 : 201).json({
+      booking,
+      deduplicated: created.deduplicated,
+    });
   } catch (err) {
     res.status(400).json({
       error: err instanceof Error ? err.message : 'Failed to place food order',

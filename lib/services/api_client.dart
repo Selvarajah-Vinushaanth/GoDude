@@ -558,6 +558,7 @@ class ApiClient {
     String bookingId,
     int rating, {
     String? review,
+    int? restaurantRating,
   }) async {
     final res = await _request(
       'POST',
@@ -565,6 +566,7 @@ class ApiClient {
       body: {
         'rating': rating,
         if (review != null && review.isNotEmpty) 'review': review,
+        'restaurantRating': ?restaurantRating,
       },
     );
     return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
@@ -666,6 +668,61 @@ class ApiClient {
   }
 
   // ==================== GODUDE EATS ====================
+  Future<List<Restaurant>> fetchDiscoverableRestaurants({
+    double? lat,
+    double? lng,
+    String? sortBy,
+    bool includeClosed = false,
+  }) async {
+    final params = <String>[];
+    if (lat != null && lng != null) {
+      params.add('lat=$lat');
+      params.add('lng=$lng');
+    }
+    if (sortBy != null && sortBy.isNotEmpty) {
+      params.add('sortBy=$sortBy');
+    }
+    if (includeClosed) {
+      params.add('includeClosed=true');
+    }
+    final qs = params.isEmpty ? '' : '?${params.join('&')}';
+    final res = await _request('GET', '/api/foods/restaurants$qs');
+    return (res['restaurants'] as List<dynamic>? ?? [])
+        .map((e) => Restaurant.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
+  Future<Map<String, dynamic>> estimateFoodOrder({
+    required String restaurantId,
+    double? deliveryLat,
+    double? deliveryLng,
+    String? promoCode,
+    required List<CartItem> cartItems,
+  }) async {
+    return _request(
+      'POST',
+      '/api/foods/estimate',
+      body: {
+        'restaurantId': restaurantId,
+        'deliveryLat': ?deliveryLat,
+        'deliveryLng': ?deliveryLng,
+        if (promoCode != null && promoCode.isNotEmpty) 'promoCode': promoCode,
+        'items': cartItems
+            .map(
+              (c) => {
+                'foodItemId': c.foodItem.id,
+                'quantity': c.quantity,
+                'portion': c.portion,
+                'spiceLevel': c.spiceLevel,
+                'addonIds': c.selectedAddons.map((a) => a.id).toList(),
+                'specialInstructions': c.specialInstructions,
+              },
+            )
+            .toList(),
+      },
+    );
+  }
+
   Future<ActivityBooking> placeFoodOrder({
     required String restaurantId,
     required String deliveryAddress,
@@ -673,6 +730,7 @@ class ApiClient {
     double? deliveryLng,
     required String paymentMethod,
     String? promoCode,
+    String? idempotencyKey,
     required List<CartItem> cartItems,
   }) async {
     final res = await _request(
@@ -685,6 +743,8 @@ class ApiClient {
         'deliveryLng': ?deliveryLng,
         'paymentMethod': paymentMethod,
         if (promoCode != null && promoCode.isNotEmpty) 'promoCode': promoCode,
+        if (idempotencyKey != null && idempotencyKey.isNotEmpty)
+          'idempotencyKey': idempotencyKey,
         'items': cartItems
             .map(
               (c) => {
@@ -766,8 +826,14 @@ class ApiClient {
     String? tagline,
     String? city,
     String? address,
+    double? lat,
+    double? lng,
     int? deliveryTimeMins,
+    int? prepTimeMins,
     int? deliveryFeeLKR,
+    double? deliveryRadiusKm,
+    int? minOrderLKR,
+    String? contactPhone,
   }) async {
     final res = await _request(
       'POST',
@@ -778,8 +844,14 @@ class ApiClient {
         'tagline': ?tagline,
         'city': ?city,
         'address': ?address,
+        'lat': ?lat,
+        'lng': ?lng,
         'deliveryTimeMins': ?deliveryTimeMins,
+        'prepTimeMins': ?prepTimeMins,
         'deliveryFeeLKR': ?deliveryFeeLKR,
+        'deliveryRadiusKm': ?deliveryRadiusKm,
+        'minOrderLKR': ?minOrderLKR,
+        'contactPhone': ?contactPhone,
       },
     );
     return Restaurant.fromJson(res['restaurant'] as Map<String, dynamic>);
@@ -787,8 +859,17 @@ class ApiClient {
 
   Future<Restaurant> updateMerchantRestaurant({
     bool? isOpen,
+    String? storeStatus,
     int? deliveryTimeMins,
+    int? prepTimeMins,
     int? deliveryFeeLKR,
+    double? deliveryRadiusKm,
+    int? minOrderLKR,
+    String? contactPhone,
+    double? lat,
+    double? lng,
+    String? address,
+    String? city,
     String? featuredPromo,
   }) async {
     final res = await _request(
@@ -796,8 +877,17 @@ class ApiClient {
       '/api/merchant/restaurant',
       body: {
         'isOpen': ?isOpen,
+        'storeStatus': ?storeStatus,
         'deliveryTimeMins': ?deliveryTimeMins,
+        'prepTimeMins': ?prepTimeMins,
         'deliveryFeeLKR': ?deliveryFeeLKR,
+        'deliveryRadiusKm': ?deliveryRadiusKm,
+        'minOrderLKR': ?minOrderLKR,
+        'contactPhone': ?contactPhone,
+        'lat': ?lat,
+        'lng': ?lng,
+        'address': ?address,
+        'city': ?city,
         'featuredPromo': ?featuredPromo,
       },
     );
@@ -816,7 +906,9 @@ class ApiClient {
     required String category,
     required String description,
     required int priceLKR,
+    int? promoPriceLKR,
     int largePriceDeltaLKR = 350,
+    int prepTimeMins = 15,
     bool isSpicy = false,
   }) async {
     final res = await _request(
@@ -827,11 +919,70 @@ class ApiClient {
         'category': category,
         'description': description,
         'priceLKR': priceLKR,
+        if (promoPriceLKR != null && promoPriceLKR > 0)
+          'promoPriceLKR': promoPriceLKR,
         'largePriceDeltaLKR': largePriceDeltaLKR,
+        'prepTimeMins': prepTimeMins,
         'isSpicy': isSpicy,
       },
     );
     return Map<String, dynamic>.from(res['item'] as Map);
+  }
+
+  Future<Map<String, dynamic>> updateMerchantMenuItem(
+    String itemId, {
+    String? name,
+    String? category,
+    String? description,
+    int? priceLKR,
+    int? promoPriceLKR,
+    bool clearPromoPrice = false,
+    int? largePriceDeltaLKR,
+    int? prepTimeMins,
+    bool? isSpicy,
+    bool? isAvailable,
+  }) async {
+    final res = await _request(
+      'PATCH',
+      '/api/merchant/menu/$itemId',
+      body: {
+        'name': ?name,
+        'category': ?category,
+        'description': ?description,
+        'priceLKR': ?priceLKR,
+        if (clearPromoPrice)
+          'promoPriceLKR': null
+        else
+          'promoPriceLKR': ?promoPriceLKR,
+        'largePriceDeltaLKR': ?largePriceDeltaLKR,
+        'prepTimeMins': ?prepTimeMins,
+        'isSpicy': ?isSpicy,
+        'isAvailable': ?isAvailable,
+      },
+    );
+    return Map<String, dynamic>.from(res['item'] as Map);
+  }
+
+  Future<void> deleteMerchantMenuItem(String itemId) async {
+    await _request('DELETE', '/api/merchant/menu/$itemId');
+  }
+
+  Future<Map<String, dynamic>> addMerchantAddon({
+    required String itemId,
+    required String label,
+    required int priceLKR,
+    String groupName = 'Extras',
+  }) async {
+    final res = await _request(
+      'POST',
+      '/api/merchant/menu/$itemId/addons',
+      body: {
+        'label': label,
+        'priceLKR': priceLKR,
+        'groupName': groupName,
+      },
+    );
+    return Map<String, dynamic>.from(res['addon'] as Map);
   }
 
   Future<void> toggleMenuItemAvailability(
@@ -845,8 +996,11 @@ class ApiClient {
     );
   }
 
-  Future<List<ActivityBooking>> fetchMerchantOrders() async {
-    final res = await _request('GET', '/api/merchant/orders');
+  Future<List<ActivityBooking>> fetchMerchantOrders({String? status}) async {
+    final path = status != null && status.isNotEmpty
+        ? '/api/merchant/orders?status=${Uri.encodeQueryComponent(status)}'
+        : '/api/merchant/orders';
+    final res = await _request('GET', path);
     return (res['orders'] as List<dynamic>? ?? [])
         .map((e) => ActivityBooking.fromJson(e as Map<String, dynamic>))
         .toList();
@@ -854,14 +1008,28 @@ class ApiClient {
 
   Future<ActivityBooking> updateMerchantOrderStatus(
     String bookingId,
-    String status,
-  ) async {
+    String status, {
+    int? estimatedPrepTimeMins,
+    String? rejectionReason,
+  }) async {
     final res = await _request(
       'POST',
       '/api/merchant/orders/$bookingId/status',
-      body: {'status': status},
+      body: {
+        'status': status,
+        'estimatedPrepTimeMins': ?estimatedPrepTimeMins,
+        if (rejectionReason != null && rejectionReason.isNotEmpty)
+          'rejectionReason': rejectionReason,
+      },
     );
     return ActivityBooking.fromJson(res['order'] as Map<String, dynamic>);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchNotifications() async {
+    final res = await _request('GET', '/api/me/notifications');
+    return (res['notifications'] as List<dynamic>? ?? [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
   }
 
   // ==================== LOCATION SEARCH & REVERSE GEOCODE ====================

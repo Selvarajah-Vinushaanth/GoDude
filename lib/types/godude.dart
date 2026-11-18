@@ -210,13 +210,23 @@ class FoodItem {
   final String category;
   final String description;
   final int priceLKR;
+  final int? promoPriceLKR;
   final int largePriceDeltaLKR;
   final bool isPopular;
   final bool isSpicy;
+  final bool isAvailable;
   final int prepTimeMins;
   final int calories;
   final String illustrationType;
+  final String imageUrl;
+  final int minAddons;
+  final int maxAddons;
   final List<FoodCustomizationOption> availableAddons;
+
+  int get effectivePriceLKR =>
+      (promoPriceLKR != null && promoPriceLKR! > 0 && promoPriceLKR! < priceLKR)
+          ? promoPriceLKR!
+          : priceLKR;
 
   const FoodItem({
     required this.id,
@@ -225,12 +235,17 @@ class FoodItem {
     required this.category,
     required this.description,
     required this.priceLKR,
+    this.promoPriceLKR,
     required this.largePriceDeltaLKR,
     this.isPopular = false,
     this.isSpicy = false,
+    this.isAvailable = true,
     required this.prepTimeMins,
     required this.calories,
     required this.illustrationType,
+    this.imageUrl = '',
+    this.minAddons = 0,
+    this.maxAddons = 10,
     required this.availableAddons,
   });
 
@@ -241,12 +256,17 @@ class FoodItem {
         'category': category,
         'description': description,
         'priceLKR': priceLKR,
+        'promoPriceLKR': promoPriceLKR,
         'largePriceDeltaLKR': largePriceDeltaLKR,
         'isPopular': isPopular,
         'isSpicy': isSpicy,
+        'isAvailable': isAvailable,
         'prepTimeMins': prepTimeMins,
         'calories': calories,
         'illustrationType': illustrationType,
+        'imageUrl': imageUrl,
+        'minAddons': minAddons,
+        'maxAddons': maxAddons,
         'availableAddons': availableAddons.map((a) => a.toJson()).toList(),
       };
 
@@ -257,12 +277,17 @@ class FoodItem {
         category: json['category'] as String,
         description: json['description'] as String,
         priceLKR: (json['priceLKR'] as num).toInt(),
+        promoPriceLKR: (json['promoPriceLKR'] as num?)?.toInt(),
         largePriceDeltaLKR: (json['largePriceDeltaLKR'] as num).toInt(),
         isPopular: json['isPopular'] as bool? ?? false,
         isSpicy: json['isSpicy'] as bool? ?? false,
+        isAvailable: json['isAvailable'] as bool? ?? true,
         prepTimeMins: (json['prepTimeMins'] as num).toInt(),
         calories: (json['calories'] as num).toInt(),
         illustrationType: json['illustrationType'] as String,
+        imageUrl: json['imageUrl'] as String? ?? '',
+        minAddons: (json['minAddons'] as num?)?.toInt() ?? 0,
+        maxAddons: (json['maxAddons'] as num?)?.toInt() ?? 10,
         availableAddons: (json['availableAddons'] as List<dynamic>? ?? [])
             .map((e) =>
                 FoodCustomizationOption.fromJson(e as Map<String, dynamic>))
@@ -276,12 +301,21 @@ class Restaurant {
   final String tagline;
   final String city;
   final String address;
+  final double? lat;
+  final double? lng;
   final double rating;
   final int reviewCount;
   final int deliveryTimeMins;
   final int deliveryFeeLKR;
   final double distanceKm;
   final bool isOpen;
+  final String storeStatus;
+  final String approvalStatus;
+  final double deliveryRadiusKm;
+  final int minOrderLKR;
+  final int prepTimeMins;
+  final String contactPhone;
+  final String? rejectionReason;
   final String? featuredPromo;
   final List<String> cuisineTags;
   final String bannerColor;
@@ -293,12 +327,21 @@ class Restaurant {
     required this.tagline,
     required this.city,
     required this.address,
+    this.lat,
+    this.lng,
     required this.rating,
     required this.reviewCount,
     required this.deliveryTimeMins,
     required this.deliveryFeeLKR,
     required this.distanceKm,
     required this.isOpen,
+    this.storeStatus = 'OPEN',
+    this.approvalStatus = 'approved',
+    this.deliveryRadiusKm = 10.0,
+    this.minOrderLKR = 0,
+    this.prepTimeMins = 25,
+    this.contactPhone = '',
+    this.rejectionReason,
     this.featuredPromo,
     required this.cuisineTags,
     required this.bannerColor,
@@ -311,12 +354,21 @@ class Restaurant {
         'tagline': tagline,
         'city': city,
         'address': address,
+        'lat': lat,
+        'lng': lng,
         'rating': rating,
         'reviewCount': reviewCount,
         'deliveryTimeMins': deliveryTimeMins,
         'deliveryFeeLKR': deliveryFeeLKR,
         'distanceKm': distanceKm,
         'isOpen': isOpen,
+        'storeStatus': storeStatus,
+        'approvalStatus': approvalStatus,
+        'deliveryRadiusKm': deliveryRadiusKm,
+        'minOrderLKR': minOrderLKR,
+        'prepTimeMins': prepTimeMins,
+        'contactPhone': contactPhone,
+        'rejectionReason': rejectionReason,
         'featuredPromo': featuredPromo,
         'cuisineTags': cuisineTags,
         'bannerColor': bannerColor,
@@ -329,12 +381,22 @@ class Restaurant {
         tagline: json['tagline'] as String,
         city: json['city'] as String,
         address: json['address'] as String,
+        lat: (json['lat'] as num?)?.toDouble(),
+        lng: (json['lng'] as num?)?.toDouble(),
         rating: (json['rating'] as num).toDouble(),
         reviewCount: (json['reviewCount'] as num).toInt(),
         deliveryTimeMins: (json['deliveryTimeMins'] as num).toInt(),
         deliveryFeeLKR: (json['deliveryFeeLKR'] as num).toInt(),
         distanceKm: (json['distanceKm'] as num).toDouble(),
         isOpen: json['isOpen'] as bool? ?? true,
+        storeStatus: json['storeStatus'] as String? ?? 'OPEN',
+        approvalStatus: json['approvalStatus'] as String? ?? 'approved',
+        deliveryRadiusKm:
+            (json['deliveryRadiusKm'] as num?)?.toDouble() ?? 10.0,
+        minOrderLKR: (json['minOrderLKR'] as num?)?.toInt() ?? 0,
+        prepTimeMins: (json['prepTimeMins'] as num?)?.toInt() ?? 25,
+        contactPhone: json['contactPhone'] as String? ?? '',
+        rejectionReason: json['rejectionReason'] as String?,
         featuredPromo: json['featuredPromo'] as String?,
         cuisineTags: (json['cuisineTags'] as List<dynamic>?)
                 ?.map((e) => e.toString())
@@ -517,8 +579,12 @@ class ActivityBooking {
   int elapsedSeconds;
   DriverOrRider? driverOrRider;
   final List<String>? itemsSummary;
+  final List<Map<String, dynamic>> foodLineItems;
   int progressStep;
   int? customerRating;
+  int? restaurantRating;
+  int serviceFeeLKR;
+  int estimatedPrepMins;
   double? searchRadiusKm;
   String? noDriverReason;
 
@@ -551,8 +617,12 @@ class ActivityBooking {
     this.elapsedSeconds = 0,
     this.driverOrRider,
     this.itemsSummary,
+    this.foodLineItems = const [],
     required this.progressStep,
     this.customerRating,
+    this.restaurantRating,
+    this.serviceFeeLKR = 0,
+    this.estimatedPrepMins = 20,
     this.searchRadiusKm,
     this.noDriverReason,
   });
@@ -629,8 +699,14 @@ class ActivityBooking {
         itemsSummary: (json['itemsSummary'] as List<dynamic>?)
             ?.map((e) => e.toString())
             .toList(),
+        foodLineItems: (json['foodLineItems'] as List<dynamic>? ?? [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList(),
         progressStep: (json['progressStep'] as num?)?.toInt() ?? 1,
         customerRating: (json['customerRating'] as num?)?.toInt(),
+        restaurantRating: (json['restaurantRating'] as num?)?.toInt(),
+        serviceFeeLKR: (json['serviceFeeLKR'] as num?)?.toInt() ?? 0,
+        estimatedPrepMins: (json['estimatedPrepMins'] as num?)?.toInt() ?? 20,
         searchRadiusKm: (json['searchRadiusKm'] as num?)?.toDouble(),
         noDriverReason: json['noDriverReason'] as String?,
       );

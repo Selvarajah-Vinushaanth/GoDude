@@ -215,4 +215,23 @@ void main() {
     expect(const GpsFix(lat: 0.0, lng: 0.0).isValidCoordinate, false);
     expect(const GpsFix(lat: 95.0, lng: 80.0).isValidCoordinate, false);
   });
+
+  test('FoodItem.effectivePriceLKR uses valid promoPriceLKR in pricing calculation', () {
+    const promoFood = FoodItem(
+      id: 'f-promo',
+      restaurantId: 'r1',
+      name: 'Promo Lamprais',
+      category: 'Rice & Curry',
+      description: 'Special banana leaf lamprais',
+      priceLKR: 1500,
+      promoPriceLKR: 1200,
+      largePriceDeltaLKR: 300,
+      prepTimeMins: 20,
+      calories: 700,
+      illustrationType: 'kottu',
+      availableAddons: [],
+    );
+    expect(promoFood.effectivePriceLKR, 1200);
+    expect(calculateCustomizedFoodUnitPrice(promoFood, 'Large', [150]), 1650);
+  });
 }

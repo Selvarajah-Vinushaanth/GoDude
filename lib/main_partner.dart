@@ -219,6 +219,24 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
         });
         _showToast('New GoDude Eats Order ${order.id} received!');
       },
+      onMerchantOrderUpdated: (raw) {
+        final order = ActivityBooking.fromJson(raw);
+        if (!mounted) return;
+        setState(() {
+          _incomingRestaurantOrders.removeWhere((o) => o.id == order.id);
+          _incomingRestaurantOrders.insert(0, order);
+        });
+      },
+      onNotificationNew: (notif) {
+        if (!mounted) return;
+        final title = notif['title'] as String?;
+        final body = notif['body'] as String?;
+        final msg = [
+          if (title != null && title.isNotEmpty) title,
+          if (body != null && body.isNotEmpty) body,
+        ].join(' · ');
+        if (msg.isNotEmpty) _showToast(msg);
+      },
       onBookingStatusUpdated: (raw) {
         final updated = ActivityBooking.fromJson(raw);
         if (!mounted) return;
@@ -488,6 +506,7 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
         _canAccessRestaurant
             ? RestaurantModeView(
                 apiClient: _apiClient,
+                locationService: _locationService,
                 liveIncomingOrders: _incomingRestaurantOrders,
               )
             : const SizedBox.shrink(),

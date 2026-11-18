@@ -17,6 +17,8 @@ class SocketService {
     void Function(Map<String, dynamic> offer)? onDriverRideOffer,
     void Function(Map<String, dynamic> closed)? onDriverRideOfferClosed,
     void Function(Map<String, dynamic> order)? onMerchantOrderNew,
+    void Function(Map<String, dynamic> order)? onMerchantOrderUpdated,
+    void Function(Map<String, dynamic> notification)? onNotificationNew,
     void Function(Map<String, dynamic> event)? onCatalogUpdated,
     void Function(bool connected)? onConnectionChanged,
   }) {
@@ -81,6 +83,18 @@ class SocketService {
     socket.on('merchant:order:new', (data) {
       if (data is Map) {
         onMerchantOrderNew?.call(Map<String, dynamic>.from(data));
+      }
+    });
+
+    socket.on('merchant:order:updated', (data) {
+      if (data is Map) {
+        onMerchantOrderUpdated?.call(Map<String, dynamic>.from(data));
+      }
+    });
+
+    socket.on('notification:new', (data) {
+      if (data is Map) {
+        onNotificationNew?.call(Map<String, dynamic>.from(data));
       }
     });
 

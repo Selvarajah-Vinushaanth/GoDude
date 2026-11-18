@@ -10,6 +10,7 @@ import {
   recordTripGpsPoint,
   registerSocketIo,
 } from '../services/dispatch.service.js';
+import { registerNotificationIo } from '../services/notification.service.js';
 import {
   assertValidGpsCoordinates,
   findNearbyDrivers,
@@ -272,5 +273,6 @@ export async function createSocketServer(httpServer: HttpServer): Promise<Socket
   });
 
   registerSocketIo(io);
+  registerNotificationIo(io);
   return io;
 }

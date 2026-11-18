@@ -4,8 +4,16 @@ import { z } from 'zod';
 import { query, withTransaction } from '../db/pool.js';
 import { AuthenticatedRequest, requireAuth, requireRole } from '../middleware/auth.js';
 import { getBookingByIdForApi } from '../services/bookings.service.js';
-import { getSocketIo } from '../services/dispatch.service.js';
-import { findNearbyDrivers } from '../services/geo.service.js';
+import {
+  dispatchNextDriverForBooking,
+  getSocketIo,
+} from '../services/dispatch.service.js';
+import { mapRestaurantForApi, RestaurantRow } from '../services/food.service.js';
+import {
+  assertValidGpsCoordinates,
+  reverseGeocodeSriLanka,
+} from '../services/geo.service.js';
+import { notifyUser } from '../services/notification.service.js';
 
 export const merchantRouter = Router();
 merchantRouter.use(requireAuth, requireRole('merchant', 'partner', 'admin'));
@@ -19,36 +27,14 @@ function formatMerchantError(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
 }
 
-function mapRestaurantRow(r: Record<string, unknown>) {
-  return {
-    id: r.id,
-    name: r.name,
-    tagline: r.tagline,
-    city: r.city,
-    address: r.address,
-    lat: Number(r.lat),
-    lng: Number(r.lng),
-    rating: Number(r.rating),
-    reviewCount: Number(r.review_count),
-    deliveryTimeMins: Number(r.delivery_time_mins),
-    deliveryFeeLKR: Number(r.delivery_fee_lkr),
-    distanceKm: Number(r.distance_km),
-    isOpen: Boolean(r.is_open),
-    featuredPromo: r.featured_promo,
-    cuisineTags: r.cuisine_tags ?? [],
-    bannerColor: r.banner_color,
-    illustrationType: r.illustration_type,
-  };
-}
-
 merchantRouter.get('/restaurant', async (req: AuthenticatedRequest, res) => {
-  const owned = await query(
+  const owned = await query<RestaurantRow>(
     'SELECT * FROM restaurants WHERE owner_user_id = $1 LIMIT 1',
     [req.user!.sub]
   );
 
   if (owned.rows[0]) {
-    res.json({ restaurant: mapRestaurantRow(owned.rows[0]) });
+    res.json({ restaurant: mapRestaurantForApi(owned.rows[0]) });
     return;
   }
 
@@ -61,22 +47,64 @@ merchantRouter.get('/restaurant', async (req: AuthenticatedRequest, res) => {
   });
 });
 
+const operatingHoursSchema = z
+  .object({
+    open: z.string().regex(/^\d{2}:\d{2}$/),
+    close: z.string().regex(/^\d{2}:\d{2}$/),
+    timezone: z.string().optional().default('Asia/Colombo'),
+    days: z.array(z.number().int().min(0).max(6)).optional(),
+  })
+  .optional();
+
 const registerRestaurantSchema = z.object({
   claimRestaurantId: z.string().optional(),
-  name: z.string().trim().min(2, 'Restaurant name must be at least 2 characters').max(120).optional(),
+  name: z
+    .string()
+    .trim()
+    .min(2, 'Restaurant name must be at least 2 characters')
+    .max(120)
+    .optional(),
   tagline: z.string().trim().max(200).optional().default(''),
-  city: z.string().trim().max(80).optional().default('Colombo'),
-  address: z.string().trim().min(2, 'Enter restaurant address').max(250).optional(),
+  city: z.string().trim().max(80).optional(),
+  address: z.string().trim().max(250).optional(),
   lat: z.number().min(-90).max(90).optional(),
   lng: z.number().min(-180).max(180).optional(),
   deliveryTimeMins: z.number().int().min(10).max(90).optional(),
   deliveryFeeLKR: z.number().int().min(0).max(1500).optional(),
+  deliveryRadiusKm: z.number().min(1).max(30).optional().default(10),
+  minOrderLKR: z.number().int().min(0).max(20000).optional().default(0),
+  prepTimeMins: z.number().int().min(5).max(90).optional().default(20),
+  contactPhone: z.string().trim().max(30).optional().default(''),
+  logoUrl: z.string().max(400).optional().default(''),
+  coverUrl: z.string().max(400).optional().default(''),
+  operatingHours: operatingHoursSchema,
   cuisineTags: z.array(z.string()).optional(),
 });
 
 merchantRouter.post('/restaurant', async (req: AuthenticatedRequest, res) => {
   try {
     const data = registerRestaurantSchema.parse(req.body);
+
+    let resolvedLat = data.lat;
+    let resolvedLng = data.lng;
+    let resolvedCity = data.city?.trim();
+    let resolvedAddress = data.address?.trim();
+
+    if (resolvedLat !== undefined || resolvedLng !== undefined) {
+      if (resolvedLat === undefined || resolvedLng === undefined) {
+        throw new Error('Both lat and lng are required together.');
+      }
+      assertValidGpsCoordinates(resolvedLat, resolvedLng, 'restaurant GPS');
+      if (!resolvedCity || !resolvedAddress) {
+        const geo = await reverseGeocodeSriLanka(resolvedLat, resolvedLng).catch(
+          () => null
+        );
+        if (geo) {
+          resolvedCity = resolvedCity || geo.city;
+          resolvedAddress = resolvedAddress || geo.address;
+        }
+      }
+    }
 
     const restaurant = await withTransaction(async (client) => {
       await client.query(
@@ -85,7 +113,7 @@ merchantRouter.post('/restaurant', async (req: AuthenticatedRequest, res) => {
       );
 
       if (data.claimRestaurantId) {
-        const claimed = await client.query(
+        const claimed = await client.query<RestaurantRow>(
           `UPDATE restaurants
            SET owner_user_id = $2
            WHERE id = $1 AND (owner_user_id IS NULL OR owner_user_id = $2)
@@ -98,17 +126,17 @@ merchantRouter.post('/restaurant', async (req: AuthenticatedRequest, res) => {
         return claimed.rows[0];
       }
 
-      if (!data.name || !data.address) {
+      if (!data.name || !resolvedAddress || resolvedAddress.length < 2) {
         throw new Error('Restaurant name and address are required.');
       }
-      const resolvedCity = data.city?.trim() || 'Colombo';
+      const city = resolvedCity || 'Colombo';
 
-      let restLat = data.lat ?? 6.9147;
-      let restLng = data.lng ?? 79.8501;
-      if (data.lat === undefined || data.lng === undefined) {
+      let restLat = resolvedLat ?? 6.9147;
+      let restLng = resolvedLng ?? 79.8501;
+      if (resolvedLat === undefined || resolvedLng === undefined) {
         const cityCoords = await client.query<{ lat: number; lng: number }>(
           'SELECT lat, lng FROM locations_catalog WHERE LOWER(city) = LOWER($1) OR LOWER(name) LIKE LOWER($2) LIMIT 1',
-          [resolvedCity, `%${resolvedCity}%`]
+          [city, `%${city}%`]
         );
         if (cityCoords.rows[0]) {
           restLat = Number(cityCoords.rows[0].lat);
@@ -117,22 +145,45 @@ merchantRouter.post('/restaurant', async (req: AuthenticatedRequest, res) => {
       }
 
       const id = `rest-${crypto.randomUUID().slice(0, 8)}`;
-      const inserted = await client.query(
+      const prepTime = data.prepTimeMins ?? data.deliveryTimeMins ?? 25;
+      const inserted = await client.query<RestaurantRow>(
         `INSERT INTO restaurants (
-          id, name, tagline, city, address, lat, lng, delivery_time_mins, delivery_fee_lkr,
-          cuisine_tags, owner_user_id
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11)
+          id, name, tagline, city, address, lat, lng, geom,
+          delivery_time_mins, prep_time_mins, delivery_fee_lkr,
+          delivery_radius_km, min_order_lkr, contact_phone,
+          logo_url, cover_url, operating_hours,
+          cuisine_tags, owner_user_id, approval_status, store_status, is_open
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6, $7,
+          ST_SetSRID(ST_MakePoint($7, $6), 4326)::geography,
+          $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17::jsonb, $18,
+          'pending', 'OPEN', TRUE
+        )
         RETURNING *`,
         [
           id,
           data.name.trim(),
           data.tagline?.trim() || 'Authentic Sri Lankan Kitchen on GO dUDe Eats',
-          resolvedCity,
-          data.address.trim(),
+          city,
+          resolvedAddress,
           restLat,
           restLng,
-          data.deliveryTimeMins ?? 25,
+          data.deliveryTimeMins ?? prepTime,
+          prepTime,
           data.deliveryFeeLKR ?? 150,
+          data.deliveryRadiusKm ?? 10,
+          data.minOrderLKR ?? 0,
+          data.contactPhone ?? '',
+          data.logoUrl ?? '',
+          data.coverUrl ?? '',
+          JSON.stringify(
+            data.operatingHours ?? {
+              open: '06:00',
+              close: '23:30',
+              timezone: 'Asia/Colombo',
+              days: [0, 1, 2, 3, 4, 5, 6],
+            }
+          ),
           JSON.stringify(data.cuisineTags ?? ['Sri Lankan']),
           req.user!.sub,
         ]
@@ -144,7 +195,7 @@ merchantRouter.post('/restaurant', async (req: AuthenticatedRequest, res) => {
       reason: 'restaurant_registered',
       restaurantId: restaurant.id,
     });
-    res.status(201).json({ restaurant: mapRestaurantRow(restaurant) });
+    res.status(201).json({ restaurant: mapRestaurantForApi(restaurant) });
   } catch (err) {
     res.status(400).json({
       error: formatMerchantError(err, 'Failed to register restaurant'),
@@ -154,42 +205,98 @@ merchantRouter.post('/restaurant', async (req: AuthenticatedRequest, res) => {
 
 const updateRestaurantSchema = z.object({
   isOpen: z.boolean().optional(),
+  storeStatus: z.enum(['OPEN', 'CLOSED', 'TEMPORARILY_UNAVAILABLE']).optional(),
   deliveryTimeMins: z.number().int().min(10).max(120).optional(),
+  prepTimeMins: z.number().int().min(5).max(120).optional(),
   deliveryFeeLKR: z.number().int().min(0).max(2000).optional(),
+  deliveryRadiusKm: z.number().min(1).max(30).optional(),
+  minOrderLKR: z.number().int().min(0).max(20000).optional(),
+  contactPhone: z.string().trim().max(30).optional(),
+  logoUrl: z.string().max(400).optional(),
+  coverUrl: z.string().max(400).optional(),
   featuredPromo: z.string().max(120).nullable().optional(),
   tagline: z.string().max(200).optional(),
+  address: z.string().trim().min(2).max(250).optional(),
+  city: z.string().trim().min(2).max(80).optional(),
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
+  operatingHours: operatingHoursSchema,
 });
 
 merchantRouter.patch('/restaurant', async (req: AuthenticatedRequest, res) => {
   try {
     const data = updateRestaurantSchema.parse(req.body);
-    const updated = await query(
+    if (data.lat !== undefined || data.lng !== undefined) {
+      if (data.lat === undefined || data.lng === undefined) {
+        throw new Error('Both lat and lng must be provided together.');
+      }
+      assertValidGpsCoordinates(data.lat, data.lng, 'restaurant location');
+    }
+
+    let nextStoreStatus: string | null = data.storeStatus ?? null;
+    let nextIsOpen: boolean | null = data.isOpen ?? null;
+    if (nextStoreStatus && nextIsOpen === null) {
+      nextIsOpen = nextStoreStatus === 'OPEN';
+    } else if (nextIsOpen !== null && !nextStoreStatus) {
+      nextStoreStatus = nextIsOpen ? 'OPEN' : 'CLOSED';
+    }
+
+    const updated = await query<RestaurantRow>(
       `UPDATE restaurants
        SET is_open = COALESCE($2, is_open),
-           delivery_time_mins = COALESCE($3, delivery_time_mins),
-           delivery_fee_lkr = COALESCE($4, delivery_fee_lkr),
-           featured_promo = COALESCE($5, featured_promo),
-           tagline = COALESCE($6, tagline)
+           store_status = COALESCE($3, store_status),
+           delivery_time_mins = COALESCE($4, delivery_time_mins),
+           prep_time_mins = COALESCE($5, prep_time_mins),
+           delivery_fee_lkr = COALESCE($6, delivery_fee_lkr),
+           delivery_radius_km = COALESCE($7, delivery_radius_km),
+           min_order_lkr = COALESCE($8, min_order_lkr),
+           contact_phone = COALESCE($9, contact_phone),
+           logo_url = COALESCE($10, logo_url),
+           cover_url = COALESCE($11, cover_url),
+           featured_promo = COALESCE($12, featured_promo),
+           tagline = COALESCE($13, tagline),
+           address = COALESCE($14, address),
+           city = COALESCE($15, city),
+           lat = COALESCE($16, lat),
+           lng = COALESCE($17, lng),
+           geom = CASE WHEN $16::double precision IS NOT NULL AND $17::double precision IS NOT NULL
+                       THEN ST_SetSRID(ST_MakePoint($17::double precision, $16::double precision), 4326)::geography
+                       ELSE geom END,
+           operating_hours = COALESCE($18::jsonb, operating_hours),
+           updated_at = NOW()
        WHERE owner_user_id = $1
        RETURNING *`,
       [
         req.user!.sub,
-        data.isOpen ?? null,
+        nextIsOpen,
+        nextStoreStatus,
         data.deliveryTimeMins ?? null,
+        data.prepTimeMins ?? null,
         data.deliveryFeeLKR ?? null,
+        data.deliveryRadiusKm ?? null,
+        data.minOrderLKR ?? null,
+        data.contactPhone ?? null,
+        data.logoUrl ?? null,
+        data.coverUrl ?? null,
         data.featuredPromo === undefined ? null : data.featuredPromo,
         data.tagline ?? null,
+        data.address ?? null,
+        data.city ?? null,
+        data.lat ?? null,
+        data.lng ?? null,
+        data.operatingHours ? JSON.stringify(data.operatingHours) : null,
       ]
     );
     if (!updated.rows[0]) {
       res.status(404).json({ error: 'No restaurant registered for this partner account.' });
       return;
     }
-    const mapped = mapRestaurantRow(updated.rows[0]);
+    const mapped = mapRestaurantForApi(updated.rows[0]);
     getSocketIo()?.emit('catalog:updated', {
       reason: 'restaurant_updated',
       restaurantId: mapped.id,
       isOpen: mapped.isOpen,
+      storeStatus: mapped.storeStatus,
     });
     res.json({ restaurant: mapped });
   } catch (err) {
@@ -210,10 +317,30 @@ merchantRouter.get('/menu', async (req: AuthenticatedRequest, res) => {
     return;
   }
 
-  const items = await query(
-    'SELECT * FROM food_items WHERE restaurant_id = $1 ORDER BY is_popular DESC, name ASC',
-    [rest.id]
-  );
+  const [items, addonsRes] = await Promise.all([
+    query(
+      'SELECT * FROM food_items WHERE restaurant_id = $1 AND is_deleted = FALSE ORDER BY is_popular DESC, name ASC',
+      [rest.id]
+    ),
+    query(
+      `SELECT fa.* FROM food_addons fa
+       JOIN food_items fi ON fi.id = fa.food_item_id
+       WHERE fi.restaurant_id = $1`,
+      [rest.id]
+    ),
+  ]);
+
+  const addonsByItem = new Map<string, Array<{ id: string; label: string; priceLKR: number; isAvailable: boolean }>>();
+  for (const a of addonsRes.rows) {
+    const list = addonsByItem.get(a.food_item_id as string) ?? [];
+    list.push({
+      id: a.id as string,
+      label: a.label as string,
+      priceLKR: Number(a.price_lkr),
+      isAvailable: Boolean(a.is_available),
+    });
+    addonsByItem.set(a.food_item_id as string, list);
+  }
 
   res.json({
     items: items.rows.map((f) => ({
@@ -223,13 +350,21 @@ merchantRouter.get('/menu', async (req: AuthenticatedRequest, res) => {
       category: f.category,
       description: f.description,
       priceLKR: Number(f.price_lkr),
+      promoPriceLKR:
+        f.promo_price_lkr !== null && f.promo_price_lkr !== undefined
+          ? Number(f.promo_price_lkr)
+          : null,
       largePriceDeltaLKR: Number(f.large_price_delta_lkr),
       isPopular: Boolean(f.is_popular),
       isSpicy: Boolean(f.is_spicy),
       prepTimeMins: Number(f.prep_time_mins),
       calories: Number(f.calories),
       illustrationType: f.illustration_type,
+      imageUrl: f.image_url ?? '',
+      minAddons: Number(f.min_addons ?? 0),
+      maxAddons: Number(f.max_addons ?? 10),
       isAvailable: Boolean(f.is_available),
+      availableAddons: addonsByItem.get(f.id as string) ?? [],
     })),
   });
 });
@@ -239,12 +374,16 @@ const createMenuItemSchema = z.object({
   category: z.string().trim().max(60).optional().default('Main Dishes'),
   description: z.string().trim().max(300).optional().default('Freshly prepared Sri Lankan dish'),
   priceLKR: z.number().int().min(50).max(50000),
+  promoPriceLKR: z.number().int().min(50).max(50000).nullable().optional(),
   largePriceDeltaLKR: z.number().int().min(0).max(20000).optional().default(350),
   isPopular: z.boolean().optional().default(false),
   isSpicy: z.boolean().optional().default(false),
   prepTimeMins: z.number().int().min(3).max(90).optional().default(15),
   calories: z.number().int().min(50).max(4000).optional().default(750),
   illustrationType: z.string().optional().default('kottu'),
+  imageUrl: z.string().max(400).optional().default(''),
+  minAddons: z.number().int().min(0).max(10).optional().default(0),
+  maxAddons: z.number().int().min(0).max(20).optional().default(10),
 });
 
 merchantRouter.post('/menu', async (req: AuthenticatedRequest, res) => {
@@ -263,9 +402,10 @@ merchantRouter.post('/menu', async (req: AuthenticatedRequest, res) => {
     const id = `food-${crypto.randomUUID().slice(0, 8)}`;
     const ins = await query(
       `INSERT INTO food_items (
-        id, restaurant_id, name, category, description, price_lkr,
-        large_price_delta_lkr, is_popular, is_spicy, prep_time_mins, calories, illustration_type
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        id, restaurant_id, name, category, description, price_lkr, promo_price_lkr,
+        large_price_delta_lkr, is_popular, is_spicy, prep_time_mins, calories,
+        illustration_type, image_url, min_addons, max_addons
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
       RETURNING *`,
       [
         id,
@@ -274,12 +414,16 @@ merchantRouter.post('/menu', async (req: AuthenticatedRequest, res) => {
         data.category.trim() || 'Main Dishes',
         data.description.trim() || 'Freshly prepared Sri Lankan dish',
         data.priceLKR,
+        data.promoPriceLKR ?? null,
         data.largePriceDeltaLKR,
         data.isPopular,
         data.isSpicy,
         data.prepTimeMins,
         data.calories,
         data.illustrationType,
+        data.imageUrl,
+        data.minAddons,
+        data.maxAddons,
       ]
     );
 
@@ -297,13 +441,18 @@ merchantRouter.post('/menu', async (req: AuthenticatedRequest, res) => {
         category: f.category,
         description: f.description,
         priceLKR: Number(f.price_lkr),
+        promoPriceLKR: f.promo_price_lkr !== null ? Number(f.promo_price_lkr) : null,
         largePriceDeltaLKR: Number(f.large_price_delta_lkr),
         isPopular: Boolean(f.is_popular),
         isSpicy: Boolean(f.is_spicy),
         prepTimeMins: Number(f.prep_time_mins),
         calories: Number(f.calories),
         illustrationType: f.illustration_type,
+        imageUrl: f.image_url ?? '',
+        minAddons: Number(f.min_addons ?? 0),
+        maxAddons: Number(f.max_addons ?? 10),
         isAvailable: Boolean(f.is_available),
+        availableAddons: [],
       },
     });
   } catch (err) {
@@ -313,13 +462,177 @@ merchantRouter.post('/menu', async (req: AuthenticatedRequest, res) => {
   }
 });
 
+const updateMenuItemSchema = z.object({
+  name: z.string().trim().min(2).max(120).optional(),
+  category: z.string().trim().max(60).optional(),
+  description: z.string().trim().max(300).optional(),
+  priceLKR: z.number().int().min(50).max(50000).optional(),
+  promoPriceLKR: z.number().int().min(50).max(50000).nullable().optional(),
+  largePriceDeltaLKR: z.number().int().min(0).max(20000).optional(),
+  isPopular: z.boolean().optional(),
+  isSpicy: z.boolean().optional(),
+  prepTimeMins: z.number().int().min(3).max(90).optional(),
+  isAvailable: z.boolean().optional(),
+  imageUrl: z.string().max(400).optional(),
+  minAddons: z.number().int().min(0).max(10).optional(),
+  maxAddons: z.number().int().min(0).max(20).optional(),
+});
+
+merchantRouter.patch('/menu/:itemId', async (req: AuthenticatedRequest, res) => {
+  try {
+    const data = updateMenuItemSchema.parse(req.body);
+    const upd = await query(
+      `UPDATE food_items fi
+       SET name = COALESCE($3, fi.name),
+           category = COALESCE($4, fi.category),
+           description = COALESCE($5, fi.description),
+           price_lkr = COALESCE($6, fi.price_lkr),
+           promo_price_lkr = CASE WHEN $7::boolean THEN $8 ELSE fi.promo_price_lkr END,
+           large_price_delta_lkr = COALESCE($9, fi.large_price_delta_lkr),
+           is_popular = COALESCE($10, fi.is_popular),
+           is_spicy = COALESCE($11, fi.is_spicy),
+           prep_time_mins = COALESCE($12, fi.prep_time_mins),
+           is_available = COALESCE($13, fi.is_available),
+           image_url = COALESCE($14, fi.image_url),
+           min_addons = COALESCE($15, fi.min_addons),
+           max_addons = COALESCE($16, fi.max_addons),
+           updated_at = NOW()
+       FROM restaurants r
+       WHERE fi.id = $1 AND fi.restaurant_id = r.id AND r.owner_user_id = $2 AND fi.is_deleted = FALSE
+       RETURNING fi.*`,
+      [
+        String(req.params.itemId),
+        req.user!.sub,
+        data.name ?? null,
+        data.category ?? null,
+        data.description ?? null,
+        data.priceLKR ?? null,
+        data.promoPriceLKR !== undefined,
+        data.promoPriceLKR ?? null,
+        data.largePriceDeltaLKR ?? null,
+        data.isPopular ?? null,
+        data.isSpicy ?? null,
+        data.prepTimeMins ?? null,
+        data.isAvailable ?? null,
+        data.imageUrl ?? null,
+        data.minAddons ?? null,
+        data.maxAddons ?? null,
+      ]
+    );
+    if (!upd.rows[0]) {
+      res.status(404).json({ error: 'Menu item not found for your restaurant.' });
+      return;
+    }
+    const f = upd.rows[0];
+    getSocketIo()?.emit('catalog:updated', {
+      reason: 'menu_item_updated',
+      restaurantId: f.restaurant_id,
+      itemId: f.id,
+    });
+    res.json({
+      item: {
+        id: f.id,
+        restaurantId: f.restaurant_id,
+        name: f.name,
+        category: f.category,
+        description: f.description,
+        priceLKR: Number(f.price_lkr),
+        promoPriceLKR: f.promo_price_lkr !== null ? Number(f.promo_price_lkr) : null,
+        largePriceDeltaLKR: Number(f.large_price_delta_lkr),
+        isPopular: Boolean(f.is_popular),
+        isSpicy: Boolean(f.is_spicy),
+        prepTimeMins: Number(f.prep_time_mins),
+        calories: Number(f.calories),
+        illustrationType: f.illustration_type,
+        imageUrl: f.image_url ?? '',
+        minAddons: Number(f.min_addons ?? 0),
+        maxAddons: Number(f.max_addons ?? 10),
+        isAvailable: Boolean(f.is_available),
+      },
+    });
+  } catch (err) {
+    res.status(400).json({
+      error: formatMerchantError(err, 'Failed to update menu item'),
+    });
+  }
+});
+
+merchantRouter.delete('/menu/:itemId', async (req: AuthenticatedRequest, res) => {
+  const del = await query(
+    `UPDATE food_items fi
+     SET is_deleted = TRUE, is_available = FALSE, updated_at = NOW()
+     FROM restaurants r
+     WHERE fi.id = $1 AND fi.restaurant_id = r.id AND r.owner_user_id = $2
+     RETURNING fi.id, fi.restaurant_id`,
+    [String(req.params.itemId), req.user!.sub]
+  );
+  if (!del.rows[0]) {
+    res.status(404).json({ error: 'Menu item not found for your restaurant.' });
+    return;
+  }
+  getSocketIo()?.emit('catalog:updated', {
+    reason: 'menu_item_deleted',
+    restaurantId: del.rows[0].restaurant_id,
+    itemId: del.rows[0].id,
+  });
+  res.json({ deleted: true, id: del.rows[0].id });
+});
+
+const createAddonSchema = z.object({
+  label: z.string().trim().min(2).max(80),
+  priceLKR: z.number().int().min(0).max(10000),
+  groupName: z.string().trim().max(60).optional().default('Extras'),
+  isRequired: z.boolean().optional().default(false),
+});
+
+merchantRouter.post('/menu/:itemId/addons', async (req: AuthenticatedRequest, res) => {
+  try {
+    const data = createAddonSchema.parse(req.body);
+    const owns = await query<{ id: string }>(
+      `SELECT fi.id FROM food_items fi
+       JOIN restaurants r ON r.id = fi.restaurant_id
+       WHERE fi.id = $1 AND r.owner_user_id = $2 AND fi.is_deleted = FALSE`,
+      [String(req.params.itemId), req.user!.sub]
+    );
+    if (!owns.rows[0]) {
+      res.status(404).json({ error: 'Menu item not found for your restaurant.' });
+      return;
+    }
+
+    const addonId = `add-${crypto.randomUUID().slice(0, 8)}`;
+    const ins = await query(
+      `INSERT INTO food_addons (id, food_item_id, label, price_lkr, group_name, is_required, is_available)
+       VALUES ($1, $2, $3, $4, $5, $6, TRUE)
+       RETURNING *`,
+      [addonId, owns.rows[0].id, data.label, data.priceLKR, data.groupName, data.isRequired]
+    );
+    getSocketIo()?.emit('catalog:updated', { reason: 'menu_addon_added' });
+    const a = ins.rows[0];
+    res.status(201).json({
+      addon: {
+        id: a.id,
+        foodItemId: a.food_item_id,
+        label: a.label,
+        priceLKR: Number(a.price_lkr),
+        groupName: a.group_name,
+        isRequired: Boolean(a.is_required),
+        isAvailable: Boolean(a.is_available),
+      },
+    });
+  } catch (err) {
+    res.status(400).json({
+      error: formatMerchantError(err, 'Failed to add customization option'),
+    });
+  }
+});
+
 merchantRouter.patch('/menu/:itemId/availability', async (req: AuthenticatedRequest, res) => {
   const isAvailable = Boolean((req.body as { isAvailable?: boolean })?.isAvailable);
   const upd = await query(
     `UPDATE food_items fi
-     SET is_available = $3
+     SET is_available = $3, updated_at = NOW()
      FROM restaurants r
-     WHERE fi.id = $1 AND fi.restaurant_id = r.id AND r.owner_user_id = $2
+     WHERE fi.id = $1 AND fi.restaurant_id = r.id AND r.owner_user_id = $2 AND fi.is_deleted = FALSE
      RETURNING fi.id, fi.is_available`,
     [String(req.params.itemId), req.user!.sub, isAvailable]
   );
@@ -346,12 +659,16 @@ merchantRouter.get('/orders', async (req: AuthenticatedRequest, res) => {
     return;
   }
 
+  const statusFilter = (req.query.status as string | undefined)?.trim();
   const rows = await query<{ id: string }>(
-    `SELECT id FROM bookings
-     WHERE restaurant_id = $1 AND service_type = 'Food Delivery'
-     ORDER BY created_at DESC
-     LIMIT 60`,
-    [rest.id]
+    statusFilter && statusFilter !== 'all'
+      ? `SELECT id FROM bookings
+         WHERE restaurant_id = $1 AND service_type = 'Food Delivery' AND status = $2
+         ORDER BY created_at DESC LIMIT 60`
+      : `SELECT id FROM bookings
+         WHERE restaurant_id = $1 AND service_type = 'Food Delivery'
+         ORDER BY created_at DESC LIMIT 60`,
+    statusFilter && statusFilter !== 'all' ? [rest.id, statusFilter] : [rest.id]
   );
 
   const orders = (
@@ -363,126 +680,192 @@ merchantRouter.get('/orders', async (req: AuthenticatedRequest, res) => {
 
 const orderStatusSchema = z.object({
   status: z.enum([
-    'Confirmed',
     'Preparing',
     'Ready for Pickup',
     'Rider Assigned',
-    'On the Way',
     'Delivered',
     'Cancelled',
   ]),
+  estimatedPrepTimeMins: z.number().int().min(5).max(120).optional(),
+  rejectionReason: z.string().max(240).optional(),
 });
+
+const ALLOWED_MERCHANT_TRANSITIONS: Record<string, Set<string>> = {
+  Confirmed: new Set(['Preparing', 'Cancelled']),
+  Preparing: new Set(['Ready for Pickup', 'Rider Assigned', 'Cancelled']),
+  'Ready for Pickup': new Set(['Rider Assigned', 'Cancelled']),
+  'Rider Assigned': new Set(['Cancelled']),
+  Arrived: new Set(['Cancelled']),
+};
 
 merchantRouter.post('/orders/:bookingId/status', async (req: AuthenticatedRequest, res) => {
   try {
     const data = orderStatusSchema.parse(req.body);
     const stepMap: Record<string, number> = {
-      Confirmed: 1,
       Preparing: 2,
       'Ready for Pickup': 2,
       'Rider Assigned': 3,
-      'On the Way': 4,
       Delivered: 5,
       Cancelled: 1,
     };
 
-    const updatedRow = await query<{
-      id: string;
-      customer_id: string;
-      driver_id: string | null;
-      pickup_lat: number | null;
-      pickup_lng: number | null;
-      pickup_address: string;
-      destination_address: string;
-      total_paid_lkr: number;
-    }>(
-      `UPDATE bookings b
-       SET status = $3,
-           progress_step = $4,
-           payment_status = CASE WHEN $3 = 'Cancelled' THEN 'Refunded' ELSE b.payment_status END,
-           cancelled_reason = CASE WHEN $3 = 'Cancelled' THEN 'Cancelled by restaurant' ELSE b.cancelled_reason END,
-           eta_mins = CASE WHEN $3 = 'Delivered' OR $3 = 'Cancelled' THEN 0 ELSE GREATEST(b.eta_mins - 4, 4) END,
-           completed_at = CASE WHEN $3 = 'Delivered' THEN NOW() ELSE b.completed_at END,
-           updated_at = NOW()
-       FROM restaurants r
-       WHERE b.id = $1 AND b.restaurant_id = r.id AND r.owner_user_id = $2
-       RETURNING b.id, b.customer_id, b.driver_id, b.pickup_lat, b.pickup_lng, b.pickup_address, b.destination_address, b.total_paid_lkr`,
-      [String(req.params.bookingId), req.user!.sub, data.status, stepMap[data.status]]
-    );
-
-    const row = updatedRow.rows[0];
-    if (!row) {
-      res.status(404).json({ error: 'Order not found for your restaurant.' });
-      return;
-    }
-
-    if (data.status === 'Cancelled') {
-      await query(`UPDATE payment_transactions SET status = 'refunded' WHERE booking_id = $1`, [row.id]);
-      await query(
-        `UPDATE ride_dispatches SET status = 'expired', responded_at = NOW() WHERE booking_id = $1 AND status = 'offered'`,
-        [row.id]
+    const result = await withTransaction(async (client) => {
+      const existingRes = await client.query<{
+        id: string;
+        status: string;
+        customer_id: string;
+        driver_id: string | null;
+        restaurant_id: string;
+        estimated_prep_mins: number | null;
+      }>(
+        `SELECT b.id, b.status, b.customer_id, b.driver_id, b.restaurant_id, b.estimated_prep_mins
+         FROM bookings b
+         JOIN restaurants r ON r.id = b.restaurant_id
+         WHERE b.id = $1 AND r.owner_user_id = $2 AND b.service_type = 'Food Delivery'
+         FOR UPDATE OF b`,
+        [String(req.params.bookingId), req.user!.sub]
       );
-      await query(
-        `DELETE FROM savings_transactions WHERE reference_id = $1 AND type = 'credit_order'`,
-        [row.id]
-      );
-      if (row.driver_id) {
-        await query('UPDATE drivers SET is_available = TRUE, updated_at = NOW() WHERE id = $1', [
-          row.driver_id,
-        ]);
+      const current = existingRes.rows[0];
+      if (!current) {
+        throw new Error('Order not found for your restaurant.');
       }
-    }
 
-    const io = getSocketIo();
-    // When restaurant accepts/prepares or marks Ready/Rider Assigned, dispatch to nearby available drivers
-    if (
-      (data.status === 'Preparing' ||
-        data.status === 'Ready for Pickup' ||
-        data.status === 'Rider Assigned') &&
-      !row.driver_id &&
-      row.pickup_lat &&
-      row.pickup_lng
-    ) {
-      let nearby = await findNearbyDrivers({
-        lat: Number(row.pickup_lat),
-        lng: Number(row.pickup_lng),
-        radiusKm: 8,
-        limit: 10,
-      });
-      if (nearby.length === 0) {
-        nearby = await findNearbyDrivers({
-          lat: Number(row.pickup_lat),
-          lng: Number(row.pickup_lng),
-          radiusKm: 20,
-          limit: 10,
-        });
+      if (current.status === data.status) {
+        return { row: current, changed: false };
       }
-      for (const d of nearby) {
-        await query(
-          `INSERT INTO ride_dispatches (booking_id, driver_id, distance_to_pickup_km, status)
-           VALUES ($1, $2, $3, 'offered')
-           ON CONFLICT DO NOTHING`,
-          [row.id, d.driverId, d.distanceKm]
+
+      const allowedNext = ALLOWED_MERCHANT_TRANSITIONS[current.status];
+      if (!allowedNext || !allowedNext.has(data.status)) {
+        throw new Error(
+          `Invalid order transition from "${current.status}" to "${data.status}".`
         );
-        io?.to(`driver:${d.driverId}`).emit('driver:ride:offer', {
-          bookingId: row.id,
-          serviceType: 'Food Delivery',
-          pickupAddress: row.pickup_address,
-          destinationAddress: row.destination_address,
-          estimatedFareLKR: row.total_paid_lkr,
-          distanceToPickupKm: d.distanceKm,
-          etaMins: d.etaMins,
-        });
       }
+
+      // If rider is already assigned, advancing prep stage to 'Ready for Pickup' marks readiness timestamp without clearing rider
+      const nextStatus =
+        current.driver_id && data.status === 'Ready for Pickup'
+          ? current.status
+          : data.status;
+
+      const cancelReason =
+        data.rejectionReason?.trim() ||
+        (current.status === 'Confirmed'
+          ? 'Rejected by restaurant'
+          : 'Cancelled by restaurant');
+
+      const prepMins = data.estimatedPrepTimeMins ?? current.estimated_prep_mins ?? 20;
+
+      await client.query(
+        `UPDATE bookings
+         SET status = $2,
+             progress_step = GREATEST(progress_step, $3),
+             estimated_prep_mins = $4,
+             restaurant_accepted_at = CASE WHEN $2 = 'Preparing' AND restaurant_accepted_at IS NULL THEN NOW() ELSE restaurant_accepted_at END,
+             ready_for_pickup_at = CASE WHEN $5 = 'Ready for Pickup' AND ready_for_pickup_at IS NULL THEN NOW() ELSE ready_for_pickup_at END,
+             payment_status = CASE WHEN $2 = 'Cancelled' THEN 'Refunded' ELSE payment_status END,
+             cancelled_reason = CASE WHEN $2 = 'Cancelled' THEN $6 ELSE cancelled_reason END,
+             eta_mins = CASE WHEN $2 = 'Cancelled' THEN 0 ELSE $4 END,
+             updated_at = NOW()
+         WHERE id = $1`,
+        [current.id, nextStatus, stepMap[data.status] ?? 2, prepMins, data.status, cancelReason]
+      );
+
+      if (data.status === 'Cancelled') {
+        await client.query(
+          `UPDATE payment_transactions
+           SET status = 'refunded', refund_amount_lkr = COALESCE(amount_lkr, 0), refunded_at = NOW()
+           WHERE booking_id = $1`,
+          [current.id]
+        );
+        const expRes = await client.query<{ driver_id: string }>(
+          `UPDATE ride_dispatches SET status = 'expired', responded_at = NOW()
+           WHERE booking_id = $1 AND status = 'offered'
+           RETURNING driver_id`,
+          [current.id]
+        );
+        await client.query(
+          `DELETE FROM savings_transactions WHERE reference_id = $1 AND type = 'credit_order'`,
+          [current.id]
+        );
+        const drvIds = Array.from(
+          new Set([
+            ...expRes.rows.map((r) => r.driver_id),
+            ...(current.driver_id ? [current.driver_id] : []),
+          ])
+        );
+        for (const dId of drvIds) {
+          await client.query(
+            `UPDATE drivers
+             SET is_available = CASE WHEN is_online THEN TRUE ELSE FALSE END,
+                 driver_state = CASE WHEN is_online THEN 'AVAILABLE' ELSE 'OFFLINE' END,
+                 updated_at = NOW()
+             WHERE id = $1`,
+            [dId]
+          );
+        }
+      }
+
+      return { row: { ...current, status: nextStatus }, changed: true };
+    });
+
+    const row = result.row;
+    const io = getSocketIo();
+
+    // Progressive, single-rider sequential dispatch centered on RESTAURANT coordinates
+    let dispatchResult: {
+      dispatched: boolean;
+      driverId: string | null;
+      matchedRadiusKm: number;
+      noDriverReason: string | null;
+    } | null = null;
+    if (
+      result.changed &&
+      (data.status === 'Preparing' || data.status === 'Ready for Pickup') &&
+      !row.driver_id
+    ) {
+      dispatchResult = await dispatchNextDriverForBooking(row.id);
     }
 
     const apiBooking = (await getBookingByIdForApi(row.id))!;
     io?.to(`booking:${row.id}`).emit('booking:status:updated', apiBooking);
     io?.to(`user:${row.customer_id}`).emit('booking:status:updated', apiBooking);
-    res.json({ order: apiBooking });
+    io?.to(`restaurant:${row.restaurant_id}`).emit('merchant:order:updated', apiBooking);
+
+    if (result.changed) {
+      if (data.status === 'Preparing') {
+        void notifyUser({
+          userId: row.customer_id,
+          bookingId: row.id,
+          roleTarget: 'customer',
+          eventType: 'food_preparing',
+          title: 'Restaurant Accepted Order',
+          body: `Your food order ${row.id} is being prepared (~${apiBooking.estimatedPrepMins} mins).`,
+        });
+      } else if (data.status === 'Ready for Pickup') {
+        void notifyUser({
+          userId: row.customer_id,
+          bookingId: row.id,
+          roleTarget: 'customer',
+          eventType: 'food_ready',
+          title: 'Food Ready for Pickup',
+          body: `Order ${row.id} is packed and ready for rider pickup.`,
+        });
+      } else if (data.status === 'Cancelled') {
+        void notifyUser({
+          userId: row.customer_id,
+          bookingId: row.id,
+          roleTarget: 'customer',
+          eventType: 'food_rejected_merchant',
+          title: 'Order Rejected / Cancelled',
+          body: `Order ${row.id} was cancelled by restaurant. Full refund initiated.`,
+        });
+      }
+    }
+
+    res.json({ order: apiBooking, dispatch: dispatchResult });
   } catch (err) {
     res.status(400).json({
-      error: err instanceof Error ? err.message : 'Failed to update order status',
+      error: formatMerchantError(err, 'Failed to update order status'),
     });
   }
 });

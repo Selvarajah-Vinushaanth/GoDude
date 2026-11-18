@@ -45,4 +45,6 @@ export const env = {
   driverOfferTimeoutSeconds: Number(process.env.DRIVER_OFFER_TIMEOUT_SECONDS ?? 20),
   driverLocationMaxAgeSeconds: Number(process.env.DRIVER_LOCATION_MAX_AGE_SECONDS ?? 180),
   dispatchSweepIntervalMs: Number(process.env.DISPATCH_SWEEP_INTERVAL_MS ?? 4000),
+  restaurantAcceptTimeoutSeconds: Number(process.env.RESTAURANT_ACCEPT_TIMEOUT_SECONDS ?? 300),
+  foodMaxDeliveryRadiusKm: Number(process.env.FOOD_MAX_DELIVERY_RADIUS_KM ?? 20),
 };

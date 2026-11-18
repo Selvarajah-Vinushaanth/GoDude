@@ -43,8 +43,22 @@ export interface BookingApiRecord {
     heading: number;
   } | null;
   itemsSummary: string[];
+  foodLineItems: Array<{
+    id: string;
+    foodItemId: string;
+    foodName: string;
+    quantity: number;
+    portion: string;
+    spiceLevel: string;
+    selectedAddons: Array<{ id: string; label: string; priceLKR: number }>;
+    specialInstructions: string;
+    unitTotalLKR: number;
+  }>;
   progressStep: number;
   customerRating: number | null;
+  restaurantRating: number | null;
+  serviceFeeLKR: number;
+  estimatedPrepMins: number;
   searchRadiusKm: number | null;
   noDriverReason: string | null;
 }
@@ -95,6 +109,9 @@ export async function getBookingByIdForApi(
     items_summary: string[] | null;
     progress_step: number;
     customer_rating: number | null;
+    restaurant_rating?: number | null;
+    service_fee_lkr?: number;
+    estimated_prep_mins?: number;
     search_radius_km?: string | number | null;
     no_driver_reason?: string | null;
     driver_full_name: string | null;
@@ -124,6 +141,39 @@ export async function getBookingByIdForApi(
 
   const row = res.rows[0];
   if (!row) return null;
+
+  let foodLineItems: BookingApiRecord['foodLineItems'] = [];
+  if (row.service_type === 'Food Delivery') {
+    const fiRes = await query<{
+      id: string;
+      food_item_id: string;
+      food_name: string;
+      quantity: number;
+      portion: string;
+      spice_level: string;
+      selected_addons: Array<{ id: string; label: string; priceLKR: number }> | null;
+      special_instructions: string;
+      unit_total_lkr: number;
+    }>(
+      `SELECT id, food_item_id, food_name, quantity, portion, spice_level,
+              selected_addons, special_instructions, unit_total_lkr
+       FROM booking_food_items
+       WHERE booking_id = $1
+       ORDER BY id ASC`,
+      [bookingId]
+    );
+    foodLineItems = fiRes.rows.map((fi) => ({
+      id: fi.id,
+      foodItemId: fi.food_item_id,
+      foodName: fi.food_name,
+      quantity: Number(fi.quantity),
+      portion: fi.portion,
+      spiceLevel: fi.spice_level,
+      selectedAddons: Array.isArray(fi.selected_addons) ? fi.selected_addons : [],
+      specialInstructions: fi.special_instructions ?? '',
+      unitTotalLKR: Number(fi.unit_total_lkr),
+    }));
+  }
 
   return {
     id: row.id,
@@ -174,8 +224,12 @@ export async function getBookingByIdForApi(
           }
         : null,
     itemsSummary: Array.isArray(row.items_summary) ? row.items_summary : [],
+    foodLineItems,
     progressStep: Number(row.progress_step),
     customerRating: row.customer_rating,
+    restaurantRating: row.restaurant_rating ?? null,
+    serviceFeeLKR: Number(row.service_fee_lkr ?? 0),
+    estimatedPrepMins: Number(row.estimated_prep_mins ?? row.eta_mins ?? 20),
     searchRadiusKm:
       row.search_radius_km !== undefined && row.search_radius_km !== null
         ? Number(row.search_radius_km)

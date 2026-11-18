@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { query } from '../db/pool.js';
+import { mapRestaurantForApi, RestaurantRow } from '../services/food.service.js';
 import {
   reverseGeocodeSriLanka,
   searchSriLankaLocations,
@@ -21,15 +22,23 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
     ] = await Promise.all([
       query('SELECT id, name, area, city, address, lat, lng FROM locations_catalog ORDER BY name'),
       query('SELECT * FROM vehicle_types ORDER BY base_fare_lkr ASC'),
-      query('SELECT * FROM restaurants WHERE is_open = TRUE ORDER BY rating DESC, review_count DESC'),
+      query<RestaurantRow>(
+        `SELECT * FROM restaurants
+         WHERE approval_status = 'approved' AND is_open = TRUE AND store_status = 'OPEN'
+         ORDER BY rating DESC, review_count DESC`
+      ),
       query(
         `SELECT fi.*
          FROM food_items fi
          INNER JOIN restaurants r ON r.id = fi.restaurant_id
-         WHERE fi.is_available = TRUE AND r.is_open = TRUE
+         WHERE fi.is_available = TRUE
+           AND fi.is_deleted = FALSE
+           AND r.approval_status = 'approved'
+           AND r.is_open = TRUE
+           AND r.store_status = 'OPEN'
          ORDER BY fi.is_popular DESC, fi.name ASC`
       ),
-      query('SELECT * FROM food_addons'),
+      query('SELECT * FROM food_addons WHERE is_available = TRUE'),
       query('SELECT * FROM charity_organizations ORDER BY total_raised_on_platform_lkr DESC'),
       query('SELECT * FROM promotional_offers ORDER BY is_sponsored DESC, created_at DESC'),
       query('SELECT * FROM business_membership_plans ORDER BY monthly_price_lkr ASC'),
@@ -68,25 +77,9 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
         parcelHandlingFeeLKR: Number(v.parcel_handling_fee_lkr),
         etaMins: Number(v.eta_mins),
       })),
-      restaurants: restaurantsRes.rows.map((r) => ({
-        id: r.id,
-        name: r.name,
-        tagline: r.tagline,
-        city: r.city,
-        address: r.address,
-        lat: Number(r.lat),
-        lng: Number(r.lng),
-        rating: Number(r.rating),
-        reviewCount: Number(r.review_count),
-        deliveryTimeMins: Number(r.delivery_time_mins),
-        deliveryFeeLKR: Number(r.delivery_fee_lkr),
-        distanceKm: Number(r.distance_km),
-        isOpen: Boolean(r.is_open),
-        featuredPromo: r.featured_promo,
-        cuisineTags: r.cuisine_tags ?? [],
-        bannerColor: r.banner_color,
-        illustrationType: r.illustration_type,
-      })),
+      restaurants: restaurantsRes.rows
+        .map((r) => mapRestaurantForApi(r))
+        .filter((r) => r.isOpen),
       foodItems: foodItemsRes.rows.map((f) => ({
         id: f.id,
         restaurantId: f.restaurant_id,
@@ -94,12 +87,19 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
         category: f.category,
         description: f.description,
         priceLKR: Number(f.price_lkr),
+        promoPriceLKR:
+          f.promo_price_lkr !== null && f.promo_price_lkr !== undefined
+            ? Number(f.promo_price_lkr)
+            : null,
         largePriceDeltaLKR: Number(f.large_price_delta_lkr),
         isPopular: Boolean(f.is_popular),
         isSpicy: Boolean(f.is_spicy),
         prepTimeMins: Number(f.prep_time_mins),
         calories: Number(f.calories),
         illustrationType: f.illustration_type,
+        imageUrl: f.image_url ?? '',
+        minAddons: Number(f.min_addons ?? 0),
+        maxAddons: Number(f.max_addons ?? 10),
         availableAddons: addonsByItem.get(f.id as string) ?? [],
       })),
       charities: charitiesRes.rows.map((c) => ({

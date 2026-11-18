@@ -24,7 +24,7 @@ import {
 } from '../services/pricing.service.js';
 
 export const ridesRouter = Router();
-ridesRouter.use(requireAuth);
+ridesRouter.use(['/rides', '/bookings', '/drivers'], requireAuth);
 
 const estimateSchema = z.object({
   originLat: z.number().min(-90).max(90),
@@ -292,31 +292,59 @@ ridesRouter.post('/bookings/:id/cancel', async (req: AuthenticatedRequest, res) 
 const rateSchema = z.object({
   rating: z.number().int().min(1).max(5),
   review: z.string().max(400).optional(),
+  restaurantRating: z.number().int().min(1).max(5).optional(),
+  restaurantReview: z.string().max(400).optional(),
 });
 
 ridesRouter.post('/bookings/:id/rate', async (req: AuthenticatedRequest, res) => {
   try {
     const data = rateSchema.parse(req.body);
     await withTransaction(async (client) => {
-      const bRes = await client.query<{ driver_id: string | null }>(
+      const restRating = data.restaurantRating ?? data.rating;
+      const bRes = await client.query<{
+        driver_id: string | null;
+        restaurant_id: string | null;
+        service_type: string;
+      }>(
         `UPDATE bookings
-         SET customer_rating = $3, customer_review = $4, updated_at = NOW()
+         SET customer_rating = $3,
+             customer_review = $4,
+             restaurant_rating = CASE WHEN service_type = 'Food Delivery' THEN $5 ELSE restaurant_rating END,
+             restaurant_review = CASE WHEN service_type = 'Food Delivery' THEN $6 ELSE restaurant_review END,
+             updated_at = NOW()
          WHERE id = $1 AND customer_id = $2 AND status IN ('Completed', 'Delivered')
            AND customer_rating IS NULL
-         RETURNING driver_id`,
-        [String(req.params.id), req.user!.sub, data.rating, data.review ?? null]
+         RETURNING driver_id, restaurant_id, service_type`,
+        [
+          String(req.params.id),
+          req.user!.sub,
+          data.rating,
+          data.review ?? null,
+          restRating,
+          data.restaurantReview ?? data.review ?? null,
+        ]
       );
       if (bRes.rowCount === 0) {
         throw new Error('Booking cannot be rated or was already rated.');
       }
-      const driverId = bRes.rows[0].driver_id;
-      if (driverId) {
+      const row = bRes.rows[0];
+      if (row.driver_id) {
         await client.query(
           `UPDATE drivers
            SET rating = ROUND(((rating * GREATEST(total_trips - 1, 1)) + $2) / GREATEST(total_trips, 1), 2),
                updated_at = NOW()
            WHERE id = $1`,
-          [driverId, data.rating]
+          [row.driver_id, data.rating]
+        );
+      }
+      if (row.restaurant_id && row.service_type === 'Food Delivery') {
+        await client.query(
+          `UPDATE restaurants
+           SET rating = ROUND(((rating * GREATEST(review_count, 1)) + $2) / (GREATEST(review_count, 1) + 1), 2),
+               review_count = review_count + 1,
+               updated_at = NOW()
+           WHERE id = $1`,
+          [row.restaurant_id, restRating]
         );
       }
     });

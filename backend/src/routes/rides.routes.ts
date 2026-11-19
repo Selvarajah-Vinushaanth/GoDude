@@ -330,20 +330,38 @@ ridesRouter.post('/bookings/:id/rate', async (req: AuthenticatedRequest, res) =>
       const row = bRes.rows[0];
       if (row.driver_id) {
         await client.query(
-          `UPDATE drivers
-           SET rating = ROUND(((rating * GREATEST(total_trips - 1, 1)) + $2) / GREATEST(total_trips, 1), 2),
+          `UPDATE drivers d
+           SET rating = COALESCE(
+                 (
+                   SELECT ROUND(LEAST(5.00, GREATEST(1.00, AVG(b.customer_rating)::numeric)), 2)
+                   FROM bookings b
+                   WHERE b.driver_id = d.id AND b.customer_rating IS NOT NULL
+                 ),
+                 LEAST(5.00, GREATEST(1.00, $2::numeric))
+               ),
                updated_at = NOW()
-           WHERE id = $1`,
+           WHERE d.id = $1`,
           [row.driver_id, data.rating]
         );
       }
       if (row.restaurant_id && row.service_type === 'Food Delivery') {
         await client.query(
-          `UPDATE restaurants
-           SET rating = ROUND(((rating * GREATEST(review_count, 1)) + $2) / (GREATEST(review_count, 1) + 1), 2),
-               review_count = review_count + 1,
+          `UPDATE restaurants r
+           SET rating = COALESCE(
+                 (
+                   SELECT ROUND(LEAST(5.00, GREATEST(1.00, AVG(b.restaurant_rating)::numeric)), 2)
+                   FROM bookings b
+                   WHERE b.restaurant_id = r.id AND b.restaurant_rating IS NOT NULL
+                 ),
+                 LEAST(5.00, GREATEST(1.00, $2::numeric))
+               ),
+               review_count = (
+                 SELECT COUNT(*)::int
+                 FROM bookings b
+                 WHERE b.restaurant_id = r.id AND b.restaurant_rating IS NOT NULL
+               ),
                updated_at = NOW()
-           WHERE id = $1`,
+           WHERE r.id = $1`,
           [row.restaurant_id, restRating]
         );
       }

@@ -262,6 +262,13 @@ foodsRouter.post('/orders', requireAuth, async (req: AuthenticatedRequest, res) 
 
       const newId = generateBookingRef('ORD');
       const restaurant = quote.restaurant;
+      const restCommissionPct = Math.max(
+        0,
+        Math.min(50, Number((restaurant as { commission_pct?: string | number }).commission_pct ?? 15))
+      );
+      const platformCommissionLKR =
+        Math.round((quote.subtotalLKR * restCommissionPct) / 100) + quote.serviceFeeLKR;
+      const riderEarningsLKR = Math.max(0, quote.deliveryFeeLKR);
 
       try {
         await client.query(
@@ -270,15 +277,17 @@ foodsRouter.post('/orders', requireAuth, async (req: AuthenticatedRequest, res) 
             status, progress_step, payment_method, payment_status,
             pickup_address, pickup_lat, pickup_lng, destination_address, dest_lat, dest_lng,
             route_polyline, subtotal_lkr, delivery_or_service_fee_lkr, service_fee_lkr,
-            discount_lkr, total_paid_lkr, savings_earned_lkr, eta_mins,
-            estimated_prep_mins, estimated_distance_km, items_summary, idempotency_key
+            discount_lkr, total_paid_lkr, savings_earned_lkr,
+            rider_earnings_lkr, platform_commission_lkr,
+            eta_mins, estimated_prep_mins, estimated_distance_km, items_summary, idempotency_key
           ) VALUES (
             $1, $2, $3, 'Food Delivery', 'food', $4, $5,
             'Confirmed', 1, $6, $7,
             $8, $9, $10, $11, $12, $13,
             $14::jsonb, $15, $16, $17,
-            $18, $19, $20, $21,
-            $22, $23, $24::jsonb, $25
+            $18, $19, $20,
+            $21, $22,
+            $23, $24, $25, $26::jsonb, $27
           )`,
           [
             newId,
@@ -301,6 +310,8 @@ foodsRouter.post('/orders', requireAuth, async (req: AuthenticatedRequest, res) 
             quote.discountLKR,
             quote.finalPayableLKR,
             quote.savingsCreditLKR,
+            riderEarningsLKR,
+            platformCommissionLKR,
             quote.deliveryEtaMins,
             Number(restaurant.prep_time_mins ?? restaurant.delivery_time_mins ?? 20),
             quote.routeDistanceKm,

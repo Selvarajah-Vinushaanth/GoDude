@@ -7,6 +7,11 @@ import { recalculateDriverAvailability } from '../services/availability.service.
 import { cancelBooking, getSocketIo } from '../services/dispatch.service.js';
 import { removeDriverFromGeoIndex } from '../services/geo.service.js';
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function safeAuditAdminUserId(sub: string | undefined): string | null {
+  return sub && UUID_RE.test(sub) ? sub : null;
+}
+
 export const adminRouter = Router();
 adminRouter.use(requireAuth, requireRole('admin', 'partner'));
 
@@ -69,12 +74,12 @@ adminRouter.get('/overview', async (_req: AuthenticatedRequest, res) => {
          FROM bookings
          GROUP BY service_type, status`
       ),
-      query<{ verified_lkr: string; refunded_lkr: string; cancelled_count: string }>(
+      query<{ completed_lkr: string; verified_payments_lkr: string; refunded_lkr: string; cancelled_count: string }>(
         `SELECT
-           COALESCE(SUM(total_paid_lkr) FILTER (WHERE status IN ('Completed', 'Delivered')), 0)::text AS verified_lkr,
-           COALESCE(SUM(total_paid_lkr) FILTER (WHERE status = 'Cancelled'), 0)::text AS refunded_lkr,
-           COUNT(*) FILTER (WHERE status = 'Cancelled')::text AS cancelled_count
-         FROM bookings`
+           (SELECT COALESCE(SUM(total_paid_lkr) FILTER (WHERE status IN ('Completed', 'Delivered')), 0)::text FROM bookings) AS completed_lkr,
+           (SELECT COALESCE(SUM(amount_lkr) FILTER (WHERE status = 'verified'), 0)::text FROM payment_transactions) AS verified_payments_lkr,
+           (SELECT COALESCE(SUM(CASE WHEN refund_amount_lkr > 0 THEN refund_amount_lkr WHEN status = 'refunded' THEN amount_lkr ELSE 0 END), 0)::text FROM payment_transactions) AS refunded_lkr,
+           (SELECT COUNT(*) FILTER (WHERE status = 'Cancelled')::text FROM bookings) AS cancelled_count`
       ),
       query<{ total_credited_lkr: string; total_withdrawn_lkr: string; total_donated_lkr: string }>(
         `SELECT
@@ -164,7 +169,8 @@ adminRouter.get('/overview', async (_req: AuthenticatedRequest, res) => {
           count: Number(b.count),
         })),
         revenue: {
-          completedRevenueLKR: Number(revenueAgg.rows[0]?.verified_lkr ?? 0),
+          completedRevenueLKR: Number(revenueAgg.rows[0]?.completed_lkr ?? 0),
+          verifiedPaymentsLKR: Number(revenueAgg.rows[0]?.verified_payments_lkr ?? 0),
           refundedVolumeLKR: Number(revenueAgg.rows[0]?.refunded_lkr ?? 0),
           cancelledCount: Number(revenueAgg.rows[0]?.cancelled_count ?? 0),
         },
@@ -501,12 +507,19 @@ adminRouter.patch('/drivers/:id/toggle', async (req: AuthenticatedRequest, res) 
   const upd = await query<{ id: string }>(
     `UPDATE drivers
      SET is_online = COALESCE($2, is_online),
+         is_available = CASE
+           WHEN $3 = TRUE THEN FALSE
+           WHEN COALESCE($2, is_online) = FALSE THEN FALSE
+           WHEN $4 = 'AVAILABLE' OR $5 = TRUE THEN TRUE
+           ELSE is_available
+         END,
          driver_state = CASE
-           WHEN COALESCE($2, is_online) = FALSE THEN 'OFFLINE'
            WHEN $3 = TRUE THEN 'UNAVAILABLE'
+           WHEN COALESCE($2, is_online) = FALSE THEN 'OFFLINE'
            WHEN $4 = 'AVAILABLE' OR $5 = TRUE THEN 'AVAILABLE'
            ELSE driver_state
          END,
+         last_state_changed_at = NOW(),
          updated_at = NOW()
      WHERE id = $1
      RETURNING id`,
@@ -542,9 +555,14 @@ adminRouter.post('/bookings/:id/cancel', async (req: AuthenticatedRequest, res) 
       adminOverride: true,
     });
     await query(
-      `INSERT INTO admin_audit_logs (admin_user_id, action, target_type, target_id, reason)
-       VALUES ($1, 'booking_cancel', 'booking', $2, $3)`,
-      [req.user!.sub, String(req.params.id), reason]
+      `INSERT INTO admin_audit_logs (admin_user_id, action, target_type, target_id, reason, details)
+       VALUES ($1, 'booking_cancel', 'booking', $2, $3, $4::jsonb)`,
+      [
+        safeAuditAdminUserId(req.user?.sub),
+        String(req.params.id),
+        reason,
+        JSON.stringify({ adminAccountId: req.user?.accountId ?? 'ADM-ALLOWLIST', backendSynced: true }),
+      ]
     ).catch(() => {});
     const full = await getBookingByIdForApi(cancelled.id);
     res.json({ booking: full });
@@ -633,7 +651,10 @@ adminRouter.patch('/parcel-config', async (req: AuthenticatedRequest, res) => {
     await query(
       `INSERT INTO admin_audit_logs (admin_user_id, action, target_type, target_id, details)
        VALUES ($1, 'update_parcel_config', 'parcel_config', 'default', $2::jsonb)`,
-      [req.user!.sub, JSON.stringify(d)]
+      [
+        safeAuditAdminUserId(req.user?.sub),
+        JSON.stringify({ ...d, adminAccountId: req.user?.accountId ?? 'ADM-ALLOWLIST' }),
+      ]
     ).catch(() => {});
     res.json({ config: upd.rows[0] });
   } catch (err) {
@@ -749,9 +770,14 @@ adminRouter.post('/parcels/:id/reassign', async (req: AuthenticatedRequest, res)
       [bookingId]
     );
     await query(
-      `INSERT INTO admin_audit_logs (admin_user_id, action, target_type, target_id, reason)
-       VALUES ($1, 'parcel_reassign', 'booking', $2, $3)`,
-      [req.user!.sub, bookingId, reason]
+      `INSERT INTO admin_audit_logs (admin_user_id, action, target_type, target_id, reason, details)
+       VALUES ($1, 'parcel_reassign', 'booking', $2, $3, $4::jsonb)`,
+      [
+        safeAuditAdminUserId(req.user?.sub),
+        bookingId,
+        reason,
+        JSON.stringify({ adminAccountId: req.user?.accountId ?? 'ADM-ALLOWLIST', backendSynced: true }),
+      ]
     ).catch(() => {});
     const { dispatchNextDriverForBooking } = await import('../services/dispatch.service.js');
     const dispatch = await dispatchNextDriverForBooking(bookingId);

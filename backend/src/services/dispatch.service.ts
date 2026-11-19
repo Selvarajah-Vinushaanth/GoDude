@@ -539,21 +539,34 @@ export async function createRideBooking(params: {
   const initialRadiusKm = env.dispatchRadiiKm[0] ?? 2;
 
   await withTransaction(async (client) => {
+    const commCfgRes = await client.query<{ platform_commission_pct: string | number }>(
+      `SELECT platform_commission_pct FROM parcel_config WHERE id = 'default' LIMIT 1`
+    );
+    const commissionPct = Math.max(
+      0,
+      Math.min(40, Number(commCfgRes.rows[0]?.platform_commission_pct ?? 15))
+    );
+    const platformCommissionLKR =
+      totalPaidLKR > 0 ? Math.round((totalPaidLKR * commissionPct) / 100) : 0;
+    const riderEarningsLKR = Math.max(0, totalPaidLKR - platformCommissionLKR);
+
     await client.query(
       `INSERT INTO bookings (
         id, customer_id, service_type, booking_mode, title, subtitle, status, progress_step,
         payment_method, payment_status, pickup_address, pickup_lat, pickup_lng,
         destination_address, dest_lat, dest_lng, vehicle_type, parcel_note, route_polyline,
         subtotal_lkr, delivery_or_service_fee_lkr, discount_lkr, total_paid_lkr,
-        savings_earned_lkr, eta_mins, estimated_distance_km, items_summary,
+        savings_earned_lkr, rider_earnings_lkr, platform_commission_lkr,
+        eta_mins, estimated_distance_km, items_summary,
         idempotency_key, search_radius_km
       ) VALUES (
         $1, $2, $3, $4, $5, $6, 'Searching', 1,
         $7, $8, $9, $10, $11,
         $12, $13, $14, $15, $16, $17::jsonb,
         $18, $19, $20, $21,
-        $22, $23, $24, $25::jsonb,
-        $26, $27
+        $22, $23, $24,
+        $25, $26, $27::jsonb,
+        $28, $29
       )`,
       [
         bookingId,
@@ -578,6 +591,8 @@ export async function createRideBooking(params: {
         discountLKR,
         totalPaidLKR,
         savingsEarnedLKR,
+        riderEarningsLKR,
+        platformCommissionLKR,
         routeEtaMins,
         routeDistanceKm,
         JSON.stringify(itemsSummary),
@@ -1548,8 +1563,12 @@ export async function completeRideTrip(params: {
       status: string;
       payment_method: string;
       subtotal_lkr: number;
+      delivery_or_service_fee_lkr: number;
+      service_fee_lkr: number;
       total_paid_lkr: number;
       savings_earned_lkr: number;
+      rider_earnings_lkr: number;
+      platform_commission_lkr: number;
       actual_distance_km: string;
       estimated_distance_km: string;
       started_at: Date | null;
@@ -1559,7 +1578,8 @@ export async function completeRideTrip(params: {
       driver_lng: number | null;
     }>(
       `SELECT b.id, b.customer_id, b.driver_id, b.restaurant_id, b.service_type, b.booking_mode, b.vehicle_type,
-              b.status, b.payment_method, b.subtotal_lkr, b.total_paid_lkr, b.savings_earned_lkr,
+              b.status, b.payment_method, b.subtotal_lkr, b.delivery_or_service_fee_lkr, b.service_fee_lkr,
+              b.total_paid_lkr, b.savings_earned_lkr, b.rider_earnings_lkr, b.platform_commission_lkr,
               b.actual_distance_km, b.estimated_distance_km, b.started_at,
               d.vehicle_type AS driver_vehicle_type, d.is_online AS driver_online,
               d.current_lat AS driver_lat, d.current_lng AS driver_lng
@@ -1609,6 +1629,37 @@ export async function completeRideTrip(params: {
       }
     }
 
+    let finalCommissionLKR = Number(b.platform_commission_lkr ?? 0);
+    let finalRiderEarningsLKR = Number(b.rider_earnings_lkr ?? 0);
+    if (b.service_type === 'Food Delivery') {
+      let restCommissionPct = 15;
+      if (b.restaurant_id) {
+        const rComm = await client.query<{ commission_pct: string | number }>(
+          'SELECT commission_pct FROM restaurants WHERE id = $1 LIMIT 1',
+          [b.restaurant_id]
+        );
+        if (rComm.rows[0]?.commission_pct != null) {
+          restCommissionPct = Math.max(0, Math.min(50, Number(rComm.rows[0].commission_pct)));
+        }
+      }
+      finalCommissionLKR =
+        Math.round((finalSubtotalLKR * restCommissionPct) / 100) + Number(b.service_fee_lkr ?? 0);
+      finalRiderEarningsLKR = Math.max(0, Number(b.delivery_or_service_fee_lkr ?? 0));
+    } else if (
+      b.booking_mode === 'flexible' ||
+      (finalTotalLKR > 0 && finalCommissionLKR === 0 && finalRiderEarningsLKR === 0)
+    ) {
+      const commCfgRes = await client.query<{ platform_commission_pct: string | number }>(
+        `SELECT platform_commission_pct FROM parcel_config WHERE id = 'default' LIMIT 1`
+      );
+      const commissionPct = Math.max(
+        0,
+        Math.min(40, Number(commCfgRes.rows[0]?.platform_commission_pct ?? 15))
+      );
+      finalCommissionLKR = Math.round((finalTotalLKR * commissionPct) / 100);
+      finalRiderEarningsLKR = Math.max(0, finalTotalLKR - finalCommissionLKR);
+    }
+
     const payMethod = params.paymentMethod || b.payment_method;
     const completedStatus =
       b.service_type === 'Food Delivery' || b.service_type === 'Parcel Delivery'
@@ -1626,6 +1677,8 @@ export async function completeRideTrip(params: {
            savings_earned_lkr = $5,
            payment_method = $6,
            payment_status = 'Paid (Verified)',
+           rider_earnings_lkr = $8,
+           platform_commission_lkr = $9,
            completed_at = NOW(),
            updated_at = NOW()
        WHERE id = $1`,
@@ -1637,6 +1690,8 @@ export async function completeRideTrip(params: {
         finalSavingsLKR,
         payMethod,
         completedStatus,
+        finalRiderEarningsLKR,
+        finalCommissionLKR,
       ]
     );
 

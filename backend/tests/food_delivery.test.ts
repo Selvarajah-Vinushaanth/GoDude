@@ -275,7 +275,53 @@ test('Food Scenarios 1-5: GPS discovery, missing GPS fallback, coverage, store s
   });
   assert.equal(pauseRes.status, 200);
 
+  // Requirement 4: Closed/paused restaurant stays visible in discovery with isOpen: false & menu items remain viewable
+  const discWhenClosed = await api('/api/foods/restaurants?city=Jaffna');
+  assert.equal(discWhenClosed.status, 200);
+  const closedMatch = (
+    discWhenClosed.json.restaurants as Array<{ id: string; isOpen: boolean; storeStatus: string }>
+  ).find((r) => r.id === restId);
+  assert.ok(closedMatch, 'Closed approved restaurant must remain visible in catalog');
+  assert.equal(closedMatch?.isOpen, false);
+
+  const itemsWhenClosed = await api(`/api/foods/items?restaurantId=${restId}`);
+  assert.equal(itemsWhenClosed.status, 200);
+  assert.ok(
+    (itemsWhenClosed.json.foodItems as Array<{ id: string }>).some((f) => f.id === foodId),
+    'Menu items of closed approved restaurant must remain viewable for browsing'
+  );
+
   const cust = await createUserToken('customer', 'Siva');
+
+  // Requirement 5: Customer can add/remove Favourite Restaurants (idempotent, persisted in DB & synced via /api/me)
+  const favAdd1 = await api(`/api/foods/favorites/${restId}`, {
+    method: 'POST',
+    token: cust.token,
+  });
+  assert.equal(favAdd1.status, 200);
+  assert.ok((favAdd1.json.favoriteRestaurantIds as string[]).includes(restId));
+
+  // Duplicate add does not create duplicates
+  const favAdd2 = await api(`/api/foods/favorites/${restId}`, {
+    method: 'POST',
+    token: cust.token,
+  });
+  assert.equal(favAdd2.status, 200);
+  assert.equal(
+    (favAdd2.json.favoriteRestaurantIds as string[]).filter((id) => id === restId).length,
+    1
+  );
+
+  const meWithFav = await api('/api/me', { token: cust.token });
+  assert.equal(meWithFav.status, 200);
+  assert.ok((meWithFav.json.favoriteRestaurantIds as string[]).includes(restId));
+
+  const favRemove = await api(`/api/foods/favorites/${restId}`, {
+    method: 'DELETE',
+    token: cust.token,
+  });
+  assert.equal(favRemove.status, 200);
+  assert.ok(!(favRemove.json.favoriteRestaurantIds as string[]).includes(restId));
   const blockedOrder = await api('/api/foods/orders', {
     method: 'POST',
     token: cust.token,
@@ -442,7 +488,15 @@ test('Food Scenarios 6-11: Availability, promo price manipulation, multi-rest mi
   });
   assert.equal(estimate.status, 200);
   assert.equal(estimate.json.subtotalLKR, 1400); // 1250 promo + 150 addon
-  assert.ok((estimate.json.deliveryFeeLKR as number) >= 120);
+  const estDeliveryFee = estimate.json.deliveryFeeLKR as number;
+  assert.ok(estDeliveryFee >= 120);
+  // Requirement 6: Service Fee = Delivery Fee × 10% (only from delivery fee)
+  const expectedServiceFee = Math.round(estDeliveryFee * 0.10);
+  assert.equal(estimate.json.serviceFeeLKR, expectedServiceFee);
+  assert.equal(
+    estimate.json.finalPayableLKR,
+    1400 + estDeliveryFee + expectedServiceFee
+  );
 
   // Scenario 9: Duplicate checkout idempotency key returns deduplicated single booking
   const idemKey = `food-idem-${Date.now()}`;

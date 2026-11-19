@@ -403,6 +403,27 @@ class _ActivityViewState extends State<ActivityView> {
                                 Row(
                                   children: [
                                     _buildServiceBadge(b.serviceType),
+                                    if (b.isReturnTrip) ...[
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 7, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: AppTheme.primaryBlue
+                                              .withValues(alpha: 0.14),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                        ),
+                                        child: const Text(
+                                          '⇄ Return Trip',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w900,
+                                            color: AppTheme.primaryBlue,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                     const SizedBox(width: 8),
                                     Text(
                                       b.id,
@@ -479,6 +500,44 @@ class _ActivityViewState extends State<ActivityView> {
                                       ),
                                     ],
                                   ),
+                                  if (b.isReturnTrip) ...[
+                                    const Divider(height: 12),
+                                    Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Icon(Icons.u_turn_left_rounded,
+                                            size: 13,
+                                            color: AppTheme.primaryBlue),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                'Return Leg: ${b.returnPickupAddress ?? b.destinationAddress} → ${b.returnDestinationAddress ?? b.pickupAddress}',
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: AppTheme.primaryText(
+                                                      context),
+                                                ),
+                                              ),
+                                              Text(
+                                                'Outbound: ${b.outboundDistanceKm.toStringAsFixed(1)} km (LKR ${formatLKR(b.outboundFareLKR)}) · Return: ${b.returnDistanceKm.toStringAsFixed(1)} km (LKR ${formatLKR(b.returnFareLKR)})',
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  color: AppTheme.mutedText(
+                                                      context),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),

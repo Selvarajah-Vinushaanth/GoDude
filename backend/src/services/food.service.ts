@@ -523,7 +523,8 @@ export async function validateAndPriceFoodOrder(params: {
     deliveryFeeLKR = 0;
   }
 
-  const serviceFeeLKR = Math.max(0, Number(config.service_fee_lkr ?? 0));
+  // Service Fee = Delivery Fee × 10% (calculated only from the delivery fee)
+  const serviceFeeLKR = Math.round(Math.max(0, deliveryFeeLKR) * 0.10);
   const finalPayableLKR = netFoodLKR + deliveryFeeLKR + serviceFeeLKR;
   const savings = calculateSavingsAllocation(netFoodLKR);
   const prepMins = Number(restaurant.prep_time_mins ?? restaurant.delivery_time_mins ?? 20);
@@ -566,10 +567,11 @@ export async function discoverRestaurants(params: {
     assertValidGpsCoordinates(params.lat!, params.lng!, 'customer location');
   }
 
+  const includeUnavailable = params.includeUnavailable ?? true;
   const cityFilter = params.city && params.city !== 'All' ? params.city : null;
   const values: unknown[] = [];
   let whereClauses = `WHERE r.approval_status = 'approved'`;
-  if (!params.includeUnavailable) {
+  if (!includeUnavailable) {
     whereClauses += ` AND r.is_open = TRUE AND r.store_status = 'OPEN'`;
   }
   if (cityFilter && !hasGps) {
@@ -595,9 +597,9 @@ export async function discoverRestaurants(params: {
 
   const orderSql =
     params.sortBy === 'distance' && hasGps
-      ? 'ORDER BY calc_distance_km ASC, r.rating DESC'
+      ? 'ORDER BY r.is_open DESC, calc_distance_km ASC, r.rating DESC'
       : params.sortBy === 'eta'
-        ? 'ORDER BY (COALESCE(r.prep_time_mins, r.delivery_time_mins) + (calc_distance_km * 2.5)) ASC, r.rating DESC'
+        ? 'ORDER BY r.is_open DESC, (COALESCE(r.prep_time_mins, r.delivery_time_mins) + (calc_distance_km * 2.5)) ASC, r.rating DESC'
         : 'ORDER BY r.is_open DESC, r.rating DESC, r.review_count DESC';
 
   const res = await query<RestaurantRow & { calc_distance_km: string | number }>(
@@ -633,7 +635,7 @@ export async function discoverRestaurants(params: {
         deliveryFeeLKR: dynamicFee,
       });
     })
-    .filter((r) => params.includeUnavailable || r.isOpen);
+    .filter((r) => includeUnavailable || r.isOpen);
 
   return mapped;
 }

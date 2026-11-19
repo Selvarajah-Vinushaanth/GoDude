@@ -7,6 +7,7 @@ export interface BookingApiRecord {
   restaurantId: string | null;
   serviceType: string;
   bookingMode: string;
+  tripType: 'one_way' | 'return';
   title: string;
   subtitle: string;
   createdAt: string;
@@ -20,6 +21,18 @@ export interface BookingApiRecord {
   destinationAddress: string;
   destLat: number | null;
   destLng: number | null;
+  returnPickupAddress: string | null;
+  returnPickupLat: number | null;
+  returnPickupLng: number | null;
+  returnDestinationAddress: string | null;
+  returnDestLat: number | null;
+  returnDestLng: number | null;
+  returnScheduledAt: string | null;
+  outboundDistanceKm: number;
+  returnDistanceKm: number;
+  outboundFareLKR: number;
+  returnFareLKR: number;
+  returnRoutePolyline: Array<{ lat: number; lng: number }>;
   vehicleType: string | null;
   routePolyline: Array<{ lat: number; lng: number }>;
   subtotalLKR: number;
@@ -124,6 +137,19 @@ export async function getBookingByIdForApi(
     destination_address: string;
     dest_lat: number | null;
     dest_lng: number | null;
+    trip_type?: string | null;
+    return_pickup_address?: string | null;
+    return_pickup_lat?: number | null;
+    return_pickup_lng?: number | null;
+    return_destination_address?: string | null;
+    return_dest_lat?: number | null;
+    return_dest_lng?: number | null;
+    return_scheduled_at?: Date | string | null;
+    outbound_distance_km?: string | number | null;
+    return_distance_km?: string | number | null;
+    outbound_fare_lkr?: number | null;
+    return_fare_lkr?: number | null;
+    return_route_polyline?: Array<{ lat: number; lng: number }> | null;
     vehicle_type: string | null;
     route_polyline: Array<{ lat: number; lng: number }> | null;
     subtotal_lkr: number;
@@ -285,6 +311,7 @@ export async function getBookingByIdForApi(
     restaurantId: row.restaurant_id,
     serviceType: row.service_type,
     bookingMode: row.booking_mode,
+    tripType: row.trip_type === 'return' ? 'return' : 'one_way',
     title: row.title,
     subtitle: row.subtitle,
     createdAt: formatColomboTimestamp(new Date(row.created_at)),
@@ -298,6 +325,36 @@ export async function getBookingByIdForApi(
     destinationAddress: row.destination_address,
     destLat: row.dest_lat !== null ? Number(row.dest_lat) : null,
     destLng: row.dest_lng !== null ? Number(row.dest_lng) : null,
+    returnPickupAddress: row.return_pickup_address ?? null,
+    returnPickupLat:
+      row.return_pickup_lat !== null && row.return_pickup_lat !== undefined
+        ? Number(row.return_pickup_lat)
+        : null,
+    returnPickupLng:
+      row.return_pickup_lng !== null && row.return_pickup_lng !== undefined
+        ? Number(row.return_pickup_lng)
+        : null,
+    returnDestinationAddress: row.return_destination_address ?? null,
+    returnDestLat:
+      row.return_dest_lat !== null && row.return_dest_lat !== undefined
+        ? Number(row.return_dest_lat)
+        : null,
+    returnDestLng:
+      row.return_dest_lng !== null && row.return_dest_lng !== undefined
+        ? Number(row.return_dest_lng)
+        : null,
+    returnScheduledAt: row.return_scheduled_at
+      ? new Date(row.return_scheduled_at).toISOString()
+      : null,
+    outboundDistanceKm: Number(
+      row.outbound_distance_km ?? row.estimated_distance_km ?? 0
+    ),
+    returnDistanceKm: Number(row.return_distance_km ?? 0),
+    outboundFareLKR: Number(row.outbound_fare_lkr ?? row.total_paid_lkr ?? 0),
+    returnFareLKR: Number(row.return_fare_lkr ?? 0),
+    returnRoutePolyline: Array.isArray(row.return_route_polyline)
+      ? row.return_route_polyline
+      : [],
     vehicleType: row.vehicle_type,
     routePolyline: Array.isArray(row.route_polyline) ? row.route_polyline : [],
     subtotalLKR: Number(row.subtotal_lkr),

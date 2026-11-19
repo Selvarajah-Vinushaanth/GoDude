@@ -44,6 +44,8 @@ class RideVehicleEstimate {
   final int baseFareLKR;
   final int distanceChargeLKR;
   final int parcelHandlingFeeLKR;
+  final int outboundFareLKR;
+  final int returnFareLKR;
   final int totalFareLKR;
   final int savingsAllocationLKR;
 
@@ -55,6 +57,8 @@ class RideVehicleEstimate {
     required this.baseFareLKR,
     required this.distanceChargeLKR,
     required this.parcelHandlingFeeLKR,
+    this.outboundFareLKR = 0,
+    this.returnFareLKR = 0,
     required this.totalFareLKR,
     required this.savingsAllocationLKR,
   });
@@ -68,32 +72,59 @@ class RideVehicleEstimate {
         baseFareLKR: (json['baseFareLKR'] as num).toInt(),
         distanceChargeLKR: (json['distanceChargeLKR'] as num).toInt(),
         parcelHandlingFeeLKR: (json['parcelHandlingFeeLKR'] as num).toInt(),
+        outboundFareLKR: (json['outboundFareLKR'] as num?)?.toInt() ??
+            (json['totalFareLKR'] as num).toInt(),
+        returnFareLKR: (json['returnFareLKR'] as num?)?.toInt() ?? 0,
         totalFareLKR: (json['totalFareLKR'] as num).toInt(),
         savingsAllocationLKR: (json['savingsAllocationLKR'] as num).toInt(),
       );
 }
 
 class RideEstimateResponse {
+  final String tripType;
   final double distanceKm;
+  final double outboundDistanceKm;
+  final double returnDistanceKm;
   final int estimatedMinutes;
+  final int outboundEstimatedMinutes;
+  final int returnEstimatedMinutes;
   final String routeSource;
   final List<LatLngCoord> polyline;
+  final List<LatLngCoord> returnPolyline;
   final List<RideVehicleEstimate> estimates;
 
   const RideEstimateResponse({
+    this.tripType = 'one_way',
     required this.distanceKm,
+    this.outboundDistanceKm = 0,
+    this.returnDistanceKm = 0,
     required this.estimatedMinutes,
+    this.outboundEstimatedMinutes = 0,
+    this.returnEstimatedMinutes = 0,
     required this.routeSource,
     required this.polyline,
+    this.returnPolyline = const [],
     required this.estimates,
   });
 
   factory RideEstimateResponse.fromJson(Map<String, dynamic> json) =>
       RideEstimateResponse(
+        tripType: json['tripType'] as String? ?? 'one_way',
         distanceKm: (json['distanceKm'] as num).toDouble(),
+        outboundDistanceKm: (json['outboundDistanceKm'] as num?)?.toDouble() ??
+            (json['distanceKm'] as num).toDouble(),
+        returnDistanceKm: (json['returnDistanceKm'] as num?)?.toDouble() ?? 0,
         estimatedMinutes: (json['estimatedMinutes'] as num).toInt(),
+        outboundEstimatedMinutes:
+            (json['outboundEstimatedMinutes'] as num?)?.toInt() ??
+                (json['estimatedMinutes'] as num).toInt(),
+        returnEstimatedMinutes:
+            (json['returnEstimatedMinutes'] as num?)?.toInt() ?? 0,
         routeSource: json['routeSource'] as String? ?? 'osrm',
         polyline: (json['polyline'] as List<dynamic>? ?? [])
+            .map((e) => LatLngCoord.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        returnPolyline: (json['returnPolyline'] as List<dynamic>? ?? [])
             .map((e) => LatLngCoord.fromJson(e as Map<String, dynamic>))
             .toList(),
         estimates: (json['estimates'] as List<dynamic>? ?? [])
@@ -381,6 +412,28 @@ class ApiClient {
     return CustomerProfile.fromJson(res);
   }
 
+  // ==================== FAVOURITE RESTAURANTS ====================
+  Future<List<String>> fetchFavoriteRestaurantIds() async {
+    final res = await _request('GET', '/api/foods/favorites');
+    return (res['favoriteRestaurantIds'] as List<dynamic>? ?? [])
+        .map((e) => e.toString())
+        .toList();
+  }
+
+  Future<List<String>> addFavoriteRestaurant(String restaurantId) async {
+    final res = await _request('POST', '/api/foods/favorites/$restaurantId');
+    return (res['favoriteRestaurantIds'] as List<dynamic>? ?? [])
+        .map((e) => e.toString())
+        .toList();
+  }
+
+  Future<List<String>> removeFavoriteRestaurant(String restaurantId) async {
+    final res = await _request('DELETE', '/api/foods/favorites/$restaurantId');
+    return (res['favoriteRestaurantIds'] as List<dynamic>? ?? [])
+        .map((e) => e.toString())
+        .toList();
+  }
+
   Future<CustomerProfile> updateProfile({
     String? fullName,
     String? email,
@@ -454,6 +507,11 @@ class ApiClient {
     required double destLat,
     required double destLng,
     bool isParcel = false,
+    String tripType = 'one_way',
+    double? returnOriginLat,
+    double? returnOriginLng,
+    double? returnDestLat,
+    double? returnDestLng,
   }) async {
     final res = await _request(
       'POST',
@@ -464,6 +522,11 @@ class ApiClient {
         'destLat': destLat,
         'destLng': destLng,
         'isParcel': isParcel,
+        'tripType': tripType,
+        'returnOriginLat': ?returnOriginLat,
+        'returnOriginLng': ?returnOriginLng,
+        'returnDestLat': ?returnDestLat,
+        'returnDestLng': ?returnDestLng,
       },
     );
     return RideEstimateResponse.fromJson(res);
@@ -488,6 +551,7 @@ class ApiClient {
   Future<ActivityBooking> createRideBooking({
     required String bookingMode,
     required bool isParcel,
+    String tripType = 'one_way',
     required VehicleTypeId vehicleType,
     required String pickupAddress,
     required double pickupLat,
@@ -495,6 +559,13 @@ class ApiClient {
     String? destinationAddress,
     double? destLat,
     double? destLng,
+    String? returnPickupAddress,
+    double? returnPickupLat,
+    double? returnPickupLng,
+    String? returnDestinationAddress,
+    double? returnDestLat,
+    double? returnDestLng,
+    String? returnScheduledAt,
     String? parcelNote,
     required String paymentMethod,
     String? promoCode,
@@ -506,6 +577,7 @@ class ApiClient {
       body: {
         'bookingMode': bookingMode,
         'isParcel': isParcel,
+        'tripType': tripType,
         'vehicleType': vehicleType.name,
         'pickupAddress': pickupAddress,
         'pickupLat': pickupLat,
@@ -513,6 +585,17 @@ class ApiClient {
         'destinationAddress': ?destinationAddress,
         'destLat': ?destLat,
         'destLng': ?destLng,
+        if (returnPickupAddress != null && returnPickupAddress.isNotEmpty)
+          'returnPickupAddress': returnPickupAddress,
+        'returnPickupLat': ?returnPickupLat,
+        'returnPickupLng': ?returnPickupLng,
+        if (returnDestinationAddress != null &&
+            returnDestinationAddress.isNotEmpty)
+          'returnDestinationAddress': returnDestinationAddress,
+        'returnDestLat': ?returnDestLat,
+        'returnDestLng': ?returnDestLng,
+        if (returnScheduledAt != null && returnScheduledAt.isNotEmpty)
+          'returnScheduledAt': returnScheduledAt,
         if (parcelNote != null && parcelNote.isNotEmpty)
           'parcelNote': parcelNote,
         'paymentMethod': paymentMethod,

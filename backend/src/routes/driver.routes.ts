@@ -556,20 +556,22 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
     ),
   ]);
 
-  const offers = (
-    await Promise.all(
-      offersRes.rows.map(async (r) => {
-        const b = await getBookingByIdForApi(r.booking_id);
-        return b
-          ? {
-              ...b,
-              distanceToPickupKm: Number(r.distance_to_pickup_km),
-              expiresAt: r.expires_at ? new Date(r.expires_at).toISOString() : null,
-            }
-          : null;
-      })
-    )
-  ).filter(Boolean);
+  const offers = !driver.is_online
+    ? []
+    : (
+        await Promise.all(
+          offersRes.rows.map(async (r) => {
+            const b = await getBookingByIdForApi(r.booking_id);
+            return b
+              ? {
+                  ...b,
+                  distanceToPickupKm: Number(r.distance_to_pickup_km),
+                  expiresAt: r.expires_at ? new Date(r.expires_at).toISOString() : null,
+                }
+              : null;
+          })
+        )
+      ).filter(Boolean);
 
   const activeTrip = activeRes.rows[0]
     ? await getBookingByIdForApi(activeRes.rows[0].id)

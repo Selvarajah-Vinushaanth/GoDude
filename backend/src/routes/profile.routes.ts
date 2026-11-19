@@ -8,7 +8,7 @@ export const profileRouter = Router();
 profileRouter.use('/me', requireAuth);
 
 async function buildFullProfile(userId: string) {
-  const [userRes, addrRes, bankRes, driverRes, statsRes] = await Promise.all([
+  const [userRes, addrRes, bankRes, driverRes, statsRes, favRes] = await Promise.all([
     query<{
       id: string;
       account_id: string;
@@ -50,6 +50,7 @@ async function buildFullProfile(userId: string) {
       vehicle_type: string;
       vehicle_name: string;
       plate_number: string;
+      license_number?: string | null;
       is_online: boolean;
       is_available: boolean;
       driver_state: string;
@@ -72,6 +73,14 @@ async function buildFullProfile(userId: string) {
        WHERE customer_id = $1`,
       [userId]
     ),
+    query<{ restaurant_id: string }>(
+      `SELECT f.restaurant_id
+       FROM favorite_restaurants f
+       INNER JOIN restaurants r ON r.id = f.restaurant_id
+       WHERE f.user_id = $1 AND r.approval_status = 'approved'
+       ORDER BY f.created_at DESC`,
+      [userId]
+    ).catch(() => ({ rows: [] as Array<{ restaurant_id: string }> })),
   ]);
 
   const u = userRes.rows[0];
@@ -112,6 +121,7 @@ async function buildFullProfile(userId: string) {
           vehicleType: d.vehicle_type,
           vehicleName: d.vehicle_name,
           plateNumber: d.plate_number,
+          licenseNumber: d.license_number ?? '',
           isOnline: d.is_online,
           isAvailable: d.is_available,
           driverState: d.driver_state,
@@ -124,6 +134,7 @@ async function buildFullProfile(userId: string) {
           totalTrips: Number(d.total_trips),
         }
       : null,
+    favoriteRestaurantIds: favRes.rows.map((r) => r.restaurant_id),
     savedAddresses: addrRes.rows.map((a) => ({
       id: a.id,
       label: a.label,

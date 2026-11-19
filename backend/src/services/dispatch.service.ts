@@ -18,6 +18,7 @@ import {
 import {
   calculateFlexibleRideFare,
   calculatePointToPointFare,
+  calculateReturnTripFare,
   isPromoOfferExpired,
   PromoOfferRow,
   VehicleTierRow,
@@ -118,6 +119,7 @@ export async function dispatchNextDriverForBooking(
     customer_id: string;
     service_type: string;
     booking_mode: string;
+    trip_type?: string | null;
     vehicle_type: string | null;
     pickup_address: string;
     pickup_lat: number | null;
@@ -125,6 +127,17 @@ export async function dispatchNextDriverForBooking(
     destination_address: string;
     dest_lat: number | null;
     dest_lng: number | null;
+    return_pickup_address?: string | null;
+    return_pickup_lat?: number | null;
+    return_pickup_lng?: number | null;
+    return_destination_address?: string | null;
+    return_dest_lat?: number | null;
+    return_dest_lng?: number | null;
+    return_scheduled_at?: Date | string | null;
+    outbound_distance_km?: string | number | null;
+    return_distance_km?: string | number | null;
+    outbound_fare_lkr?: number | null;
+    return_fare_lkr?: number | null;
     estimated_distance_km: string;
     total_paid_lkr: number;
     parcel_note: string | null;
@@ -303,6 +316,7 @@ export async function dispatchNextDriverForBooking(
           bookingId: b.id,
           serviceType: b.service_type,
           bookingMode: b.booking_mode,
+          tripType: b.trip_type === 'return' ? 'return' : 'one_way',
           vehicleType: b.vehicle_type,
           pickupAddress: b.pickup_address,
           pickupLat,
@@ -310,6 +324,31 @@ export async function dispatchNextDriverForBooking(
           destinationAddress: b.destination_address,
           destLat: b.dest_lat ? Number(b.dest_lat) : null,
           destLng: b.dest_lng ? Number(b.dest_lng) : null,
+          returnPickupAddress: b.return_pickup_address ?? null,
+          returnPickupLat:
+            b.return_pickup_lat !== null && b.return_pickup_lat !== undefined
+              ? Number(b.return_pickup_lat)
+              : null,
+          returnPickupLng:
+            b.return_pickup_lng !== null && b.return_pickup_lng !== undefined
+              ? Number(b.return_pickup_lng)
+              : null,
+          returnDestinationAddress: b.return_destination_address ?? null,
+          returnDestLat:
+            b.return_dest_lat !== null && b.return_dest_lat !== undefined
+              ? Number(b.return_dest_lat)
+              : null,
+          returnDestLng:
+            b.return_dest_lng !== null && b.return_dest_lng !== undefined
+              ? Number(b.return_dest_lng)
+              : null,
+          returnScheduledAt: b.return_scheduled_at
+            ? new Date(b.return_scheduled_at).toISOString()
+            : null,
+          outboundDistanceKm: Number(b.outbound_distance_km ?? b.estimated_distance_km),
+          returnDistanceKm: Number(b.return_distance_km ?? 0),
+          outboundFareLKR: Number(b.outbound_fare_lkr ?? b.total_paid_lkr),
+          returnFareLKR: Number(b.return_fare_lkr ?? 0),
           distanceKm: Number(b.estimated_distance_km),
           estimatedFareLKR: b.total_paid_lkr,
           distanceToPickupKm: candidate.distanceKm,
@@ -386,6 +425,7 @@ export async function createRideBooking(params: {
   customerId: string;
   bookingMode: 'p2p' | 'flexible';
   isParcel: boolean;
+  tripType?: 'one_way' | 'return';
   vehicleType: string;
   pickupAddress: string;
   pickupLat: number;
@@ -393,6 +433,13 @@ export async function createRideBooking(params: {
   destinationAddress?: string;
   destLat?: number;
   destLng?: number;
+  returnPickupAddress?: string;
+  returnPickupLat?: number;
+  returnPickupLng?: number;
+  returnDestinationAddress?: string;
+  returnDestLat?: number;
+  returnDestLng?: number;
+  returnScheduledAt?: string;
   parcelNote?: string;
   paymentMethod: string;
   promoCode?: string;
@@ -464,17 +511,35 @@ export async function createRideBooking(params: {
     }
   }
 
+  const isReturnTrip =
+    params.bookingMode === 'p2p' &&
+    !params.isParcel &&
+    params.tripType === 'return';
+
   let routeDistanceKm = 0;
+  let outboundDistanceKm = 0;
+  let returnDistanceKm = 0;
   let routeEtaMins = vehicle.eta_mins;
   let polyline: Array<{ lat: number; lng: number }> = [
     { lat: params.pickupLat, lng: params.pickupLng },
   ];
+  let returnPolyline: Array<{ lat: number; lng: number }> = [];
 
   let subtotalLKR = vehicle.base_fare_lkr;
+  let outboundFareLKR = vehicle.base_fare_lkr;
+  let returnFareLKR = 0;
   let serviceFeeLKR = 0;
   let discountLKR = 0;
   let totalPaidLKR = vehicle.base_fare_lkr;
   let savingsEarnedLKR = Math.round(vehicle.base_fare_lkr * 0.1);
+
+  let resolvedReturnPickupAddress: string | null = null;
+  let resolvedReturnPickupLat: number | null = null;
+  let resolvedReturnPickupLng: number | null = null;
+  let resolvedReturnDestinationAddress: string | null = null;
+  let resolvedReturnDestLat: number | null = null;
+  let resolvedReturnDestLng: number | null = null;
+  let resolvedReturnScheduledAt: Date | null = null;
 
   if (params.bookingMode === 'p2p') {
     const route = await computeRoute(
@@ -483,21 +548,81 @@ export async function createRideBooking(params: {
       params.destLat!,
       params.destLng!
     );
+    outboundDistanceKm = route.distanceKm;
     routeDistanceKm = route.distanceKm;
     routeEtaMins = route.estimatedMinutes;
     polyline = route.polyline;
 
-    const fare = calculatePointToPointFare(
-      vehicle,
-      routeDistanceKm,
-      params.isParcel,
-      promoOffer
-    );
-    subtotalLKR = fare.subtotalLKR;
-    serviceFeeLKR = fare.parcelHandlingFeeLKR;
-    discountLKR = fare.discountLKR;
-    totalPaidLKR = fare.totalFareLKR;
-    savingsEarnedLKR = fare.savingsAllocationLKR;
+    if (isReturnTrip) {
+      resolvedReturnPickupAddress =
+        params.returnPickupAddress?.trim() ||
+        params.destinationAddress ||
+        'Selected Pin';
+      resolvedReturnPickupLat = params.returnPickupLat ?? params.destLat!;
+      resolvedReturnPickupLng = params.returnPickupLng ?? params.destLng!;
+      resolvedReturnDestinationAddress =
+        params.returnDestinationAddress?.trim() || params.pickupAddress;
+      resolvedReturnDestLat = params.returnDestLat ?? params.pickupLat;
+      resolvedReturnDestLng = params.returnDestLng ?? params.pickupLng;
+
+      assertValidGpsCoordinates(
+        resolvedReturnPickupLat,
+        resolvedReturnPickupLng,
+        'return pickup'
+      );
+      assertValidGpsCoordinates(
+        resolvedReturnDestLat,
+        resolvedReturnDestLng,
+        'return destination'
+      );
+
+      if (params.returnScheduledAt?.trim()) {
+        const parsedDt = new Date(params.returnScheduledAt.trim());
+        if (!Number.isNaN(parsedDt.getTime())) {
+          resolvedReturnScheduledAt = parsedDt;
+        }
+      }
+
+      const returnRoute = await computeRoute(
+        resolvedReturnPickupLat,
+        resolvedReturnPickupLng,
+        resolvedReturnDestLat,
+        resolvedReturnDestLng
+      );
+      returnDistanceKm = returnRoute.distanceKm;
+      routeDistanceKm = Number(
+        (outboundDistanceKm + returnDistanceKm).toFixed(2)
+      );
+      routeEtaMins = route.estimatedMinutes + returnRoute.estimatedMinutes;
+      returnPolyline = returnRoute.polyline;
+
+      const returnFare = calculateReturnTripFare(
+        vehicle,
+        outboundDistanceKm,
+        returnDistanceKm,
+        promoOffer
+      );
+      outboundFareLKR = returnFare.outboundFareLKR;
+      returnFareLKR = returnFare.returnFareLKR;
+      subtotalLKR = returnFare.subtotalLKR;
+      serviceFeeLKR = 0;
+      discountLKR = returnFare.discountLKR;
+      totalPaidLKR = returnFare.totalFareLKR;
+      savingsEarnedLKR = returnFare.savingsAllocationLKR;
+    } else {
+      const fare = calculatePointToPointFare(
+        vehicle,
+        routeDistanceKm,
+        params.isParcel,
+        promoOffer
+      );
+      outboundFareLKR = fare.subtotalLKR;
+      subtotalLKR = fare.subtotalLKR;
+      serviceFeeLKR = fare.parcelHandlingFeeLKR;
+      discountLKR = fare.discountLKR;
+      totalPaidLKR = fare.totalFareLKR;
+      savingsEarnedLKR = fare.savingsAllocationLKR;
+    }
   }
 
   const serviceType =
@@ -516,7 +641,9 @@ export async function createRideBooking(params: {
       ? `Flexible Ride · ${vehicle.name}`
       : params.isParcel
         ? `Courier · ${vehicle.name}`
-        : `Ride · ${vehicle.name}`;
+        : isReturnTrip
+          ? `Return Ride · ${vehicle.name}`
+          : `Ride · ${vehicle.name}`;
 
   const destLabel =
     params.bookingMode === 'flexible'
@@ -526,15 +653,26 @@ export async function createRideBooking(params: {
   const subtitle =
     params.bookingMode === 'flexible'
       ? `${params.pickupAddress.split(',')[0]} · Metered Open Trip`
-      : `${params.pickupAddress.split(',')[0]} → ${destLabel.split(',')[0]}`;
+      : isReturnTrip
+        ? `${params.pickupAddress.split(',')[0]} ⇄ ${destLabel.split(',')[0]}`
+        : `${params.pickupAddress.split(',')[0]} → ${destLabel.split(',')[0]}`;
 
   const itemsSummary: string[] =
     params.bookingMode === 'flexible'
       ? ['Mode: Flexible GPS-Metered Ride (Open Destination)']
-      : [
-          `Mode: Point-to-Point (${routeDistanceKm} km, ~${routeEtaMins} mins)`,
-          ifNote(params.isParcel, params.parcelNote),
-        ].filter((x): x is string => Boolean(x));
+      : isReturnTrip
+        ? [
+            `Trip Type: Return Trip (${routeDistanceKm} km total, ~${routeEtaMins} mins)`,
+            `Outbound: ${params.pickupAddress} → ${destLabel} (${outboundDistanceKm} km · LKR ${outboundFareLKR})`,
+            `Return: ${resolvedReturnPickupAddress} → ${resolvedReturnDestinationAddress} (${returnDistanceKm} km · LKR ${returnFareLKR})`,
+            resolvedReturnScheduledAt
+              ? `Return Schedule: ${resolvedReturnScheduledAt.toISOString()}`
+              : null,
+          ].filter((x): x is string => Boolean(x))
+        : [
+            `Mode: Point-to-Point (${routeDistanceKm} km, ~${routeEtaMins} mins)`,
+            ifNote(params.isParcel, params.parcelNote),
+          ].filter((x): x is string => Boolean(x));
 
   const initialRadiusKm = env.dispatchRadiiKm[0] ?? 2;
 
@@ -552,27 +690,38 @@ export async function createRideBooking(params: {
 
     await client.query(
       `INSERT INTO bookings (
-        id, customer_id, service_type, booking_mode, title, subtitle, status, progress_step,
+        id, customer_id, service_type, booking_mode, trip_type, title, subtitle, status, progress_step,
         payment_method, payment_status, pickup_address, pickup_lat, pickup_lng,
-        destination_address, dest_lat, dest_lng, vehicle_type, parcel_note, route_polyline,
+        destination_address, dest_lat, dest_lng,
+        return_pickup_address, return_pickup_lat, return_pickup_lng,
+        return_destination_address, return_dest_lat, return_dest_lng,
+        return_scheduled_at, outbound_distance_km, return_distance_km,
+        outbound_fare_lkr, return_fare_lkr, return_route_polyline,
+        vehicle_type, parcel_note, route_polyline,
         subtotal_lkr, delivery_or_service_fee_lkr, discount_lkr, total_paid_lkr,
         savings_earned_lkr, rider_earnings_lkr, platform_commission_lkr,
         eta_mins, estimated_distance_km, items_summary,
         idempotency_key, search_radius_km
       ) VALUES (
-        $1, $2, $3, $4, $5, $6, 'Searching', 1,
-        $7, $8, $9, $10, $11,
-        $12, $13, $14, $15, $16, $17::jsonb,
-        $18, $19, $20, $21,
+        $1, $2, $3, $4, $5, $6, $7, 'Searching', 1,
+        $8, $9, $10, $11, $12,
+        $13, $14, $15,
+        $16, $17, $18,
+        $19, $20, $21,
         $22, $23, $24,
         $25, $26, $27::jsonb,
-        $28, $29
+        $28, $29, $30::jsonb,
+        $31, $32, $33, $34,
+        $35, $36, $37,
+        $38, $39, $40::jsonb,
+        $41, $42
       )`,
       [
         bookingId,
         params.customerId,
         serviceType,
         params.bookingMode,
+        isReturnTrip ? 'return' : 'one_way',
         title,
         subtitle,
         params.paymentMethod,
@@ -583,6 +732,18 @@ export async function createRideBooking(params: {
         destLabel,
         params.destLat ?? null,
         params.destLng ?? null,
+        resolvedReturnPickupAddress,
+        resolvedReturnPickupLat,
+        resolvedReturnPickupLng,
+        resolvedReturnDestinationAddress,
+        resolvedReturnDestLat,
+        resolvedReturnDestLng,
+        resolvedReturnScheduledAt,
+        outboundDistanceKm,
+        returnDistanceKm,
+        outboundFareLKR,
+        returnFareLKR,
+        JSON.stringify(returnPolyline),
         canonicalVehicleType,
         params.parcelNote?.trim() || null,
         JSON.stringify(polyline),

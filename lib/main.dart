@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+
 import 'components/glass_ui.dart';
 import 'components/visual_assets.dart';
 import 'l10n/app_localizations.dart';
@@ -31,10 +33,7 @@ Future<void> main() async {
 class GoDudeApp extends StatelessWidget {
   final ApiClient? apiClient;
 
-  const GoDudeApp({
-    super.key,
-    this.apiClient,
-  });
+  const GoDudeApp({super.key, this.apiClient});
 
   @override
   Widget build(BuildContext context) {
@@ -50,9 +49,7 @@ class GoDudeApp extends StatelessWidget {
           theme: AppTheme.lightTheme,
           darkTheme: AppTheme.darkTheme,
           themeMode: ThemeController.instance.mode,
-          home: GoDudeRootShell(
-            apiClient: apiClient,
-          ),
+          home: GoDudeRootShell(apiClient: apiClient),
         );
       },
     );
@@ -62,10 +59,7 @@ class GoDudeApp extends StatelessWidget {
 class GoDudeRootShell extends StatefulWidget {
   final ApiClient? apiClient;
 
-  const GoDudeRootShell({
-    super.key,
-    this.apiClient,
-  });
+  const GoDudeRootShell({super.key, this.apiClient});
 
   @override
   State<GoDudeRootShell> createState() => _GoDudeRootShellState();
@@ -204,6 +198,9 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
           _appliedOffer = null;
         }
         _profile = profile;
+        _bookmarkedIds
+          ..clear()
+          ..addAll(profile.favoriteRestaurantIds);
         _bookings = bookings;
         _savingsTransactions = savings.transactions;
         _authenticated = true;
@@ -234,7 +231,8 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
     if (fix == null) {
       if (!silent) {
         _showToast(
-            'GPS unavailable on this device. Please select your Sri Lankan city.');
+          'GPS unavailable on this device. Please select your Sri Lankan city.',
+        );
       }
       return;
     }
@@ -250,17 +248,43 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
         fix.lng > maxLng) {
       if (!silent) {
         _showToast(
-            'Location (${fix.lat.toStringAsFixed(2)}, ${fix.lng.toStringAsFixed(2)}) is outside Sri Lanka. Pick your city manually.');
+          'Location (${fix.lat.toStringAsFixed(2)}, ${fix.lng.toStringAsFixed(2)}) is outside Sri Lanka. Pick your city manually.',
+        );
       }
       return;
     }
 
     if (_locations.isEmpty || !mounted) return;
+    try {
+      final geo = await _apiClient.reverseGeocode(fix.lat, fix.lng);
+      if (mounted) {
+        setState(() {
+          final existingIdx = _locations.indexWhere((l) => l.id == geo.id);
+          if (existingIdx >= 0) {
+            _locations[existingIdx] = geo;
+          } else {
+            _locations.insert(0, geo);
+          }
+          _profile?.selectedLocationId = geo.id;
+        });
+        if (!silent) {
+          _showToast('Live GPS matched: ${geo.name}');
+        }
+        unawaited(
+          _apiClient
+              .updateProfile(selectedLocationId: geo.id)
+              .catchError((_) => _profile!),
+        );
+        return;
+      }
+    } catch (_) {}
+
     double rawHaversineKm(double lat1, double lng1, double lat2, double lng2) {
       const r = 6371.0;
       final dLat = (lat2 - lat1) * math.pi / 180.0;
       final dLng = (lng2 - lng1) * math.pi / 180.0;
-      final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+      final a =
+          math.sin(dLat / 2) * math.sin(dLat / 2) +
           math.cos(lat1 * math.pi / 180.0) *
               math.cos(lat2 * math.pi / 180.0) *
               math.sin(dLng / 2) *
@@ -280,7 +304,8 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
 
     if (!silent && fix.accuracyM > 2500) {
       _showToast(
-          'Coarse network location detected (${nearest.city}, ±${(fix.accuracyM / 1000).toStringAsFixed(1)} km). Pick your exact city if needed.');
+        'Coarse network location detected (${nearest.city}, ±${(fix.accuracyM / 1000).toStringAsFixed(1)} km). Pick your exact city if needed.',
+      );
     } else if (!silent) {
       _showToast('Live GPS matched: ${nearest.name}');
     }
@@ -373,22 +398,22 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
           final idx = _bookings.indexWhere((b) => b.id == bookingId);
           if (idx >= 0) {
             final b = _bookings[idx];
-            final actualKm = (telemetry['actualDistanceKm'] as num?)?.toDouble();
+            final actualKm = (telemetry['actualDistanceKm'] as num?)
+                ?.toDouble();
             if (actualKm != null && actualKm > 0) {
               b.actualDistanceKm = actualKm;
               b.distanceKm = double.parse(actualKm.toStringAsFixed(2));
             }
             b.elapsedSeconds =
                 (telemetry['elapsedSeconds'] as num?)?.toInt() ??
-                    b.elapsedSeconds;
+                b.elapsedSeconds;
             b.totalPaidLKR =
                 (telemetry['runningTotalLKR'] as num?)?.toInt() ??
-                    b.totalPaidLKR;
+                b.totalPaidLKR;
             b.savingsEarnedLKR =
                 (telemetry['estimatedSavingsLKR'] as num?)?.toInt() ??
-                    b.savingsEarnedLKR;
-            b.etaMins =
-                (telemetry['etaMins'] as num?)?.toInt() ?? b.etaMins;
+                b.savingsEarnedLKR;
+            b.etaMins = (telemetry['etaMins'] as num?)?.toInt() ?? b.etaMins;
 
             final dLat = (telemetry['lat'] as num?)?.toDouble();
             final dLng = (telemetry['lng'] as num?)?.toDouble();
@@ -481,12 +506,48 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
         _apiClient.fetchSavingsSummary(),
       ]);
       if (!mounted) return;
+      final refreshedProfile = results[0] as CustomerProfile;
       setState(() {
-        _profile = results[0] as CustomerProfile;
+        _profile = refreshedProfile;
+        _bookmarkedIds
+          ..clear()
+          ..addAll(refreshedProfile.favoriteRestaurantIds);
         _savingsTransactions =
             (results[1] as SavingsSummaryResponse).transactions;
       });
     } catch (_) {}
+  }
+
+  Future<void> _handleToggleFavoriteRestaurant(String restaurantId) async {
+    final isCurrentlyFav = _bookmarkedIds.contains(restaurantId);
+    setState(() {
+      if (isCurrentlyFav) {
+        _bookmarkedIds.remove(restaurantId);
+      } else {
+        _bookmarkedIds.insert(0, restaurantId);
+      }
+    });
+    try {
+      final updatedIds = isCurrentlyFav
+          ? await _apiClient.removeFavoriteRestaurant(restaurantId)
+          : await _apiClient.addFavoriteRestaurant(restaurantId);
+      if (!mounted) return;
+      setState(() {
+        _bookmarkedIds
+          ..clear()
+          ..addAll(updatedIds);
+        if (_profile != null) {
+          _profile!.favoriteRestaurantIds = List<String>.from(updatedIds);
+        }
+      });
+      _showToast(
+        isCurrentlyFav
+            ? 'Removed from Favourite Restaurants'
+            : 'Added to Favourite Restaurants ♥',
+      );
+    } catch (_) {
+      // Keep optimistic update in session if offline
+    }
   }
 
   void _showToast(String msg) {
@@ -511,10 +572,12 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
 
   List<ActivityBooking> get _activeBookings {
     return _bookings
-        .where((b) =>
-            b.status != 'Delivered' &&
-            b.status != 'Completed' &&
-            b.status != 'Cancelled')
+        .where(
+          (b) =>
+              b.status != 'Delivered' &&
+              b.status != 'Completed' &&
+              b.status != 'Cancelled',
+        )
         .toList();
   }
 
@@ -551,8 +614,9 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
 
   void _applyCartItem(CartItem newItem) {
     setState(() {
-      final existingIdx =
-          _cart.indexWhere((i) => i.cartItemId == newItem.cartItemId);
+      final existingIdx = _cart.indexWhere(
+        (i) => i.cartItemId == newItem.cartItemId,
+      );
       if (existingIdx > -1) {
         _cart[existingIdx].quantity += newItem.quantity;
       } else {
@@ -797,7 +861,9 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
                       backgroundColor: AppTheme.skyBlue,
                       foregroundColor: AppTheme.darkNavy,
                     ),
-                    child: Text(LocaleController.instance.tr('retry_connection')),
+                    child: Text(
+                      LocaleController.instance.tr('retry_connection'),
+                    ),
                   ),
                 ],
               ),
@@ -899,8 +965,10 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
                   const SizedBox(width: 24),
                   _navLink(
                     'Pick & Drop',
-                    () => _handleOpenService(ActiveServiceView.pickdrop,
-                        pickDropMode: 'p2p'),
+                    () => _handleOpenService(
+                      ActiveServiceView.pickdrop,
+                      pickDropMode: 'p2p',
+                    ),
                   ),
                   const SizedBox(width: 24),
                   _navLink(
@@ -915,13 +983,17 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
                 ],
               ),
               ElevatedButton(
-                onPressed: () => _handleOpenService(ActiveServiceView.pickdrop,
-                    pickDropMode: 'p2p'),
+                onPressed: () => _handleOpenService(
+                  ActiveServiceView.pickdrop,
+                  pickDropMode: 'p2p',
+                ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.skyBlue,
                   foregroundColor: AppTheme.darkNavy,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
@@ -995,14 +1067,16 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
     final activeNavColor = _activeService == ActiveServiceView.foods
         ? AppTheme.foodGreen
         : _activeService == ActiveServiceView.pickdrop
-            ? AppTheme.savingsOrange
-            : AppTheme.primaryBlue;
+        ? AppTheme.savingsOrange
+        : AppTheme.primaryBlue;
 
     return Stack(
       children: [
         Positioned.fill(
           child: DecoratedBox(
-            decoration: BoxDecoration(gradient: AppTheme.canvasGradient(context)),
+            decoration: BoxDecoration(
+              gradient: AppTheme.canvasGradient(context),
+            ),
             child: _renderActiveScreen(),
           ),
         ),
@@ -1060,6 +1134,8 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
         profile: profile,
         apiClient: _apiClient,
         locationService: _locationService,
+        favoriteRestaurantIds: _bookmarkedIds,
+        onToggleFavorite: _handleToggleFavoriteRestaurant,
         onAddToCart: _handleAddToCart,
         onUpdateCartQuantity: _handleUpdateCartQuantity,
         onClearCart: () => setState(() => _cart.clear()),
@@ -1117,7 +1193,8 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
           );
           await _refreshSavingsAndProfile();
           _showToast(
-              'Transferred LKR ${formatLKR(amountLKR)} to ${bankAccount.bankName}');
+            'Transferred LKR ${formatLKR(amountLKR)} to ${bankAccount.bankName}',
+          );
           return res;
         },
         onDonateToCharity: (amountLKR, charity) async {
@@ -1139,10 +1216,25 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
         return HomeView(
           currentLocation: _currentLocation,
           locations: _locations,
+          apiClient: _apiClient,
           onSelectLocation: (locId) async {
             setState(() => _profile!.selectedLocationId = locId);
             await _apiClient
                 .updateProfile(selectedLocationId: locId)
+                .catchError((_) => _profile!);
+          },
+          onSelectSearchedLocation: (loc) async {
+            setState(() {
+              final existingIdx = _locations.indexWhere((l) => l.id == loc.id);
+              if (existingIdx >= 0) {
+                _locations[existingIdx] = loc;
+              } else {
+                _locations.insert(0, loc);
+              }
+              _profile!.selectedLocationId = loc.id;
+            });
+            await _apiClient
+                .updateProfile(selectedLocationId: loc.id)
                 .catchError((_) => _profile!);
           },
           onDetectLiveGps: () => _detectLiveGps(silent: false),
@@ -1153,21 +1245,14 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
           currentMonthSavedLKR: _savingsSummary.currentMonthSavedLKR,
           offers: _offers,
           bookmarkedIds: _bookmarkedIds,
-          onToggleBookmark: (rId) {
-            setState(() {
-              if (_bookmarkedIds.contains(rId)) {
-                _bookmarkedIds.remove(rId);
-              } else {
-                _bookmarkedIds.add(rId);
-              }
-            });
-          },
+          onToggleBookmark: _handleToggleFavoriteRestaurant,
           onOpenService: _handleOpenService,
           onNavigateTab: _handleNavigateMainTab,
           onApplyOfferCode: (off) {
             setState(() => _appliedOffer = off);
             _showToast(
-                'Promo voucher ${off.promoCode} (${off.discountLabel}) applied!');
+              'Promo voucher ${off.promoCode} (${off.discountLabel}) applied!',
+            );
           },
         );
       case MainTab.activity:
@@ -1214,30 +1299,32 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
           onClaimOffer: (off) {
             setState(() => _appliedOffer = off);
             _showToast(
-                'Applied ${off.promoCode} (${off.discountLabel}) to checkout!');
-          },
-          onPublishOffer: ({
-            required String title,
-            required String businessName,
-            required String category,
-            required String city,
-            required String discountLabel,
-            required String promoCode,
-            required String description,
-          }) async {
-            final created = await _apiClient.publishOffer(
-              title: title,
-              businessName: businessName,
-              category: category,
-              city: city,
-              discountLabel: discountLabel,
-              promoCode: promoCode,
-              description: description,
+              'Applied ${off.promoCode} (${off.discountLabel}) to checkout!',
             );
-            setState(() => _offers.insert(0, created));
-            _showToast('Published offer "${created.title}" live.');
-            return created;
           },
+          onPublishOffer:
+              ({
+                required String title,
+                required String businessName,
+                required String category,
+                required String city,
+                required String discountLabel,
+                required String promoCode,
+                required String description,
+              }) async {
+                final created = await _apiClient.publishOffer(
+                  title: title,
+                  businessName: businessName,
+                  category: category,
+                  city: city,
+                  discountLabel: discountLabel,
+                  promoCode: promoCode,
+                  description: description,
+                );
+                setState(() => _offers.insert(0, created));
+                _showToast('Published offer "${created.title}" live.');
+                return created;
+              },
         );
       case MainTab.profile:
         return ProfileView(
@@ -1263,14 +1350,14 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
           },
           onAddBankAccount:
               (bankName, branchName, accountHolder, accountNumber) async {
-            final added = await _apiClient.addBankAccount(
-              bankName: bankName,
-              branchName: branchName,
-              accountHolder: accountHolder,
-              accountNumber: accountNumber,
-            );
-            setState(() => _profile!.bankAccounts.insert(0, added));
-          },
+                final added = await _apiClient.addBankAccount(
+                  bankName: bankName,
+                  branchName: branchName,
+                  accountHolder: accountHolder,
+                  accountNumber: accountNumber,
+                );
+                setState(() => _profile!.bankAccounts.insert(0, added));
+              },
           onSignOut: () async {
             _socketService.disconnect();
             await _apiClient.clearSession();
@@ -1311,16 +1398,19 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
                         Text(
                           'GO dUDe Sri Lanka · Production Command Deck',
                           style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w900,
-                              color: AppTheme.slate900),
+                            fontSize: 14,
+                            fontWeight: FontWeight.w900,
+                            color: AppTheme.slate900,
+                          ),
                         ),
                         Text(
                           'PostgreSQL + PostGIS + Redis + Socket.IO Real-Time Telemetry',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style:
-                              TextStyle(fontSize: 11, color: AppTheme.slate500),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppTheme.slate500,
+                          ),
                         ),
                       ],
                     ),
@@ -1382,8 +1472,11 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
                     Expanded(
                       child: Row(
                         children: [
-                          const Icon(Icons.shopping_bag,
-                              size: 18, color: AppTheme.foodGreen),
+                          const Icon(
+                            Icons.shopping_bag,
+                            size: 18,
+                            color: AppTheme.foodGreen,
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Column(
@@ -1394,15 +1487,18 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold),
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
                                 Text(
                                   'Active Voucher: ${_appliedOffer != null ? _appliedOffer!.promoCode : 'None'}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                      fontSize: 10, color: AppTheme.slate500),
+                                    fontSize: 10,
+                                    color: AppTheme.slate500,
+                                  ),
                                 ),
                               ],
                             ),
@@ -1418,13 +1514,17 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
                         backgroundColor: AppTheme.foodGreen,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 6),
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),
                         ),
                       ),
-                      child: const Text('Open Cart',
-                          style: TextStyle(fontSize: 11)),
+                      child: const Text(
+                        'Open Cart',
+                        style: TextStyle(fontSize: 11),
+                      ),
                     ),
                   ],
                 ),
@@ -1481,9 +1581,13 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('10% Savings Balance',
-                              style: TextStyle(
-                                  color: Color(0xFFBAE6FD), fontSize: 10)),
+                          const Text(
+                            '10% Savings Balance',
+                            style: TextStyle(
+                              color: Color(0xFFBAE6FD),
+                              fontSize: 10,
+                            ),
+                          ),
                           Text(
                             'LKR ${formatLKR(_savingsSummary.totalBalanceLKR)}',
                             style: const TextStyle(
@@ -1495,7 +1599,9 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
                           Text(
                             '+LKR ${formatLKR(_savingsSummary.currentMonthSavedLKR)} this month',
                             style: const TextStyle(
-                                color: Colors.white60, fontSize: 9),
+                              color: Colors.white60,
+                              fontSize: 9,
+                            ),
                           ),
                         ],
                       ),
@@ -1513,9 +1619,13 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('Social Donations',
-                              style: TextStyle(
-                                  color: Color(0xFFBAE6FD), fontSize: 10)),
+                          const Text(
+                            'Social Donations',
+                            style: TextStyle(
+                              color: Color(0xFFBAE6FD),
+                              fontSize: 10,
+                            ),
+                          ),
                           Text(
                             'LKR ${formatLKR(_savingsSummary.totalDonatedLKR)}',
                             style: const TextStyle(
@@ -1527,7 +1637,9 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
                           Text(
                             '${_charities.length} Verified SL Charities',
                             style: const TextStyle(
-                                color: Colors.white60, fontSize: 9),
+                              color: Colors.white60,
+                              fontSize: 9,
+                            ),
                           ),
                         ],
                       ),
@@ -1604,9 +1716,10 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
                       Text(
                         '${b.distanceKm.toStringAsFixed(1)} km',
                         style: const TextStyle(
-                            color: AppTheme.skyBlue,
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold),
+                          color: AppTheme.skyBlue,
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ],
                   ),
@@ -1632,8 +1745,10 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
                               ? 'WebSocket Real-Time Connected'
                               : 'Connecting Real-Time Stream...'),
                       overflow: TextOverflow.ellipsis,
-                      style:
-                          const TextStyle(color: Colors.white70, fontSize: 11),
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 11,
+                      ),
                     ),
                   ),
                 ],
@@ -1670,14 +1785,14 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
                     activeColor.withValues(alpha: 0.10),
                   ]
                 : isDark
-                    ? [
-                        AppTheme.navySurface.withValues(alpha: 0.85),
-                        AppTheme.darkNavy.withValues(alpha: 0.8),
-                      ]
-                    : [
-                        Colors.white.withValues(alpha: 0.94),
-                        AppTheme.slate50.withValues(alpha: 0.88),
-                      ],
+                ? [
+                    AppTheme.navySurface.withValues(alpha: 0.85),
+                    AppTheme.darkNavy.withValues(alpha: 0.8),
+                  ]
+                : [
+                    Colors.white.withValues(alpha: 0.94),
+                    AppTheme.slate50.withValues(alpha: 0.88),
+                  ],
           ),
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
@@ -1686,8 +1801,9 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
           ),
           boxShadow: [
             BoxShadow(
-              color: (isActive ? activeColor : Colors.black)
-                  .withValues(alpha: isActive ? 0.16 : 0.04),
+              color: (isActive ? activeColor : Colors.black).withValues(
+                alpha: isActive ? 0.16 : 0.04,
+              ),
               blurRadius: 14,
               offset: const Offset(0, 6),
             ),
@@ -1696,9 +1812,11 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon,
-                size: 18,
-                color: isActive ? activeColor : AppTheme.secondaryText(context)),
+            Icon(
+              icon,
+              size: 18,
+              color: isActive ? activeColor : AppTheme.secondaryText(context),
+            ),
             const SizedBox(height: 6),
             Text(
               title,
@@ -1710,7 +1828,10 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
             ),
             Text(
               sub,
-              style: TextStyle(fontSize: 9.5, color: AppTheme.mutedText(context)),
+              style: TextStyle(
+                fontSize: 9.5,
+                color: AppTheme.mutedText(context),
+              ),
             ),
           ],
         ),

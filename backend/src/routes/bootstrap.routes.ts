@@ -24,8 +24,8 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
       query('SELECT * FROM vehicle_types ORDER BY base_fare_lkr ASC'),
       query<RestaurantRow>(
         `SELECT * FROM restaurants
-         WHERE approval_status = 'approved' AND is_open = TRUE AND store_status = 'OPEN'
-         ORDER BY rating DESC, review_count DESC`
+         WHERE approval_status = 'approved'
+         ORDER BY is_open DESC, rating DESC, review_count DESC`
       ),
       query(
         `SELECT fi.*
@@ -34,8 +34,6 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
          WHERE fi.is_available = TRUE
            AND fi.is_deleted = FALSE
            AND r.approval_status = 'approved'
-           AND r.is_open = TRUE
-           AND r.store_status = 'OPEN'
          ORDER BY fi.is_popular DESC, fi.name ASC`
       ),
       query('SELECT * FROM food_addons WHERE is_available = TRUE'),
@@ -79,7 +77,7 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
       })),
       restaurants: restaurantsRes.rows
         .map((r) => mapRestaurantForApi(r))
-        .filter((r) => r.isOpen),
+        .sort((a, b) => (a.isOpen === b.isOpen ? 0 : a.isOpen ? -1 : 1)),
       foodItems: foodItemsRes.rows.map((f) => ({
         id: f.id,
         restaurantId: f.restaurant_id,

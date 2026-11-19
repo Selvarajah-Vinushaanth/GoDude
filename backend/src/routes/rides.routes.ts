@@ -20,6 +20,7 @@ import {
 } from '../services/geo.service.js';
 import {
   calculatePointToPointFare,
+  calculateReturnTripFare,
   VehicleTierRow,
 } from '../services/pricing.service.js';
 
@@ -32,6 +33,11 @@ const estimateSchema = z.object({
   destLat: z.number().min(-90).max(90),
   destLng: z.number().min(-180).max(180),
   isParcel: z.boolean().optional().default(false),
+  tripType: z.enum(['one_way', 'return']).optional().default('one_way'),
+  returnOriginLat: z.number().min(-90).max(90).optional(),
+  returnOriginLng: z.number().min(-180).max(180).optional(),
+  returnDestLat: z.number().min(-90).max(90).optional(),
+  returnDestLng: z.number().min(-180).max(180).optional(),
 });
 
 ridesRouter.post('/rides/estimate', async (req, res) => {
@@ -39,8 +45,21 @@ ridesRouter.post('/rides/estimate', async (req, res) => {
     const data = estimateSchema.parse(req.body);
     assertValidGpsCoordinates(data.originLat, data.originLng, 'origin');
     assertValidGpsCoordinates(data.destLat, data.destLng, 'destination');
-    const [route, vehiclesRes, nearby] = await Promise.all([
+    const isReturnTrip = data.tripType === 'return' && !data.isParcel;
+    const retOriginLat = data.returnOriginLat ?? data.destLat;
+    const retOriginLng = data.returnOriginLng ?? data.destLng;
+    const retDestLat = data.returnDestLat ?? data.originLat;
+    const retDestLng = data.returnDestLng ?? data.originLng;
+    if (isReturnTrip) {
+      assertValidGpsCoordinates(retOriginLat, retOriginLng, 'return pickup');
+      assertValidGpsCoordinates(retDestLat, retDestLng, 'return destination');
+    }
+
+    const [route, returnRoute, vehiclesRes, nearby] = await Promise.all([
       computeRoute(data.originLat, data.originLng, data.destLat, data.destLng),
+      isReturnTrip
+        ? computeRoute(retOriginLat, retOriginLng, retDestLat, retDestLng)
+        : Promise.resolve(null),
       query<VehicleTierRow>('SELECT * FROM vehicle_types ORDER BY base_fare_lkr ASC'),
       findNearbyDrivers({
         lat: data.originLat,
@@ -50,7 +69,20 @@ ridesRouter.post('/rides/estimate', async (req, res) => {
     ]);
 
     const vehicleEstimates = vehiclesRes.rows.map((v) => {
-      const fare = calculatePointToPointFare(v, route.distanceKm, data.isParcel);
+      const fare =
+        isReturnTrip && returnRoute
+          ? calculateReturnTripFare(v, route.distanceKm, returnRoute.distanceKm)
+          : (() => {
+              const p2p = calculatePointToPointFare(v, route.distanceKm, data.isParcel);
+              return {
+                ...p2p,
+                outboundDistanceKm: route.distanceKm,
+                returnDistanceKm: 0,
+                totalDistanceKm: route.distanceKm,
+                outboundFareLKR: p2p.subtotalLKR,
+                returnFareLKR: 0,
+              };
+            })();
       const nearestOfType = nearby.find((d) => d.vehicleType === v.id);
       return {
         vehicleType: v.id,
@@ -61,11 +93,26 @@ ridesRouter.post('/rides/estimate', async (req, res) => {
       };
     });
 
+    const totalDistanceKm =
+      isReturnTrip && returnRoute
+        ? Number((route.distanceKm + returnRoute.distanceKm).toFixed(2))
+        : route.distanceKm;
+    const totalEstimatedMinutes =
+      isReturnTrip && returnRoute
+        ? route.estimatedMinutes + returnRoute.estimatedMinutes
+        : route.estimatedMinutes;
+
     res.json({
-      distanceKm: route.distanceKm,
-      estimatedMinutes: route.estimatedMinutes,
+      tripType: isReturnTrip ? 'return' : 'one_way',
+      distanceKm: totalDistanceKm,
+      outboundDistanceKm: route.distanceKm,
+      returnDistanceKm: isReturnTrip && returnRoute ? returnRoute.distanceKm : 0,
+      estimatedMinutes: totalEstimatedMinutes,
+      outboundEstimatedMinutes: route.estimatedMinutes,
+      returnEstimatedMinutes: isReturnTrip && returnRoute ? returnRoute.estimatedMinutes : 0,
       routeSource: route.source,
       polyline: route.polyline,
+      returnPolyline: isReturnTrip && returnRoute ? returnRoute.polyline : [],
       estimates: vehicleEstimates,
     });
   } catch (err) {
@@ -110,6 +157,7 @@ ridesRouter.get('/drivers/nearby', async (req, res) => {
 const createRideSchema = z.object({
   bookingMode: z.enum(['p2p', 'flexible']),
   isParcel: z.boolean().optional().default(false),
+  tripType: z.enum(['one_way', 'return']).optional().default('one_way'),
   vehicleType: z.string().min(1).max(32),
   pickupAddress: z.string().min(3).max(250),
   pickupLat: z.number().min(-90).max(90),
@@ -117,6 +165,13 @@ const createRideSchema = z.object({
   destinationAddress: z.string().max(250).optional(),
   destLat: z.number().min(-90).max(90).optional(),
   destLng: z.number().min(-180).max(180).optional(),
+  returnPickupAddress: z.string().max(250).optional(),
+  returnPickupLat: z.number().min(-90).max(90).optional(),
+  returnPickupLng: z.number().min(-180).max(180).optional(),
+  returnDestinationAddress: z.string().max(250).optional(),
+  returnDestLat: z.number().min(-90).max(90).optional(),
+  returnDestLng: z.number().min(-180).max(180).optional(),
+  returnScheduledAt: z.string().max(64).optional(),
   parcelNote: z.string().max(300).optional(),
   paymentMethod: z.string().min(2).max(60),
   promoCode: z.string().max(40).optional(),

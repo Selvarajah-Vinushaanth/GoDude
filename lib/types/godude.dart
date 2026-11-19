@@ -99,6 +99,7 @@ class DriverProfileInfo {
   final VehicleTypeId vehicleType;
   final String vehicleName;
   final String plateNumber;
+  final String licenseNumber;
   bool isOnline;
   bool isAvailable;
   final String driverState;
@@ -117,6 +118,7 @@ class DriverProfileInfo {
     required this.vehicleType,
     required this.vehicleName,
     required this.plateNumber,
+    this.licenseNumber = '',
     required this.isOnline,
     required this.isAvailable,
     this.driverState = 'OFFLINE',
@@ -135,6 +137,7 @@ class DriverProfileInfo {
         vehicleType: parseVehicleTypeId(json['vehicleType'] as String? ?? 'tuktuk'),
         vehicleName: json['vehicleName'] as String,
         plateNumber: json['plateNumber'] as String,
+        licenseNumber: json['licenseNumber'] as String? ?? '',
         isOnline: json['isOnline'] as bool? ?? false,
         isAvailable: json['isAvailable'] as bool? ?? true,
         driverState: json['driverState'] as String? ?? 'OFFLINE',
@@ -577,8 +580,23 @@ class ActivityBooking {
   final String destinationAddress;
   final double? destLat;
   final double? destLng;
+  final String tripType;
+  final String? returnPickupAddress;
+  final double? returnPickupLat;
+  final double? returnPickupLng;
+  final String? returnDestinationAddress;
+  final double? returnDestLat;
+  final double? returnDestLng;
+  final String? returnScheduledAt;
+  final double outboundDistanceKm;
+  final double returnDistanceKm;
+  final int outboundFareLKR;
+  final int returnFareLKR;
+  final List<LatLngCoord> returnRoutePolyline;
   final String? vehicleType;
   final List<LatLngCoord> routePolyline;
+
+  bool get isReturnTrip => tripType == 'return';
   int subtotalLKR;
   final int deliveryOrServiceFeeLKR;
   final int discountLKR;
@@ -619,6 +637,19 @@ class ActivityBooking {
     required this.destinationAddress,
     this.destLat,
     this.destLng,
+    this.tripType = 'one_way',
+    this.returnPickupAddress,
+    this.returnPickupLat,
+    this.returnPickupLng,
+    this.returnDestinationAddress,
+    this.returnDestLat,
+    this.returnDestLng,
+    this.returnScheduledAt,
+    this.outboundDistanceKm = 0,
+    this.returnDistanceKm = 0,
+    this.outboundFareLKR = 0,
+    this.returnFareLKR = 0,
+    this.returnRoutePolyline = const [],
     this.vehicleType,
     this.routePolyline = const [],
     required this.subtotalLKR,
@@ -662,6 +693,20 @@ class ActivityBooking {
         'destinationAddress': destinationAddress,
         'destLat': destLat,
         'destLng': destLng,
+        'tripType': tripType,
+        'returnPickupAddress': returnPickupAddress,
+        'returnPickupLat': returnPickupLat,
+        'returnPickupLng': returnPickupLng,
+        'returnDestinationAddress': returnDestinationAddress,
+        'returnDestLat': returnDestLat,
+        'returnDestLng': returnDestLng,
+        'returnScheduledAt': returnScheduledAt,
+        'outboundDistanceKm': outboundDistanceKm,
+        'returnDistanceKm': returnDistanceKm,
+        'outboundFareLKR': outboundFareLKR,
+        'returnFareLKR': returnFareLKR,
+        'returnRoutePolyline':
+            returnRoutePolyline.map((p) => p.toJson()).toList(),
         'vehicleType': vehicleType,
         'routePolyline': routePolyline.map((p) => p.toJson()).toList(),
         'subtotalLKR': subtotalLKR,
@@ -702,6 +747,26 @@ class ActivityBooking {
         destinationAddress: json['destinationAddress'] as String,
         destLat: (json['destLat'] as num?)?.toDouble(),
         destLng: (json['destLng'] as num?)?.toDouble(),
+        tripType: json['tripType'] as String? ?? 'one_way',
+        returnPickupAddress: json['returnPickupAddress'] as String?,
+        returnPickupLat: (json['returnPickupLat'] as num?)?.toDouble(),
+        returnPickupLng: (json['returnPickupLng'] as num?)?.toDouble(),
+        returnDestinationAddress: json['returnDestinationAddress'] as String?,
+        returnDestLat: (json['returnDestLat'] as num?)?.toDouble(),
+        returnDestLng: (json['returnDestLng'] as num?)?.toDouble(),
+        returnScheduledAt: json['returnScheduledAt'] as String?,
+        outboundDistanceKm: (json['outboundDistanceKm'] as num?)?.toDouble() ??
+            (json['distanceKm'] as num?)?.toDouble() ??
+            0,
+        returnDistanceKm: (json['returnDistanceKm'] as num?)?.toDouble() ?? 0,
+        outboundFareLKR: (json['outboundFareLKR'] as num?)?.toInt() ??
+            (json['totalPaidLKR'] as num?)?.toInt() ??
+            0,
+        returnFareLKR: (json['returnFareLKR'] as num?)?.toInt() ?? 0,
+        returnRoutePolyline: (json['returnRoutePolyline'] as List<dynamic>? ??
+                [])
+            .map((e) => LatLngCoord.fromJson(e as Map<String, dynamic>))
+            .toList(),
         vehicleType: json['vehicleType'] as String?,
         routePolyline: (json['routePolyline'] as List<dynamic>? ?? [])
             .map((e) => LatLngCoord.fromJson(e as Map<String, dynamic>))
@@ -1021,6 +1086,7 @@ class CustomerProfile {
   int foodOrdersCount;
   int ridesAndCourierCount;
   DriverProfileInfo? driverProfile;
+  List<String> favoriteRestaurantIds;
 
   CustomerProfile({
     this.id = '',
@@ -1041,6 +1107,7 @@ class CustomerProfile {
     this.foodOrdersCount = 0,
     this.ridesAndCourierCount = 0,
     this.driverProfile,
+    this.favoriteRestaurantIds = const [],
   });
 
   Map<String, dynamic> toJson() => {
@@ -1090,6 +1157,10 @@ class CustomerProfile {
           ? DriverProfileInfo.fromJson(
               json['driverProfile'] as Map<String, dynamic>)
           : null,
+      favoriteRestaurantIds:
+          (json['favoriteRestaurantIds'] as List<dynamic>? ?? [])
+              .map((e) => e.toString())
+              .toList(),
     );
   }
 }

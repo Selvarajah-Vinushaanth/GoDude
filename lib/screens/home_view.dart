@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
+import '../services/api_client.dart';
 import '../types/godude.dart';
 import '../theme/app_theme.dart';
 import '../utils/calculations.dart';
@@ -9,7 +11,9 @@ import '../components/visual_assets.dart';
 class HomeView extends StatefulWidget {
   final SriLankaLocation currentLocation;
   final List<SriLankaLocation> locations;
+  final ApiClient? apiClient;
   final ValueChanged<String> onSelectLocation;
+  final ValueChanged<SriLankaLocation>? onSelectSearchedLocation;
   final VoidCallback? onDetectLiveGps;
   final List<Restaurant> restaurants;
   final List<FoodItem> foodItems;
@@ -33,7 +37,9 @@ class HomeView extends StatefulWidget {
     super.key,
     required this.currentLocation,
     required this.locations,
+    this.apiClient,
     required this.onSelectLocation,
+    this.onSelectSearchedLocation,
     this.onDetectLiveGps,
     required this.restaurants,
     this.foodItems = const [],
@@ -54,8 +60,52 @@ class HomeView extends StatefulWidget {
 
 class _HomeViewState extends State<HomeView> {
   final TextEditingController _searchController = TextEditingController();
+  final TextEditingController _locationSearchController = TextEditingController();
   bool _showLocationPicker = false;
+  bool _isSearchingLocations = false;
+  List<SriLankaLocation> _locationSuggestions = [];
+  Timer? _locationSearchDebounce;
   int _activeBannerIdx = 0;
+
+  void _onLocationQueryChanged(String raw) {
+    _locationSearchDebounce?.cancel();
+    final q = raw.trim();
+    if (q.isEmpty) {
+      setState(() {
+        _locationSuggestions = [];
+        _isSearchingLocations = false;
+      });
+      return;
+    }
+    setState(() => _isSearchingLocations = true);
+    _locationSearchDebounce = Timer(const Duration(milliseconds: 220), () async {
+      try {
+        if (widget.apiClient != null) {
+          final found = await widget.apiClient!.searchLocations(q);
+          if (!mounted) return;
+          setState(() {
+            _locationSuggestions = found;
+            _isSearchingLocations = false;
+          });
+        } else {
+          final lower = q.toLowerCase();
+          final localMatches = widget.locations
+              .where((l) =>
+                  l.name.toLowerCase().contains(lower) ||
+                  l.address.toLowerCase().contains(lower) ||
+                  l.city.toLowerCase().contains(lower))
+              .toList();
+          if (!mounted) return;
+          setState(() {
+            _locationSuggestions = localMatches;
+            _isSearchingLocations = false;
+          });
+        }
+      } catch (_) {
+        if (mounted) setState(() => _isSearchingLocations = false);
+      }
+    });
+  }
 
   Set<String> get _openRestaurantIds => widget.restaurants
       .where((r) => r.isOpen)
@@ -82,6 +132,8 @@ class _HomeViewState extends State<HomeView> {
 
   @override
   void dispose() {
+    _locationSearchDebounce?.cancel();
+    _locationSearchController.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -127,10 +179,15 @@ class _HomeViewState extends State<HomeView> {
         .clamp(0.0, 100.0)
         .toInt();
 
-    final openRestaurants =
-        widget.restaurants.where((r) => r.isOpen).toList();
-    final trending = List<Restaurant>.from(openRestaurants)
-      ..sort((a, b) => b.rating.compareTo(a.rating));
+    final allRestaurants = List<Restaurant>.from(widget.restaurants)
+      ..sort((a, b) {
+        if (a.isOpen != b.isOpen) return a.isOpen ? -1 : 1;
+        return b.rating.compareTo(a.rating);
+      });
+    final trending = allRestaurants;
+    final favoriteRestaurants = allRestaurants
+        .where((r) => widget.bookmarkedIds.contains(r.id))
+        .toList();
 
     return SingleChildScrollView(
       padding: const EdgeInsets.only(bottom: 120),
@@ -281,12 +338,10 @@ class _HomeViewState extends State<HomeView> {
                                   ),
                                 ),
                               ),
-                              Icon(
-                                _showLocationPicker
-                                    ? Icons.keyboard_arrow_up
-                                    : Icons.keyboard_arrow_down,
-                                size: 16,
-                                color: AppTheme.slate300,
+                              const Icon(
+                                Icons.search_rounded,
+                                size: 15,
+                                color: AppTheme.skyBlue,
                               ),
                               const SizedBox(width: 4),
                               Expanded(
@@ -336,11 +391,11 @@ class _HomeViewState extends State<HomeView> {
                     ],
                   ),
 
-                  // Location picker dropdown list
+                  // Live search-based location selector (no predefined dropdown list)
                   if (_showLocationPicker) ...[
                     const SizedBox(height: 10),
                     Container(
-                      padding: const EdgeInsets.all(8),
+                      padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
                         color: AppTheme.slate900,
                         borderRadius: BorderRadius.circular(16),
@@ -350,141 +405,218 @@ class _HomeViewState extends State<HomeView> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                const Text(
-                                  'Select Sri Lanka Location',
-                                  style: TextStyle(
-                                    color: AppTheme.skyBlue,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Row(
+                                children: [
+                                  Icon(Icons.search_rounded,
+                                      size: 14, color: AppTheme.skyBlue),
+                                  SizedBox(width: 5),
+                                  Text(
+                                    'Search Sri Lanka Location',
+                                    style: TextStyle(
+                                      color: AppTheme.skyBlue,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                    ),
                                   ),
-                                ),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (widget.onDetectLiveGps != null)
-                                      TextButton.icon(
-                                        style: TextButton.styleFrom(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 6, vertical: 2),
-                                          minimumSize: Size.zero,
-                                          tapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
-                                          foregroundColor: const Color(0xFF86EFAC),
-                                        ),
-                                        onPressed: () {
-                                          widget.onDetectLiveGps!();
-                                          setState(() =>
-                                              _showLocationPicker = false);
-                                        },
-                                        icon: const Icon(Icons.my_location,
-                                            size: 13),
-                                        label: Text(
-                                          LocaleController.instance
-                                              .tr('use_live_gps'),
-                                          style: const TextStyle(fontSize: 10),
-                                        ),
+                                ],
+                              ),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (widget.onDetectLiveGps != null)
+                                    TextButton.icon(
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 6, vertical: 2),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                        foregroundColor: const Color(0xFF86EFAC),
                                       ),
-                                    const SizedBox(width: 4),
-                                    IconButton(
-                                      constraints: const BoxConstraints(),
-                                      padding: EdgeInsets.zero,
-                                      icon: const Icon(Icons.close,
-                                          size: 16, color: Colors.white70),
                                       onPressed: () {
+                                        widget.onDetectLiveGps!();
                                         setState(() {
                                           _showLocationPicker = false;
+                                          _locationSearchController.clear();
+                                          _locationSuggestions = [];
                                         });
                                       },
+                                      icon: const Icon(Icons.my_location,
+                                          size: 13),
+                                      label: Text(
+                                        LocaleController.instance
+                                            .tr('use_live_gps'),
+                                        style: const TextStyle(fontSize: 10),
+                                      ),
                                     ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.only(top: 4, bottom: 4),
-                              child: Text(
-                                LocaleController.instance.tr('gps_laptop_note'),
-                                style: const TextStyle(
-                                    fontSize: 9.5, color: Colors.white54),
+                                  const SizedBox(width: 4),
+                                  IconButton(
+                                    constraints: const BoxConstraints(),
+                                    padding: EdgeInsets.zero,
+                                    icon: const Icon(Icons.close,
+                                        size: 16, color: Colors.white70),
+                                    onPressed: () {
+                                      setState(() {
+                                        _showLocationPicker = false;
+                                        _locationSearchController.clear();
+                                        _locationSuggestions = [];
+                                      });
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Container(
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: AppTheme.slate800,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: AppTheme.skyBlue.withValues(alpha: 0.3),
                               ),
                             ),
-                          const SizedBox(height: 6),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxHeight: 180),
-                            child: ListView.builder(
-                              shrinkWrap: true,
-                              itemCount: widget.locations.length,
-                              itemBuilder: (context, idx) {
-                                final loc = widget.locations[idx];
-                                final isSel = loc.id == widget.currentLocation.id;
-                                return InkWell(
-                                  onTap: () {
-                                    widget.onSelectLocation(loc.id);
-                                    setState(() {
-                                      _showLocationPicker = false;
-                                    });
-                                  },
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 10, vertical: 8),
-                                    decoration: BoxDecoration(
-                                      color: isSel
-                                          ? AppTheme.primaryBlue
-                                          : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                loc.name,
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                              Text(
-                                                loc.address,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  color: isSel
-                                                      ? Colors.white70
-                                                      : AppTheme.slate400,
-                                                  fontSize: 10,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        Text(
-                                          loc.city,
-                                          style: TextStyle(
-                                            color: isSel
-                                                ? Colors.white
-                                                : AppTheme.skyBlue,
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              },
+                            child: TextField(
+                              controller: _locationSearchController,
+                              autofocus: true,
+                              onChanged: _onLocationQueryChanged,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                              ),
+                              decoration: InputDecoration(
+                                filled: false,
+                                hintText:
+                                    'Type street, town, landmark or city...',
+                                hintStyle: const TextStyle(
+                                  color: AppTheme.slate400,
+                                  fontSize: 11,
+                                ),
+                                prefixIcon: const Icon(
+                                  Icons.search_rounded,
+                                  size: 17,
+                                  color: AppTheme.skyBlue,
+                                ),
+                                suffixIcon: _locationSearchController
+                                        .text.isNotEmpty
+                                    ? IconButton(
+                                        icon: const Icon(Icons.clear,
+                                            size: 15, color: Colors.white54),
+                                        onPressed: () {
+                                          _locationSearchController.clear();
+                                          _onLocationQueryChanged('');
+                                        },
+                                      )
+                                    : null,
+                                border: InputBorder.none,
+                                contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 9),
+                              ),
                             ),
                           ),
+                          if (_isSearchingLocations)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 10),
+                              child: Center(
+                                child: SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: AppTheme.skyBlue,
+                                  ),
+                                ),
+                              ),
+                            )
+                          else if (_locationSuggestions.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxHeight: 180),
+                              child: ListView.builder(
+                                shrinkWrap: true,
+                                itemCount: _locationSuggestions.length,
+                                itemBuilder: (context, idx) {
+                                  final loc = _locationSuggestions[idx];
+                                  return InkWell(
+                                    onTap: () {
+                                      if (widget.onSelectSearchedLocation !=
+                                          null) {
+                                        widget.onSelectSearchedLocation!(loc);
+                                      } else {
+                                        widget.onSelectLocation(loc.id);
+                                      }
+                                      setState(() {
+                                        _showLocationPicker = false;
+                                        _locationSearchController.clear();
+                                        _locationSuggestions = [];
+                                      });
+                                    },
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 8),
+                                      child: Row(
+                                        children: [
+                                          const Icon(Icons.place_rounded,
+                                              size: 15,
+                                              color: AppTheme.skyBlue),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  loc.name,
+                                                  style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.bold,
+                                                  ),
+                                                ),
+                                                Text(
+                                                  loc.address,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    color: AppTheme.slate400,
+                                                    fontSize: 10,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          Text(
+                                            loc.city,
+                                            style: const TextStyle(
+                                              color: AppTheme.skyBlue,
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ] else if (_locationSearchController.text
+                              .trim()
+                              .isNotEmpty)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 8),
+                              child: Text(
+                                'No matching locations found. Try another town or street.',
+                                style: TextStyle(
+                                    color: Colors.white54, fontSize: 11),
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -528,31 +660,35 @@ class _HomeViewState extends State<HomeView> {
                       const SizedBox(width: 8),
                       GlassPressScale(
                         onTap: _handleSearchSubmit,
-                        child: Container(
-                          height: 42,
-                          padding: const EdgeInsets.symmetric(horizontal: 18),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              colors: [AppTheme.skyBlue, AppTheme.primaryBlue],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                            borderRadius: BorderRadius.circular(20),
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppTheme.primaryBlue.withValues(alpha: 0.35),
-                                blurRadius: 12,
-                                offset: const Offset(0, 4),
+                        child: Tooltip(
+                          message: 'Search',
+                          child: Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [
+                                  AppTheme.skyBlue,
+                                  AppTheme.primaryBlue
+                                ],
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
                               ),
-                            ],
-                          ),
-                          alignment: Alignment.center,
-                          child: const Text(
-                            'Search',
-                            style: TextStyle(
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AppTheme.primaryBlue
+                                      .withValues(alpha: 0.35),
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            alignment: Alignment.center,
+                            child: const Icon(
+                              Icons.search_rounded,
                               color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w900,
+                              size: 20,
                             ),
                           ),
                         ),
@@ -1017,7 +1153,7 @@ class _HomeViewState extends State<HomeView> {
                     InkWell(
                       onTap: () => widget.onOpenService(ActiveServiceView.foods),
                       child: Text(
-                        'See All (${openRestaurants.length})',
+                        'See All (${allRestaurants.length})',
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
@@ -1028,6 +1164,211 @@ class _HomeViewState extends State<HomeView> {
                   ],
                 ),
                 const SizedBox(height: 12),
+
+                // Dedicated Favourite Restaurants Section
+                if (favoriteRestaurants.isNotEmpty) ...[
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 14),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: AppTheme.cardSurface(context),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: const Color(0xFFEF4444).withValues(alpha: 0.25),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.favorite_rounded,
+                                  size: 16,
+                                  color: Color(0xFFEF4444),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Favourite Restaurants (${favoriteRestaurants.length})',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w900,
+                                    color: AppTheme.primaryText(context),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            InkWell(
+                              onTap: () => widget.onOpenService(
+                                ActiveServiceView.foods,
+                              ),
+                              child: const Text(
+                                'View All →',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFFEF4444),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          height: 108,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: favoriteRestaurants.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(width: 10),
+                            itemBuilder: (context, idx) {
+                              final fav = favoriteRestaurants[idx];
+                              return InkWell(
+                                onTap: () => widget.onOpenService(
+                                  ActiveServiceView.foods,
+                                  restaurantId: fav.id,
+                                ),
+                                borderRadius: BorderRadius.circular(14),
+                                child: Container(
+                                  width: 225,
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.softSurface(context),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: AppTheme.subtleBorder(context),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(10),
+                                        child: SizedBox(
+                                          width: 56,
+                                          height: 56,
+                                          child: FoodIllustration(
+                                            type: fav.illustrationType,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Text(
+                                                    fav.name,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                      color:
+                                                          AppTheme.primaryText(
+                                                              context),
+                                                    ),
+                                                  ),
+                                                ),
+                                                InkWell(
+                                                  onTap: () => widget
+                                                      .onToggleBookmark(fav.id),
+                                                  child: const Icon(
+                                                    Icons.favorite_rounded,
+                                                    size: 16,
+                                                    color: Color(0xFFEF4444),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Row(
+                                              children: [
+                                                Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                    horizontal: 6,
+                                                    vertical: 2,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: fav.isOpen
+                                                        ? const Color(
+                                                            0xFFDCFCE7)
+                                                        : const Color(
+                                                            0xFFFEE2E2),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            6),
+                                                  ),
+                                                  child: Text(
+                                                    fav.isOpen
+                                                        ? 'Open'
+                                                        : 'Closed',
+                                                    style: TextStyle(
+                                                      fontSize: 9,
+                                                      fontWeight:
+                                                          FontWeight.w900,
+                                                      color: fav.isOpen
+                                                          ? const Color(
+                                                              0xFF166534)
+                                                          : const Color(
+                                                              0xFF991B1B),
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 6),
+                                                const Icon(
+                                                  Icons.star,
+                                                  size: 12,
+                                                  color: Color(0xFFFBBF24),
+                                                ),
+                                                const SizedBox(width: 2),
+                                                Text(
+                                                  fav.rating.toStringAsFixed(1),
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: AppTheme.primaryText(
+                                                        context),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              '${fav.deliveryTimeMins} mins · LKR ${fav.deliveryFeeLKR}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                color:
+                                                    AppTheme.mutedText(context),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
 
                 // Restaurant Cards
                 if (trending.isEmpty)
@@ -1098,28 +1439,62 @@ class _HomeViewState extends State<HomeView> {
                                         MainAxisAlignment.spaceBetween,
                                     children: [
                                       Expanded(
-                                        child: Text(
-                                          rest.name,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.bold,
-                                            color:
-                                                AppTheme.primaryText(context),
-                                          ),
+                                        child: Row(
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                rest.name,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: AppTheme.primaryText(
+                                                      context),
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 7,
+                                                vertical: 2,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: rest.isOpen
+                                                    ? const Color(0xFFDCFCE7)
+                                                    : const Color(0xFFFEE2E2),
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                              ),
+                                              child: Text(
+                                                rest.isOpen ? 'Open' : 'Closed',
+                                                style: TextStyle(
+                                                  fontSize: 9.5,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: rest.isOpen
+                                                      ? const Color(0xFF166534)
+                                                      : const Color(0xFF991B1B),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
                                       IconButton(
                                         constraints: const BoxConstraints(),
                                         padding: EdgeInsets.zero,
+                                        tooltip: isBookmarked
+                                            ? 'Remove from Favourites'
+                                            : 'Add to Favourites',
                                         icon: Icon(
                                           isBookmarked
-                                              ? Icons.bookmark
-                                              : Icons.bookmark_border,
-                                          size: 18,
+                                              ? Icons.favorite_rounded
+                                              : Icons.favorite_border_rounded,
+                                          size: 20,
                                           color: isBookmarked
-                                              ? AppTheme.primaryBlue
+                                              ? const Color(0xFFEF4444)
                                               : AppTheme.slate400,
                                         ),
                                         onPressed: () =>

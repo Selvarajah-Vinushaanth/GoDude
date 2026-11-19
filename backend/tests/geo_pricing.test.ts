@@ -7,6 +7,7 @@ import {
 import {
   calculateFlexibleRideFare,
   calculatePointToPointFare,
+  calculateReturnTripFare,
   calculateSavingsAllocation,
 } from '../src/services/pricing.service.js';
 import { normalizeSriLankaPhone } from '../src/services/auth.service.js';
@@ -90,4 +91,17 @@ test('pricing calculations match exact 10% savings rules', () => {
 
   const sav = calculateSavingsAllocation(1000);
   assert.equal(sav.savingsCreditLKR, 100);
+
+  // Return trip fare calculates outbound (4.0 km) and return (6.0 km) legs independently
+  // Outbound: 160 + (3 * 95) = 445
+  // Return: 160 + (5 * 95) = 635
+  // Total: 445 + 635 = 1080 (not simply 2 * 445 = 890)
+  const retFare = calculateReturnTripFare(tuktuk, 4.0, 6.0);
+  assert.equal(retFare.outboundDistanceKm, 4.0);
+  assert.equal(retFare.returnDistanceKm, 6.0);
+  assert.equal(retFare.totalDistanceKm, 10.0);
+  assert.equal(retFare.outboundFareLKR, 445);
+  assert.equal(retFare.returnFareLKR, 635);
+  assert.equal(retFare.totalFareLKR, 1080);
+  assert.equal(retFare.savingsAllocationLKR, 108);
 });

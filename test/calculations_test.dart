@@ -119,10 +119,13 @@ void main() {
       ),
     ];
 
-    final totals = calculateCartTotals(cart, 200, null);
+    final totals = calculateCartTotals(cart, 300, null);
     expect(totals.foodSubtotalLKR, 2000);
-    expect(totals.deliveryFeeLKR, 200);
-    expect(totals.finalPayableLKR, 2200);
+    expect(totals.deliveryFeeLKR, 300);
+    // Service Fee = Delivery Fee × 10% = 300 * 0.10 = 30
+    expect(totals.serviceFeeLKR, 30);
+    // Total payable = 2000 + 300 + 30 = 2330
+    expect(totals.finalPayableLKR, 2330);
     expect(totals.eligibleForSavingsLKR, 2000);
     expect(totals.savingsAllocationLKR, 200);
     expect(totals.netMerchantSettlementLKR, 1800);

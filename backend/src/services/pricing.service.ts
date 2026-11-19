@@ -57,6 +57,40 @@ export function calculatePromoDiscount(
   return Math.min(offer.max_discount_lkr, subtotalLKR);
 }
 
+export function calculateReturnTripFare(
+  vehicle: VehicleTierRow,
+  outboundDistanceKm: number,
+  returnDistanceKm: number,
+  promoOffer?: PromoOfferRow | null
+) {
+  const outboundLeg = calculatePointToPointFare(vehicle, outboundDistanceKm, false, null);
+  const returnLeg = calculatePointToPointFare(vehicle, returnDistanceKm, false, null);
+  const totalDistanceKm = Number(
+    (Math.max(0.5, outboundDistanceKm) + Math.max(0.5, returnDistanceKm)).toFixed(2)
+  );
+  const baseFareLKR = outboundLeg.baseFareLKR + returnLeg.baseFareLKR;
+  const distanceChargeLKR = outboundLeg.distanceChargeLKR + returnLeg.distanceChargeLKR;
+  const subtotalLKR = outboundLeg.subtotalLKR + returnLeg.subtotalLKR;
+  const discountLKR = calculatePromoDiscount(subtotalLKR, promoOffer);
+  const totalFareLKR = Math.max(0, subtotalLKR - discountLKR);
+  const savings = calculateSavingsAllocation(totalFareLKR);
+
+  return {
+    outboundDistanceKm: Number(Math.max(0.5, outboundDistanceKm).toFixed(2)),
+    returnDistanceKm: Number(Math.max(0.5, returnDistanceKm).toFixed(2)),
+    totalDistanceKm,
+    outboundFareLKR: outboundLeg.subtotalLKR,
+    returnFareLKR: returnLeg.subtotalLKR,
+    baseFareLKR,
+    distanceChargeLKR,
+    parcelHandlingFeeLKR: 0,
+    subtotalLKR,
+    discountLKR,
+    totalFareLKR,
+    savingsAllocationLKR: savings.savingsCreditLKR,
+  };
+}
+
 export function calculatePointToPointFare(
   vehicle: VehicleTierRow,
   distanceKm: number,

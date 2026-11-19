@@ -31,6 +31,7 @@ class CartTotalsResult {
   final int foodSubtotalLKR;
   final int discountLKR;
   final int deliveryFeeLKR;
+  final int serviceFeeLKR;
   final int finalPayableLKR;
   final int eligibleForSavingsLKR;
   final int savingsAllocationLKR;
@@ -40,6 +41,7 @@ class CartTotalsResult {
     required this.foodSubtotalLKR,
     required this.discountLKR,
     required this.deliveryFeeLKR,
+    this.serviceFeeLKR = 0,
     required this.finalPayableLKR,
     required this.eligibleForSavingsLKR,
     required this.savingsAllocationLKR,
@@ -138,9 +140,6 @@ List<MatchedRestaurantResult> searchRestaurantsByFood(
   final results = <MatchedRestaurantResult>[];
 
   for (final restaurant in restaurants) {
-    if (!restaurant.isOpen) {
-      continue;
-    }
     if (cityFilter != 'All' && restaurant.city != cityFilter) {
       continue;
     }
@@ -175,6 +174,9 @@ List<MatchedRestaurantResult> searchRestaurantsByFood(
   }
 
   results.sort((a, b) {
+    if (a.restaurant.isOpen != b.restaurant.isOpen) {
+      return a.restaurant.isOpen ? -1 : 1;
+    }
     switch (sortBy) {
       case RestaurantSortOption.rating:
         if (b.restaurant.rating != a.restaurant.rating) {
@@ -256,13 +258,16 @@ CartTotalsResult calculateCartTotals(
   }
 
   final netFoodAmountLKR = math.max(0, foodSubtotalLKR - discountLKR);
-  final finalPayableLKR = netFoodAmountLKR + deliveryFeeLKR;
+  // Service Fee = Delivery Fee × 10% (calculated only from the delivery fee)
+  final serviceFeeLKR = (math.max(0, deliveryFeeLKR) * 0.10).round();
+  final finalPayableLKR = netFoodAmountLKR + deliveryFeeLKR + serviceFeeLKR;
   final allocation = calculateSavingsAllocation(netFoodAmountLKR);
 
   return CartTotalsResult(
     foodSubtotalLKR: foodSubtotalLKR,
     discountLKR: discountLKR,
     deliveryFeeLKR: deliveryFeeLKR,
+    serviceFeeLKR: serviceFeeLKR,
     finalPayableLKR: finalPayableLKR,
     eligibleForSavingsLKR: allocation.eligibleAmountLKR,
     savingsAllocationLKR: allocation.savingsCreditLKR,

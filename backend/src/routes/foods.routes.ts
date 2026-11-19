@@ -7,6 +7,8 @@ import { getBookingByIdForApi } from '../services/bookings.service.js';
 import { generateBookingRef, getSocketIo } from '../services/dispatch.service.js';
 import {
   discoverRestaurants,
+  mapRestaurantForApi,
+  RestaurantRow,
   validateAndPriceFoodOrder,
 } from '../services/food.service.js';
 import { notifyRestaurantOwner, notifyUser } from '../services/notification.service.js';
@@ -23,7 +25,7 @@ foodsRouter.get('/restaurants', async (req, res) => {
       | 'distance'
       | 'eta'
       | undefined;
-    const includeUnavailable = req.query.includeClosed === 'true';
+    const includeUnavailable = req.query.includeClosed !== 'false';
 
     const restaurants = await discoverRestaurants({
       lat: latRaw !== undefined && !Number.isNaN(latRaw) ? latRaw : undefined,
@@ -107,16 +109,12 @@ foodsRouter.get('/items', async (req, res) => {
              AND fi.is_available = TRUE
              AND fi.is_deleted = FALSE
              AND r.approval_status = 'approved'
-             AND r.is_open = TRUE
-             AND r.store_status = 'OPEN'
            ORDER BY fi.is_popular DESC, fi.name ASC`
         : `SELECT fi.* FROM food_items fi
            INNER JOIN restaurants r ON r.id = fi.restaurant_id
            WHERE fi.is_available = TRUE
              AND fi.is_deleted = FALSE
              AND r.approval_status = 'approved'
-             AND r.is_open = TRUE
-             AND r.store_status = 'OPEN'
            ORDER BY fi.is_popular DESC, fi.name ASC`,
       restaurantId ? [restaurantId] : []
     ),
@@ -415,3 +413,104 @@ foodsRouter.post('/orders', requireAuth, async (req: AuthenticatedRequest, res) 
     });
   }
 });
+
+// ============================================================================
+// Favourite Restaurants (DB-persisted per customer, unique per user+restaurant)
+// ============================================================================
+
+async function getFavoriteRestaurantIdsForUser(userId: string): Promise<string[]> {
+  const res = await query<{ restaurant_id: string }>(
+    `SELECT f.restaurant_id
+     FROM favorite_restaurants f
+     INNER JOIN restaurants r ON r.id = f.restaurant_id
+     WHERE f.user_id = $1 AND r.approval_status = 'approved'
+     ORDER BY f.created_at DESC`,
+    [userId]
+  );
+  return res.rows.map((r) => r.restaurant_id);
+}
+
+foodsRouter.get('/favorites', requireAuth, async (req: AuthenticatedRequest, res) => {
+  try {
+    const rowsRes = await query<RestaurantRow>(
+      `SELECT r.*
+       FROM favorite_restaurants f
+       INNER JOIN restaurants r ON r.id = f.restaurant_id
+       WHERE f.user_id = $1 AND r.approval_status = 'approved'
+       ORDER BY f.created_at DESC`,
+      [req.user!.sub]
+    );
+    const restaurants = rowsRes.rows.map((r) => mapRestaurantForApi(r));
+    res.json({
+      favoriteRestaurantIds: restaurants.map((r) => r.id),
+      restaurants,
+    });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to load favorite restaurants',
+    });
+  }
+});
+
+foodsRouter.post(
+  '/favorites/:restaurantId',
+  requireAuth,
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      const restaurantId = String(req.params.restaurantId).trim();
+      const rRes = await query<{ id: string }>(
+        `SELECT id FROM restaurants WHERE id = $1 AND approval_status = 'approved' LIMIT 1`,
+        [restaurantId]
+      );
+      if (!rRes.rows[0]) {
+        res.status(404).json({ error: 'Restaurant not found' });
+        return;
+      }
+
+      await query(
+        `INSERT INTO favorite_restaurants (user_id, restaurant_id)
+         VALUES ($1, $2)
+         ON CONFLICT (user_id, restaurant_id) DO NOTHING`,
+        [req.user!.sub, restaurantId]
+      );
+
+      const favoriteRestaurantIds = await getFavoriteRestaurantIdsForUser(req.user!.sub);
+      res.status(200).json({
+        ok: true,
+        restaurantId,
+        isFavorite: true,
+        favoriteRestaurantIds,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Failed to add favorite restaurant',
+      });
+    }
+  }
+);
+
+foodsRouter.delete(
+  '/favorites/:restaurantId',
+  requireAuth,
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      const restaurantId = String(req.params.restaurantId).trim();
+      await query(
+        `DELETE FROM favorite_restaurants WHERE user_id = $1 AND restaurant_id = $2`,
+        [req.user!.sub, restaurantId]
+      );
+
+      const favoriteRestaurantIds = await getFavoriteRestaurantIdsForUser(req.user!.sub);
+      res.status(200).json({
+        ok: true,
+        restaurantId,
+        isFavorite: false,
+        favoriteRestaurantIds,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Failed to remove favorite restaurant',
+      });
+    }
+  }
+);

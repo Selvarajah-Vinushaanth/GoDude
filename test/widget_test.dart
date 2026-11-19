@@ -184,13 +184,21 @@ class _FakeApiClient extends ApiClient {
     required double destLat,
     required double destLng,
     bool isParcel = false,
+    String tripType = 'one_way',
+    double? returnOriginLat,
+    double? returnOriginLng,
+    double? returnDestLat,
+    double? returnDestLng,
   }) async =>
-      const RideEstimateResponse(
-        distanceKm: 5.0,
-        estimatedMinutes: 15,
+      RideEstimateResponse(
+        tripType: tripType,
+        distanceKm: tripType == 'return' ? 10.0 : 5.0,
+        outboundDistanceKm: 5.0,
+        returnDistanceKm: tripType == 'return' ? 5.0 : 0.0,
+        estimatedMinutes: tripType == 'return' ? 30 : 15,
         routeSource: 'fixture',
-        polyline: [],
-        estimates: [],
+        polyline: const [],
+        estimates: const [],
       );
 
   @override
@@ -463,8 +471,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Open Kitchen Colombo'), findsOneWidget);
-    expect(find.text('Closed Night Kitchen'), findsNothing);
-    expect(find.text('See All (1)'), findsOneWidget);
+    expect(find.text('Closed Night Kitchen'), findsOneWidget);
+    expect(find.text('Closed'), findsWidgets);
+    expect(find.text('See All (2)'), findsOneWidget);
   });
 
   test('AppConfig loads API_BASE_URL and MAP_TILE_URL strictly from app.env', () async {
@@ -1278,6 +1287,225 @@ void main() {
 
     expect(addedItem, isNotNull);
     expect(addedItem!.foodItem.id, 'dish-modal-1');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'PickDropView removes predefined location dropdowns and supports One-way & Return Trip with leg breakdown',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: PickDropView(
+            initialMode: 'p2p',
+            initialIsParcel: false,
+            locations: _testLocations,
+            currentLocation: _testLocations.first,
+            vehicles: _testVehicles,
+            apiClient: _FakeApiClient(),
+            socketService: SocketService(),
+            locationService: LocationService(),
+            onBookingCreated: (_) {},
+            onBackHome: () {},
+            onGoToActivity: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // No predefined DropdownButton<String> for location selection
+    expect(find.byType(DropdownButton<String>), findsNothing);
+    // Search icons are rendered instead of "Search / Type" text
+    expect(find.text('Search / Type'), findsNothing);
+    expect(find.text('One-way Trip'), findsOneWidget);
+    expect(find.text('Return Trip'), findsOneWidget);
+
+    // Tap Return Trip to reveal Return Journey Details & outbound/return leg breakdown
+    await tester.tap(find.text('Return Trip'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Return Journey Details'), findsOneWidget);
+    expect(find.textContaining('Return Pickup:'), findsOneWidget);
+    expect(find.textContaining('Return Drop-off:'), findsOneWidget);
+    expect(find.textContaining('Outbound:'), findsOneWidget);
+    expect(find.textContaining('Total Return Trip Fare'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'DriverModeView separates simplified Dashboard (Online/Offline toggle) from Driver Profile (Vehicle & Licence)',
+      (WidgetTester tester) async {
+    final driverProfile = CustomerProfile(
+      id: 'usr-drv-1',
+      accountId: 'GD-DRV-01',
+      fullName: 'Kasun Perera',
+      phone: '+94771234567',
+      email: 'kasun@godude.lk',
+      role: 'driver',
+      memberSince: 'Nov 2026',
+      monthsActive: 1,
+      rating: 4.9,
+      selectedLocationId: 'loc-kollupitiya',
+      savedAddresses: const [],
+      bankAccounts: const [],
+      driverProfile: DriverProfileInfo(
+        id: 'drv-1',
+        vehicleType: VehicleTypeId.tuktuk,
+        vehicleName: 'Bajaj RE Red',
+        plateNumber: 'WP ABG-1122',
+        licenseNumber: 'B-9988776',
+        isOnline: false,
+        isAvailable: false,
+        isVerified: true,
+        vehicleApproved: true,
+        rating: 4.9,
+        totalTrips: 42,
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: DriverModeView(
+            apiClient: _FakeApiClient(),
+            socketService: SocketService(),
+            locationService: LocationService(),
+            profile: driverProfile,
+            locations: _testLocations,
+            onProfileUpdated: () {},
+            onBackHome: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Main Dashboard shows prominent Online/Offline control without vehicle/licence form inputs
+    expect(find.text('YOU ARE OFFLINE'), findsOneWidget);
+    expect(find.text('GO ONLINE FOR TRIPS'), findsOneWidget);
+    expect(find.text('Vehicle Information & Driving Licence'), findsNothing);
+
+    // Switch to Driver Profile tab to view personal details, verification documents & vehicle/licence form
+    await tester.tap(find.text('Driver Profile'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Verification & Compliance Documents'), findsOneWidget);
+    expect(find.text('Vehicle Information & Driving Licence'), findsOneWidget);
+    expect(find.text('B-9988776'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'FoodsView keeps closed restaurants browsable with Closed notice, supports Favourites & 10% of Delivery Fee service fee',
+      (WidgetTester tester) async {
+    const closedRest = Restaurant(
+      id: 'rest-closed-menu',
+      name: 'Galle Face Night Hoppers',
+      tagline: 'Late Night Hoppers',
+      city: 'Colombo',
+      address: 'Galle Face',
+      rating: 4.7,
+      reviewCount: 55,
+      deliveryTimeMins: 25,
+      deliveryFeeLKR: 300,
+      distanceKm: 2.1,
+      isOpen: false,
+      storeStatus: 'CLOSED',
+      cuisineTags: ['Hoppers'],
+      bannerColor: '#0F172A',
+      illustrationType: 'hoppers',
+    );
+    const closedDish = FoodItem(
+      id: 'dish-closed-1',
+      restaurantId: 'rest-closed-menu',
+      name: 'Egg Hopper Platter',
+      category: 'Hoppers',
+      description: 'Crispy hoppers with lunu miris',
+      priceLKR: 950,
+      largePriceDeltaLKR: 250,
+      isPopular: true,
+      isSpicy: true,
+      calories: 480,
+      prepTimeMins: 15,
+      illustrationType: 'hoppers',
+      availableAddons: [],
+    );
+
+    final toggledFavs = <String>[];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: FoodsView(
+            restaurants: const [closedRest],
+            foodItems: const [closedDish],
+            cart: const [],
+            offers: _testOffers,
+            currentLocation: _testLocations.first,
+            profile: CustomerProfile(
+              id: 'u-fav-1',
+              accountId: 'GD-FAV-1',
+              fullName: 'Nimal',
+              phone: '+94770001122',
+              email: 'nimal@godude.lk',
+              memberSince: '2026',
+              monthsActive: 1,
+              rating: 5.0,
+              selectedLocationId: 'loc-kollupitiya',
+              savedAddresses: const [],
+              bankAccounts: const [],
+            ),
+            favoriteRestaurantIds: const ['rest-closed-menu'],
+            onToggleFavorite: (id) => toggledFavs.add(id),
+            onAddToCart: (_) {},
+            onUpdateCartQuantity: (_, _) {},
+            onClearCart: () {},
+            onApplyOffer: (_) {},
+            onPlaceFoodOrder: ({
+              required String restaurantId,
+              required String deliveryAddress,
+              required String paymentMethod,
+              required List<CartItem> cartItems,
+              double? deliveryLat,
+              double? deliveryLng,
+              String? promoCode,
+              String? idempotencyKey,
+            }) async {
+              throw UnimplementedError();
+            },
+            onBackHome: () {},
+            onGoToActivity: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Closed restaurant is visible in discovery with Closed badge & Favourites (1)
+    expect(find.textContaining('Galle Face Night Hoppers'), findsOneWidget);
+    expect(find.text('Closed'), findsWidgets);
+    expect(find.text('Favourites (1)'), findsOneWidget);
+
+    // Customer can open the closed restaurant's Menu to view details and dishes
+    await tester.tap(find.text('Menu'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Egg Hopper Platter'), findsOneWidget);
+    expect(
+      find.textContaining('Currently Closed — You can view restaurant details and browse the menu'),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 }

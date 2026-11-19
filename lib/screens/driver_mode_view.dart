@@ -43,6 +43,7 @@ class _DriverModeViewState extends State<DriverModeView> {
 
   bool _isOnline = false;
   bool _isBusy = false;
+  String _driverSubTab = 'dashboard'; // 'dashboard' | 'profile'
   String? _statusMessage;
   GpsFix? _lastFix;
   String? _operatingCity;
@@ -61,6 +62,7 @@ class _DriverModeViewState extends State<DriverModeView> {
       _vehicleType = d.vehicleType;
       _vehicleNameController.text = d.vehicleName;
       _plateController.text = d.plateNumber;
+      _licenseController.text = d.licenseNumber;
       _isOnline = d.isOnline;
       _operatingCity = d.operatingCity;
       unawaited(_acquireAndSyncGps());
@@ -668,56 +670,156 @@ class _DriverModeViewState extends State<DriverModeView> {
           GlassHeroHeader(
             glowColor: AppTheme.skyBlue,
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                InkWell(
-                  onTap: widget.onBackHome,
-                  borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.15),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    InkWell(
+                      onTap: widget.onBackHome,
                       borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.arrow_back,
+                                size: 16, color: Colors.white),
+                            SizedBox(width: 4),
+                            Text('Account',
+                                style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold)),
+                          ],
+                        ),
+                      ),
                     ),
-                    child: const Row(
-                      children: [
-                        Icon(Icons.arrow_back, size: 16, color: Colors.white),
-                        SizedBox(width: 4),
-                        Text('Home',
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            'Driver Partner Console',
+                            textAlign: TextAlign.right,
                             style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold)),
+                                color: AppTheme.skyBlue,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w900),
+                          ),
+                          Text(
+                            'Real-Time Dispatch & GPS Meter',
+                            textAlign: TextAlign.right,
+                            style: TextStyle(
+                                color: Color(0xFFBAE6FD),
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                if (hasDriverProfile) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.25),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: InkWell(
+                            onTap: () =>
+                                setState(() => _driverSubTab = 'dashboard'),
+                            borderRadius: BorderRadius.circular(10),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              decoration: BoxDecoration(
+                                color: _driverSubTab == 'dashboard'
+                                    ? AppTheme.primaryBlue
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              alignment: Alignment.center,
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.speed_rounded,
+                                    size: 15,
+                                    color: _driverSubTab == 'dashboard'
+                                        ? Colors.white
+                                        : Colors.white70,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Dashboard',
+                                    style: TextStyle(
+                                      color: _driverSubTab == 'dashboard'
+                                          ? Colors.white
+                                          : Colors.white70,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: InkWell(
+                            onTap: () =>
+                                setState(() => _driverSubTab = 'profile'),
+                            borderRadius: BorderRadius.circular(10),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              decoration: BoxDecoration(
+                                color: _driverSubTab == 'profile'
+                                    ? AppTheme.primaryBlue
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              alignment: Alignment.center,
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.badge_rounded,
+                                    size: 15,
+                                    color: _driverSubTab == 'profile'
+                                        ? Colors.white
+                                        : Colors.white70,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Driver Profile',
+                                    style: TextStyle(
+                                      color: _driverSubTab == 'profile'
+                                          ? Colors.white
+                                          : Colors.white70,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        'Driver Partner Console',
-                        textAlign: TextAlign.right,
-                        style: TextStyle(
-                            color: AppTheme.skyBlue,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w900),
-                      ),
-                      Text(
-                        'Real-Time Dispatch & GPS Meter',
-                        textAlign: TextAlign.right,
-                        style: TextStyle(
-                            color: Color(0xFFBAE6FD),
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold),
-                      ),
-                    ],
-                  ),
-                ),
+                ],
               ],
             ),
           ),
@@ -745,46 +847,330 @@ class _DriverModeViewState extends State<DriverModeView> {
                     ),
                   ),
 
-                // Vehicle Registration / Status Card
-                GlassCard(
-                  padding: const EdgeInsets.all(16),
-                  borderRadius: 22,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  hasDriverProfile
-                                      ? 'Vehicle & Online Status'
-                                      : 'Register as Driver Partner',
-                                  style: TextStyle(
-                                    fontSize: 14,
+                if (!hasDriverProfile || _driverSubTab == 'profile') ...[
+                  // Dedicated Driver Profile Section (Personal Details, Verification Docs, Vehicle & Licence Info)
+                  GlassCard(
+                    padding: const EdgeInsets.all(16),
+                    borderRadius: 22,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: AppTheme.primaryBlue
+                                    .withValues(alpha: 0.14),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.person_pin_rounded,
+                                color: AppTheme.primaryBlue,
+                                size: 24,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    widget.profile.fullName,
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w900,
+                                      color: AppTheme.primaryText(context),
+                                    ),
+                                  ),
+                                  Text(
+                                    '${widget.profile.phone.isNotEmpty ? widget.profile.phone : widget.profile.email} · ${widget.profile.accountId}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: AppTheme.secondaryText(context),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (hasDriverProfile)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFEF3C7),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  '${widget.profile.driverProfile!.rating.toStringAsFixed(1)} ★ · ${widget.profile.driverProfile!.totalTrips} trips',
+                                  style: const TextStyle(
+                                    fontSize: 11,
                                     fontWeight: FontWeight.w900,
-                                    color: AppTheme.primaryText(context),
+                                    color: Color(0xFF92400E),
                                   ),
                                 ),
-                                if (hasDriverProfile) ...[
-                                  const SizedBox(height: 6),
-                                  Builder(builder: (ctx) {
-                                    final drv = widget.profile.driverProfile!;
-                                    final liveState = _activeTrip != null
-                                        ? (drv.driverState == 'OFFLINE'
-                                            ? 'ASSIGNED'
-                                            : drv.driverState)
-                                        : (_isOnline
-                                            ? (_pendingOffers.isNotEmpty
-                                                ? 'RESERVED'
-                                                : (drv.driverState == 'OFFLINE'
-                                                    ? 'AVAILABLE'
-                                                    : drv.driverState))
-                                            : 'OFFLINE');
-                                    return Wrap(
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (hasDriverProfile) ...[
+                    GlassCard(
+                      padding: const EdgeInsets.all(16),
+                      borderRadius: 22,
+                      child: Builder(builder: (ctx) {
+                        final drv = widget.profile.driverProfile!;
+                        final hasLicense =
+                            _licenseController.text.trim().isNotEmpty;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'Verification & Compliance Documents',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w900,
+                                color: AppTheme.primaryText(context),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Icon(
+                                  drv.isVerified
+                                      ? Icons.verified_rounded
+                                      : Icons.pending_actions_rounded,
+                                  size: 18,
+                                  color: drv.isVerified
+                                      ? AppTheme.foodGreen
+                                      : const Color(0xFFD97706),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Driver Identity & Background Check',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTheme.primaryText(context),
+                                    ),
+                                  ),
+                                ),
+                                GlassStatusPill(
+                                  label: drv.isVerified
+                                      ? 'VERIFIED'
+                                      : 'PENDING ADMIN',
+                                  color: drv.isVerified
+                                      ? AppTheme.foodGreen
+                                      : const Color(0xFFD97706),
+                                ),
+                              ],
+                            ),
+                            const Divider(height: 16),
+                            Row(
+                              children: [
+                                Icon(
+                                  drv.vehicleApproved
+                                      ? Icons.directions_car_filled_rounded
+                                      : Icons.car_repair_rounded,
+                                  size: 18,
+                                  color: drv.vehicleApproved
+                                      ? AppTheme.foodGreen
+                                      : const Color(0xFFD97706),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Vehicle Registration (${drv.plateNumber})',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTheme.primaryText(context),
+                                    ),
+                                  ),
+                                ),
+                                GlassStatusPill(
+                                  label: drv.vehicleApproved
+                                      ? 'APPROVED'
+                                      : 'PENDING ADMIN',
+                                  color: drv.vehicleApproved
+                                      ? AppTheme.foodGreen
+                                      : const Color(0xFFD97706),
+                                ),
+                              ],
+                            ),
+                            const Divider(height: 16),
+                            Row(
+                              children: [
+                                Icon(
+                                  hasLicense
+                                      ? Icons.badge_rounded
+                                      : Icons.info_outline_rounded,
+                                  size: 18,
+                                  color: hasLicense
+                                      ? AppTheme.primaryBlue
+                                      : AppTheme.slate400,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Driving Licence Number',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTheme.primaryText(context),
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  hasLicense
+                                      ? _licenseController.text.trim()
+                                      : 'Not set yet',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: hasLicense
+                                        ? AppTheme.primaryBlue
+                                        : AppTheme.mutedText(context),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        );
+                      }),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  GlassCard(
+                    padding: const EdgeInsets.all(16),
+                    borderRadius: 22,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          hasDriverProfile
+                              ? 'Vehicle Information & Driving Licence'
+                              : 'Register as Driver Partner',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w900,
+                            color: AppTheme.primaryText(context),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<VehicleTypeId>(
+                          initialValue: _vehicleType,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Vehicle Category',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                                value: VehicleTypeId.bike,
+                                child: Text('Scooter / Bike')),
+                            DropdownMenuItem(
+                                value: VehicleTypeId.tuktuk,
+                                child: Text('Three-Wheeler (Tuk-Tuk)')),
+                            DropdownMenuItem(
+                                value: VehicleTypeId.car,
+                                child: Text('Car (AC Sedan)')),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setState(() => _vehicleType = v);
+                          },
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _vehicleNameController,
+                          decoration: const InputDecoration(
+                            labelText: 'Vehicle Model & Color',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _plateController,
+                          decoration: const InputDecoration(
+                            labelText: 'Plate Number (e.g. WP ABG-9124)',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _licenseController,
+                          decoration: const InputDecoration(
+                            labelText: 'Driving Licence Number',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        ElevatedButton(
+                          onPressed: _isBusy ? null : _registerDriver,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppTheme.darkNavy,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                          ),
+                          child: Text(hasDriverProfile
+                              ? 'Save Vehicle & Licence Details'
+                              : 'Register Driver Account'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ] else ...[
+                  // Simplified PickMe/Uber-inspired Driver Dashboard
+                  // Prominent Online/Offline Control + Active Trip + Incoming Requests
+                  GlassCard(
+                    padding: const EdgeInsets.all(16),
+                    borderRadius: 22,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Builder(builder: (ctx) {
+                                final drv = widget.profile.driverProfile!;
+                                final liveState = _activeTrip != null
+                                    ? (drv.driverState == 'OFFLINE'
+                                        ? 'ASSIGNED'
+                                        : drv.driverState)
+                                    : (_isOnline
+                                        ? (_pendingOffers.isNotEmpty
+                                            ? 'RESERVED'
+                                            : (drv.driverState == 'OFFLINE'
+                                                ? 'AVAILABLE'
+                                                : drv.driverState))
+                                        : 'OFFLINE');
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      _isOnline && drv.isApprovedForWork
+                                          ? 'YOU ARE ONLINE'
+                                          : 'YOU ARE OFFLINE',
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w900,
+                                        color:
+                                            _isOnline && drv.isApprovedForWork
+                                                ? AppTheme.foodGreen
+                                                : AppTheme.primaryText(context),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Wrap(
                                       spacing: 6,
                                       runSpacing: 6,
                                       children: [
@@ -797,20 +1183,18 @@ class _DriverModeViewState extends State<DriverModeView> {
                                         ),
                                         GlassStatusPill(
                                           label: drv.isApprovedForWork
-                                              ? 'Approval: APPROVED'
-                                              : 'Approval: PENDING ADMIN',
+                                              ? 'Verified Partner'
+                                              : 'Pending Approval',
                                           color: drv.isApprovedForWork
                                               ? AppTheme.foodGreen
                                               : const Color(0xFFD97706),
                                         ),
                                       ],
-                                    );
-                                  }),
-                                ],
-                              ],
+                                    ),
+                                  ],
+                                );
+                              }),
                             ),
-                          ),
-                          if (hasDriverProfile)
                             Switch(
                               value: _isOnline &&
                                   (widget.profile.driverProfile
@@ -824,44 +1208,117 @@ class _DriverModeViewState extends State<DriverModeView> {
                                   ? null
                                   : _toggleOnline,
                             ),
-                        ],
-                      ),
-                      if (hasDriverProfile &&
-                          !(widget.profile.driverProfile?.isApprovedForWork ??
-                              false)) ...[
-                        const SizedBox(height: 10),
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFFFBEB),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: const Color(0xFFF59E0B)
-                                  .withValues(alpha: 0.45),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Builder(builder: (ctx) {
+                          final drv = widget.profile.driverProfile!;
+                          final canToggle = !_isBusy && drv.isApprovedForWork;
+                          return ElevatedButton.icon(
+                            onPressed: canToggle
+                                ? () => _toggleOnline(!_isOnline)
+                                : null,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor:
+                                  _isOnline && drv.isApprovedForWork
+                                      ? const Color(0xFFDC2626)
+                                      : AppTheme.foodGreen,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
                             ),
-                          ),
-                          child: const Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Icon(Icons.verified_user_outlined,
-                                  size: 16, color: Color(0xFFB45309)),
-                              SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Admin approval required: your vehicle & driver profile must be approved in the GoDude Admin Panel before you can go online or accept trips.',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: Color(0xFF92400E),
+                            icon: Icon(
+                              _isOnline && drv.isApprovedForWork
+                                  ? Icons.power_settings_new_rounded
+                                  : Icons.play_circle_fill_rounded,
+                              size: 18,
+                            ),
+                            label: Text(
+                              _isOnline && drv.isApprovedForWork
+                                  ? 'GO OFFLINE'
+                                  : 'GO ONLINE FOR TRIPS',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          );
+                        }),
+                        const SizedBox(height: 10),
+                        InkWell(
+                          onTap: () =>
+                              setState(() => _driverSubTab = 'profile'),
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: AppTheme.softSurface(context),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${widget.profile.driverProfile!.vehicleName} · ${widget.profile.driverProfile!.plateNumber}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppTheme.primaryText(context),
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ],
+                                const Text(
+                                  'Driver Profile →',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppTheme.primaryBlue,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ],
-                      if (hasDriverProfile) ...[
-                        const SizedBox(height: 6),
+                        if (!(widget.profile.driverProfile?.isApprovedForWork ??
+                            false)) ...[
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFFBEB),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: const Color(0xFFF59E0B)
+                                    .withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: const Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(Icons.verified_user_outlined,
+                                    size: 16, color: Color(0xFFB45309)),
+                                SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Admin approval required: your vehicle & driver profile must be approved in the GoDude Admin Panel before you can go online or accept trips.',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF92400E),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 8),
                         if (_lastFix != null && _gpsIssue == null)
                           Row(
                             children: [
@@ -880,14 +1337,17 @@ class _DriverModeViewState extends State<DriverModeView> {
                               TextButton(
                                 onPressed: _isResolvingGps
                                     ? null
-                                    : () => _acquireAndSyncGps(showErrors: true),
+                                    : () =>
+                                        _acquireAndSyncGps(showErrors: true),
                                 style: TextButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8),
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 8),
                                   minimumSize: const Size(0, 28),
                                 ),
                                 child: Text(
-                                  _isResolvingGps ? 'Locating...' : 'Refresh GPS',
+                                  _isResolvingGps
+                                      ? 'Locating...'
+                                      : 'Refresh GPS',
                                   style: const TextStyle(fontSize: 11),
                                 ),
                               ),
@@ -971,106 +1431,85 @@ class _DriverModeViewState extends State<DriverModeView> {
                             ),
                           ),
                       ],
-                      const SizedBox(height: 10),
-                      DropdownButtonFormField<VehicleTypeId>(
-                        initialValue: _vehicleType,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Vehicle Category',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                              value: VehicleTypeId.bike,
-                              child: Text('Scooter / Bike')),
-                          DropdownMenuItem(
-                              value: VehicleTypeId.tuktuk,
-                              child: Text('Three-Wheeler (Tuk-Tuk)')),
-                          DropdownMenuItem(
-                              value: VehicleTypeId.car,
-                              child: Text('Car (AC Sedan)')),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _vehicleType = v);
-                        },
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: _vehicleNameController,
-                        decoration: const InputDecoration(
-                          labelText: 'Vehicle Model & Color',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: _plateController,
-                        decoration: const InputDecoration(
-                          labelText: 'Plate Number (e.g. WP ABG-9124)',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: _licenseController,
-                        decoration: const InputDecoration(
-                          labelText: 'Driving License Number (Optional)',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      ElevatedButton(
-                        onPressed: _isBusy ? null : _registerDriver,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.darkNavy,
-                          foregroundColor: Colors.white,
-                        ),
-                        child: Text(hasDriverProfile
-                            ? 'Update Vehicle Info'
-                            : 'Register Driver Account'),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 16),
-
-                // Active Trip Card
-                if (_activeTrip != null) ...[
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: AppTheme.darkNavy,
-                      borderRadius: BorderRadius.circular(20),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          'Active ${_activeTrip!.serviceType} · ${_activeTrip!.id} (${_activeTrip!.status})',
-                          style: const TextStyle(
-                              color: AppTheme.skyBlue,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w900),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          '${_activeTrip!.pickupAddress} → ${_activeTrip!.destinationAddress}',
-                          style: const TextStyle(
-                              color: Colors.white, fontSize: 12),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Distance: ${_activeTrip!.distanceKm.toStringAsFixed(2)} km · Fare: LKR ${formatLKR(_activeTrip!.totalPaidLKR)}',
-                          style: const TextStyle(
-                              color: AppTheme.foodYellow,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w900),
-                        ),
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  // Active Trip Card
+                  if (_activeTrip != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: AppTheme.darkNavy,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Active ${_activeTrip!.serviceType} · ${_activeTrip!.id} (${_activeTrip!.status})',
+                                  style: const TextStyle(
+                                      color: AppTheme.skyBlue,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w900),
+                                ),
+                              ),
+                              if (_activeTrip!.isReturnTrip)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.foodYellow,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: const Text(
+                                    '⇄ RETURN TRIP',
+                                    style: TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: AppTheme.slate950,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Outbound: ${_activeTrip!.pickupAddress} → ${_activeTrip!.destinationAddress}',
+                            style: const TextStyle(
+                                color: Colors.white, fontSize: 12),
+                          ),
+                          if (_activeTrip!.isReturnTrip) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              'Return: ${_activeTrip!.returnPickupAddress ?? _activeTrip!.destinationAddress} → ${_activeTrip!.returnDestinationAddress ?? _activeTrip!.pickupAddress}',
+                              style: const TextStyle(
+                                color: Color(0xFFBAE6FD),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              'Outbound: ${_activeTrip!.outboundDistanceKm.toStringAsFixed(1)} km (LKR ${formatLKR(_activeTrip!.outboundFareLKR)}) · Return: ${_activeTrip!.returnDistanceKm.toStringAsFixed(1)} km (LKR ${formatLKR(_activeTrip!.returnFareLKR)})',
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 10,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 8),
+                          Text(
+                            'Distance: ${_activeTrip!.distanceKm.toStringAsFixed(2)} km · Fare: LKR ${formatLKR(_activeTrip!.totalPaidLKR)}',
+                            style: const TextStyle(
+                                color: AppTheme.foodYellow,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w900),
+                          ),
                         if (_activeTrip!.serviceType == 'Parcel Delivery' &&
                             _activeTrip!.parcelDetails != null) ...[
                           const SizedBox(height: 8),
@@ -1309,10 +1748,40 @@ class _DriverModeViewState extends State<DriverModeView> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Expanded(
-                                child: Text(
-                                  '${o['serviceType']} · $id',
-                                  style: const TextStyle(
-                                      fontSize: 13, fontWeight: FontWeight.w900),
+                                child: Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        '${o['serviceType']} · $id',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w900),
+                                      ),
+                                    ),
+                                    if (o['tripType'] == 'return') ...[
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 6, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: AppTheme.primaryBlue
+                                              .withValues(alpha: 0.14),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                        ),
+                                        child: const Text(
+                                          '⇄ Return Trip',
+                                          style: TextStyle(
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w900,
+                                            color: AppTheme.primaryBlue,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
                                 ),
                               ),
                               if (distKm != null || remainingSec != null)
@@ -1344,6 +1813,17 @@ class _DriverModeViewState extends State<DriverModeView> {
                                 fontSize: 11,
                                 color: AppTheme.secondaryText(context)),
                           ),
+                          if (o['tripType'] == 'return') ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              'Return: ${o['returnPickupAddress'] ?? o['destinationAddress']} → ${o['returnDestinationAddress'] ?? o['pickupAddress']} (${o['outboundDistanceKm'] ?? o['distanceKm']} km + ${o['returnDistanceKm'] ?? 0} km)',
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.primaryBlue,
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 8),
                           Row(
                             children: [
@@ -1356,7 +1836,7 @@ class _DriverModeViewState extends State<DriverModeView> {
                                       backgroundColor: AppTheme.foodGreen,
                                       foregroundColor: Colors.white),
                                   child: Text(
-                                      'Accept (LKR ${formatLKR((o['totalPaidLKR'] as num?) ?? 0)})'),
+                                      'Accept (LKR ${formatLKR((o['totalPaidLKR'] as num?) ?? (o['estimatedFareLKR'] as num?) ?? 0)})'),
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -1377,6 +1857,7 @@ class _DriverModeViewState extends State<DriverModeView> {
                       ),
                     );
                   }),
+                ],
               ],
             ),
           ),

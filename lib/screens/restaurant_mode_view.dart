@@ -607,7 +607,94 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                                 'menu', 'Menu (${_menuItems.length})'),
                           ),
                           Expanded(
-                            child: _subTabBtn('settings', 'Settings'),
+                            child: _subTabBtn('settings', 'Store Profile'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.25),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: _restaurant!.isOpen
+                              ? const Color(0xFF4ADE80).withValues(alpha: 0.45)
+                              : const Color(0xFFF87171).withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      _restaurant!.isOpen
+                                          ? Icons.check_circle_rounded
+                                          : Icons.pause_circle_filled_rounded,
+                                      size: 15,
+                                      color: _restaurant!.isOpen
+                                          ? const Color(0xFF4ADE80)
+                                          : const Color(0xFFF87171),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      _restaurant!.isOpen
+                                          ? 'STORE OPEN · Accepting Orders'
+                                          : 'STORE CLOSED · Menu View Only',
+                                      style: TextStyle(
+                                        color: _restaurant!.isOpen
+                                            ? const Color(0xFF86EFAC)
+                                            : const Color(0xFFFCA5A5),
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  _restaurant!.isOpen
+                                      ? 'Customers can browse your menu and place new orders.'
+                                      : 'Restaurant stays visible as Closed in Customer App; ongoing orders continue.',
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 9.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          ElevatedButton(
+                            onPressed: _isBusy
+                                ? null
+                                : () => _toggleStoreOpen(!_restaurant!.isOpen),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: _restaurant!.isOpen
+                                  ? const Color(0xFFDC2626)
+                                  : AppTheme.foodGreen,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 8),
+                              minimumSize: Size.zero,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            child: Text(
+                              _restaurant!.isOpen ? 'Set Closed' : 'Set Open',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -1316,119 +1403,313 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
   }
 
   Widget _buildSettingsSection() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppTheme.cardSurface(context),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppTheme.subtleBorder(context)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Restaurant Coverage & Operations',
-            style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w900,
-                color: AppTheme.primaryText(context)),
+    final rest = _restaurant!;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // 1. Restaurant Identity & Business Overview Card
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppTheme.cardSurface(context),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppTheme.subtleBorder(context)),
           ),
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            onPressed: _detectingGps ? null : _detectGpsForRestaurant,
-            icon: const Icon(Icons.my_location, size: 16),
-            label: Text(_gpsLat != null
-                ? 'Update GPS (${_gpsLat!.toStringAsFixed(4)}, ${_gpsLng!.toStringAsFixed(4)})'
-                : 'Detect Current GPS Coordinates'),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _addressController,
-            decoration: const InputDecoration(
-                labelText: 'Street Address',
-                border: OutlineInputBorder(),
-                isDense: true),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _cityController,
-            decoration: const InputDecoration(
-                labelText: 'City',
-                border: OutlineInputBorder(),
-                isDense: true),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _phoneController,
-            keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(
-                labelText: 'Contact Phone',
-                border: OutlineInputBorder(),
-                isDense: true),
-          ),
-          const SizedBox(height: 10),
-          Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: TextField(
-                  controller: _radiusController,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                      labelText: 'Delivery Radius (km)',
-                      border: OutlineInputBorder(),
-                      isDense: true),
+              Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: AppTheme.foodGreen.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.storefront_rounded,
+                      color: AppTheme.foodGreen,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          rest.name,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w900,
+                            color: AppTheme.primaryText(context),
+                          ),
+                        ),
+                        Text(
+                          'Store ID: ${rest.id} · ${rest.city}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppTheme.secondaryText(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF3C7),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      '${rest.rating.toStringAsFixed(1)} ★ (${rest.reviewCount})',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFF92400E),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (rest.tagline.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  rest.tagline,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: AppTheme.secondaryText(context),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // 2. Verification & Compliance Documents Card
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppTheme.cardSurface(context),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppTheme.subtleBorder(context)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Business Verification & Compliance Documents',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w900,
+                  color: AppTheme.primaryText(context),
                 ),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextField(
-                  controller: _minOrderController,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                      labelText: 'Min Order (LKR)',
-                      border: OutlineInputBorder(),
-                      isDense: true),
-                ),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Merchant & Food Hygiene Verification',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: rest.approvalStatus == 'approved'
+                          ? const Color(0xFFDCFCE7)
+                          : const Color(0xFFFEF3C7),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      rest.approvalStatus.toUpperCase(),
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w900,
+                        color: rest.approvalStatus == 'approved'
+                            ? const Color(0xFF166534)
+                            : const Color(0xFF92400E),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const Divider(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Live Store Availability',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: rest.isOpen
+                          ? const Color(0xFFDCFCE7)
+                          : const Color(0xFFFEE2E2),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      rest.isOpen ? 'OPEN' : 'CLOSED',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w900,
+                        color: rest.isOpen
+                            ? const Color(0xFF166534)
+                            : const Color(0xFF991B1B),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const Divider(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Verified Kitchen GPS Pin',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                  Text(
+                    _gpsLat != null && _gpsLng != null
+                        ? '${_gpsLat!.toStringAsFixed(4)}, ${_gpsLng!.toStringAsFixed(4)}'
+                        : '${rest.lat?.toStringAsFixed(4) ?? "-"}, ${rest.lng?.toStringAsFixed(4) ?? "-"}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.foodGreen,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          Row(
+        ),
+        const SizedBox(height: 12),
+
+        // 3. Location, Business Contact & Delivery Settings Card
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppTheme.cardSurface(context),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: AppTheme.subtleBorder(context)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: TextField(
-                  controller: _prepTimeController,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                      labelText: 'Default Prep Time (mins)',
-                      border: OutlineInputBorder(),
-                      isDense: true),
-                ),
+              Text(
+                'Business Details, Coverage & Delivery Settings',
+                style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w900,
+                    color: AppTheme.primaryText(context)),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextField(
-                  controller: _feeController,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                      labelText: 'Delivery Fee (LKR)',
-                      border: OutlineInputBorder(),
-                      isDense: true),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: _detectingGps ? null : _detectGpsForRestaurant,
+                icon: const Icon(Icons.my_location, size: 16),
+                label: Text(_gpsLat != null
+                    ? 'Update GPS (${_gpsLat!.toStringAsFixed(4)}, ${_gpsLng!.toStringAsFixed(4)})'
+                    : 'Detect Current GPS Coordinates'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _addressController,
+                decoration: const InputDecoration(
+                    labelText: 'Street Address',
+                    border: OutlineInputBorder(),
+                    isDense: true),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _cityController,
+                decoration: const InputDecoration(
+                    labelText: 'City',
+                    border: OutlineInputBorder(),
+                    isDense: true),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _phoneController,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                    labelText: 'Business Contact Phone',
+                    border: OutlineInputBorder(),
+                    isDense: true),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _radiusController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                          labelText: 'Delivery Radius (km)',
+                          border: OutlineInputBorder(),
+                          isDense: true),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _minOrderController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                          labelText: 'Min Order (LKR)',
+                          border: OutlineInputBorder(),
+                          isDense: true),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _prepTimeController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                          labelText: 'Default Prep Time (mins)',
+                          border: OutlineInputBorder(),
+                          isDense: true),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _feeController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                          labelText: 'Delivery Fee (LKR)',
+                          border: OutlineInputBorder(),
+                          isDense: true),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton(
+                onPressed: _isBusy ? null : _saveRestaurantSettings,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.foodGreen,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
                 ),
+                child: const Text('Save Restaurant Profile & Settings'),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          ElevatedButton(
-            onPressed: _isBusy ? null : _saveRestaurantSettings,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.foodGreen,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Save Store Settings'),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

@@ -490,12 +490,13 @@ test('Food Scenarios 6-11: Availability, promo price manipulation, multi-rest mi
   assert.equal(estimate.json.subtotalLKR, 1400); // 1250 promo + 150 addon
   const estDeliveryFee = estimate.json.deliveryFeeLKR as number;
   assert.ok(estDeliveryFee >= 120);
-  // Requirement 6: Service Fee = Delivery Fee × 10% (only from delivery fee)
-  const expectedServiceFee = Math.round(estDeliveryFee * 0.10);
-  assert.equal(estimate.json.serviceFeeLKR, expectedServiceFee);
+  // 10% Savings on food delivery is calculated ONLY from the delivery fee (Delivery Fee × 10%), and no extra service fee is added
+  const expectedSavings = Math.round(estDeliveryFee * 0.10);
+  assert.equal(estimate.json.serviceFeeLKR, 0);
+  assert.equal(estimate.json.savingsCreditLKR, expectedSavings);
   assert.equal(
     estimate.json.finalPayableLKR,
-    1400 + estDeliveryFee + expectedServiceFee
+    1400 + estDeliveryFee
   );
 
   // Scenario 9: Duplicate checkout idempotency key returns deduplicated single booking

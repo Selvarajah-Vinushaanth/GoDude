@@ -68,11 +68,12 @@ paymentsRouter.post('/payhere/notify', async (req, res) => {
         total_paid_lkr: number;
         savings_earned_lkr: number;
         subtotal_lkr: number;
+        delivery_or_service_fee_lkr: number;
         title: string;
         service_type: string;
         status: string;
       }>(
-        `SELECT id, customer_id, total_paid_lkr, savings_earned_lkr, subtotal_lkr, title, service_type, status
+        `SELECT id, customer_id, total_paid_lkr, savings_earned_lkr, subtotal_lkr, delivery_or_service_fee_lkr, title, service_type, status
          FROM bookings WHERE id = $1 FOR UPDATE`,
         [order_id]
       );
@@ -127,7 +128,7 @@ paymentsRouter.post('/payhere/notify', async (req, res) => {
               booking.customer_id,
               `10% Savings · ${booking.title}`,
               booking.id,
-              booking.subtotal_lkr,
+              booking.delivery_or_service_fee_lkr,
               booking.savings_earned_lkr,
             ]
           );

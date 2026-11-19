@@ -258,20 +258,19 @@ CartTotalsResult calculateCartTotals(
   }
 
   final netFoodAmountLKR = math.max(0, foodSubtotalLKR - discountLKR);
-  // Service Fee = Delivery Fee × 10% (calculated only from the delivery fee)
-  final serviceFeeLKR = (math.max(0, deliveryFeeLKR) * 0.10).round();
-  final finalPayableLKR = netFoodAmountLKR + deliveryFeeLKR + serviceFeeLKR;
-  final allocation = calculateSavingsAllocation(netFoodAmountLKR);
+  final finalPayableLKR = netFoodAmountLKR + deliveryFeeLKR;
+  // 10% Savings on food delivery is calculated ONLY from the delivery fee (Delivery Fee × 10%)
+  final allocation = calculateSavingsAllocation(deliveryFeeLKR);
 
   return CartTotalsResult(
     foodSubtotalLKR: foodSubtotalLKR,
     discountLKR: discountLKR,
     deliveryFeeLKR: deliveryFeeLKR,
-    serviceFeeLKR: serviceFeeLKR,
+    serviceFeeLKR: 0,
     finalPayableLKR: finalPayableLKR,
     eligibleForSavingsLKR: allocation.eligibleAmountLKR,
     savingsAllocationLKR: allocation.savingsCreditLKR,
-    netMerchantSettlementLKR: allocation.remainingSettlementLKR,
+    netMerchantSettlementLKR: netFoodAmountLKR,
   );
 }
 

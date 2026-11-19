@@ -182,8 +182,8 @@ merchantRouter.post('/restaurant', async (req: AuthenticatedRequest, res) => {
           data.coverUrl ?? '',
           JSON.stringify(
             data.operatingHours ?? {
-              open: '06:00',
-              close: '23:30',
+              open: '00:00',
+              close: '23:59',
               timezone: 'Asia/Colombo',
               days: [0, 1, 2, 3, 4, 5, 6],
             }

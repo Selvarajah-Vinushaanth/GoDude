@@ -167,13 +167,6 @@ export function getRestaurantEffectiveStatus(
       reason: 'Restaurant is currently closed for new orders.',
     };
   }
-  if (!isRestaurantWithinOperatingHours(r.operating_hours, now)) {
-    return {
-      effectiveStatus: 'OUTSIDE_HOURS',
-      isOrderable: false,
-      reason: `Restaurant is outside operating hours (${r.operating_hours?.open} - ${r.operating_hours?.close}).`,
-    };
-  }
 
   return { effectiveStatus: 'OPEN', isOrderable: true };
 }
@@ -212,8 +205,8 @@ export function mapRestaurantForApi(
     logoUrl: r.logo_url ?? '',
     coverUrl: r.cover_url ?? '',
     operatingHours: r.operating_hours ?? {
-      open: '06:00',
-      close: '23:30',
+      open: '00:00',
+      close: '23:59',
       timezone: 'Asia/Colombo',
       days: [0, 1, 2, 3, 4, 5, 6],
     },
@@ -523,10 +516,10 @@ export async function validateAndPriceFoodOrder(params: {
     deliveryFeeLKR = 0;
   }
 
-  // Service Fee = Delivery Fee × 10% (calculated only from the delivery fee)
-  const serviceFeeLKR = Math.round(Math.max(0, deliveryFeeLKR) * 0.10);
+  const serviceFeeLKR = Math.max(0, Number(config.service_fee_lkr ?? 0));
   const finalPayableLKR = netFoodLKR + deliveryFeeLKR + serviceFeeLKR;
-  const savings = calculateSavingsAllocation(netFoodLKR);
+  // 10% Savings on food delivery is calculated ONLY from the delivery fee (Delivery Fee × 10%)
+  const savings = calculateSavingsAllocation(deliveryFeeLKR);
   const prepMins = Number(restaurant.prep_time_mins ?? restaurant.delivery_time_mins ?? 20);
   const deliveryEtaMins =
     params.deliveryLat !== undefined

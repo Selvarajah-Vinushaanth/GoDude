@@ -265,8 +265,7 @@ class _FoodsViewState extends State<FoodsView> {
       0;
 
   int get _serviceFeeLKR =>
-      (_serverEstimate?['serviceFeeLKR'] as num?)?.toInt() ??
-      _cartTotals.serviceFeeLKR;
+      (_serverEstimate?['serviceFeeLKR'] as num?)?.toInt() ?? 0;
 
   CartTotalsResult get _cartTotals => calculateCartTotals(
         widget.cart,
@@ -284,7 +283,7 @@ class _FoodsViewState extends State<FoodsView> {
 
   int get _effectiveFinalPayableLKR =>
       (_serverEstimate?['finalPayableLKR'] as num?)?.toInt() ??
-      _cartTotals.finalPayableLKR;
+      (_cartTotals.finalPayableLKR + _serviceFeeLKR);
 
   int get _effectiveSavingsLKR =>
       (_serverEstimate?['savingsCreditLKR'] as num?)?.toInt() ??
@@ -1215,7 +1214,7 @@ class _FoodsViewState extends State<FoodsView> {
                                                 ),
                                               ),
                                               Text(
-                                                'LKR ${formatLKR(topItem.priceLKR)} · +LKR ${(topItem.priceLKR * 0.1).round()} Saved',
+                                                'LKR ${formatLKR(topItem.priceLKR)} · +LKR ${(rest.deliveryFeeLKR * 0.1).round()} Delivery Savings',
                                                 style: const TextStyle(
                                                   fontSize: 11,
                                                   fontWeight: FontWeight.bold,
@@ -1590,7 +1589,7 @@ class _FoodsViewState extends State<FoodsView> {
                                                   ],
                                                 ),
                                                 Text(
-                                                  '+LKR ${(item.effectivePriceLKR * 0.1).round()} Savings',
+                                                  '+LKR ${((_activeRestaurant?.deliveryFeeLKR ?? 0) * 0.1).round()} Delivery Savings',
                                                   style: const TextStyle(
                                                     fontSize: 10,
                                                     fontWeight: FontWeight.bold,
@@ -2641,20 +2640,22 @@ class _FoodsViewState extends State<FoodsView> {
                                 fontSize: 11, fontWeight: FontWeight.bold)),
                       ],
                     ),
-                    const SizedBox(height: 4),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Expanded(
-                          child: Text('Service Fee (10% of Delivery Fee)',
-                              style: TextStyle(
-                                  fontSize: 11, color: AppTheme.slate600)),
-                        ),
-                        Text('LKR ${formatLKR(_serviceFeeLKR)}',
-                            style: const TextStyle(
-                                fontSize: 11, fontWeight: FontWeight.bold)),
-                      ],
-                    ),
+                    if (_serviceFeeLKR > 0) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Expanded(
+                            child: Text('Platform Service Fee',
+                                style: TextStyle(
+                                    fontSize: 11, color: AppTheme.slate600)),
+                          ),
+                          Text('LKR ${formatLKR(_serviceFeeLKR)}',
+                              style: const TextStyle(
+                                  fontSize: 11, fontWeight: FontWeight.bold)),
+                        ],
+                      ),
+                    ],
                     const Divider(height: 16),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2685,7 +2686,7 @@ class _FoodsViewState extends State<FoodsView> {
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              '+10% Savings Credit: LKR $_effectiveSavingsLKR will be credited to your Savings Wallet.',
+                              '+10% Savings Credit (10% of Delivery Fee): LKR $_effectiveSavingsLKR will be credited to your Savings Wallet.',
                               style: const TextStyle(
                                 fontSize: 10,
                                 color: Color(0xFF7C2D12),
@@ -2851,19 +2852,21 @@ class _FoodsViewState extends State<FoodsView> {
                               fontSize: 11, fontWeight: FontWeight.bold)),
                     ],
                   ),
-                  const SizedBox(height: 3),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text('Service Fee (10% of Delivery Fee)',
-                          style: TextStyle(fontSize: 11)),
-                      Text(
-                        'LKR ${formatLKR(r.serviceFeeLKR > 0 ? r.serviceFeeLKR : (r.deliveryOrServiceFeeLKR * 0.10).round())}',
-                        style: const TextStyle(
-                            fontSize: 11, fontWeight: FontWeight.bold),
-                      ),
-                    ],
-                  ),
+                  if (r.serviceFeeLKR > 0) ...[
+                    const SizedBox(height: 3),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Platform Service Fee',
+                            style: TextStyle(fontSize: 11)),
+                        Text(
+                          'LKR ${formatLKR(r.serviceFeeLKR)}',
+                          style: const TextStyle(
+                              fontSize: 11, fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ),
+                  ],
                   if (r.discountLKR > 0) ...[
                     const SizedBox(height: 3),
                     Row(

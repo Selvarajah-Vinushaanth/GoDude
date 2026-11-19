@@ -122,13 +122,13 @@ void main() {
     final totals = calculateCartTotals(cart, 300, null);
     expect(totals.foodSubtotalLKR, 2000);
     expect(totals.deliveryFeeLKR, 300);
-    // Service Fee = Delivery Fee × 10% = 300 * 0.10 = 30
-    expect(totals.serviceFeeLKR, 30);
-    // Total payable = 2000 + 300 + 30 = 2330
-    expect(totals.finalPayableLKR, 2330);
-    expect(totals.eligibleForSavingsLKR, 2000);
-    expect(totals.savingsAllocationLKR, 200);
-    expect(totals.netMerchantSettlementLKR, 1800);
+    expect(totals.serviceFeeLKR, 0);
+    // Total payable = 2000 + 300 = 2300 (no extra service fee added)
+    expect(totals.finalPayableLKR, 2300);
+    // 10% Savings is calculated ONLY from the delivery fee (300 * 10% = 30)
+    expect(totals.eligibleForSavingsLKR, 300);
+    expect(totals.savingsAllocationLKR, 30);
+    expect(totals.netMerchantSettlementLKR, 2000);
   });
 
   test('calculatePointToPointFare and flexible ride running fare compute accurate fares',

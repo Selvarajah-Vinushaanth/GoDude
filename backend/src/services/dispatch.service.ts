@@ -877,8 +877,14 @@ export async function acceptRideDispatch(params: {
       driver_state: string;
       current_lat: number | null;
       current_lng: number | null;
+      accepts_rides: boolean;
+      accepts_parcels: boolean;
+      accepts_deliveries: boolean;
     }>(
-      `SELECT id, vehicle_type, is_verified, vehicle_approved, is_online, driver_state, current_lat, current_lng
+      `SELECT id, vehicle_type, is_verified, vehicle_approved, is_online, driver_state, current_lat, current_lng,
+              COALESCE(accepts_rides, TRUE) AS accepts_rides,
+              COALESCE(accepts_parcels, TRUE) AS accepts_parcels,
+              COALESCE(accepts_deliveries, TRUE) AS accepts_deliveries
        FROM drivers WHERE user_id = $1 FOR UPDATE`,
       [params.driverUserId]
     );
@@ -934,6 +940,19 @@ export async function acceptRideDispatch(params: {
         otherOfferedDriverIds: [] as string[],
         idempotentReplay: true,
       };
+    }
+
+    // Enforce driver service preferences (Rides, Parcels, Food Deliveries)
+    if (
+      (bookingRow.service_type === 'Food Delivery' && !driver.accepts_deliveries) ||
+      (bookingRow.service_type === 'Parcel Delivery' && !driver.accepts_parcels) ||
+      ((bookingRow.service_type === 'Ride Booking' ||
+        bookingRow.service_type === 'Flexible Ride') &&
+        !driver.accepts_rides)
+    ) {
+      throw new DriverUnavailableError(
+        `You have disabled "${bookingRow.service_type}" in your Service Preferences.`
+      );
     }
 
     // Strict vehicle category compatibility check (e.g., motorbike vs three-wheeler mismatch)

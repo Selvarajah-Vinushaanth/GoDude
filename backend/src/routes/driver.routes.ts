@@ -473,10 +473,16 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
     current_lat: number | null;
     current_lng: number | null;
     is_location_fresh: boolean;
+    accepts_rides: boolean;
+    accepts_parcels: boolean;
+    accepts_deliveries: boolean;
   }>(
     `SELECT id, vehicle_type, is_verified, vehicle_approved, driver_state, active_booking_id, active_service_type, is_online, is_available,
             current_lat, current_lng,
-            (last_location_at IS NOT NULL AND last_location_at >= NOW() - ($2 || ' seconds')::interval) AS is_location_fresh
+            (last_location_at IS NOT NULL AND last_location_at >= NOW() - ($2 || ' seconds')::interval) AS is_location_fresh,
+            COALESCE(accepts_rides, TRUE) AS accepts_rides,
+            COALESCE(accepts_parcels, TRUE) AS accepts_parcels,
+            COALESCE(accepts_deliveries, TRUE) AS accepts_deliveries
      FROM drivers WHERE user_id = $1`,
     [req.user!.sub, String(env.driverLocationMaxAgeSeconds)]
   );
@@ -522,6 +528,12 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
            OR (b.service_type = 'Food Delivery' AND b.status IN ('Preparing', 'Ready for Pickup'))
          )
          AND (b.vehicle_type IS NULL OR b.vehicle_type = $1)
+         AND (
+           (b.service_type = 'Food Delivery' AND $3::boolean = TRUE)
+           OR (b.service_type = 'Parcel Delivery' AND $4::boolean = TRUE)
+           OR (b.service_type IN ('Ride Booking', 'Flexible Ride') AND $5::boolean = TRUE)
+           OR (b.service_type NOT IN ('Food Delivery', 'Parcel Delivery', 'Ride Booking', 'Flexible Ride'))
+         )
          AND b.created_at > NOW() - INTERVAL '2 hours'
          AND NOT EXISTS (
            SELECT 1 FROM ride_dispatches rd_any
@@ -535,7 +547,13 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
          )
        ORDER BY b.created_at ASC
        LIMIT 3`,
-      [driver.vehicle_type, driver.id]
+      [
+        driver.vehicle_type,
+        driver.id,
+        Boolean(driver.accepts_deliveries),
+        Boolean(driver.accepts_parcels),
+        Boolean(driver.accepts_rides),
+      ]
     );
     for (const row of waitingRes.rows) {
       await dispatchNextDriverForBooking(row.id).catch(() => {});
@@ -570,11 +588,23 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
          AND b.driver_id IS NULL
          AND (b.vehicle_type IS NULL OR b.vehicle_type = $2)
          AND (
+           (b.service_type = 'Food Delivery' AND $3::boolean = TRUE)
+           OR (b.service_type = 'Parcel Delivery' AND $4::boolean = TRUE)
+           OR (b.service_type IN ('Ride Booking', 'Flexible Ride') AND $5::boolean = TRUE)
+           OR (b.service_type NOT IN ('Food Delivery', 'Parcel Delivery', 'Ride Booking', 'Flexible Ride'))
+         )
+         AND (
            b.status = 'Searching'
            OR (b.service_type = 'Food Delivery' AND b.status IN ('Preparing', 'Ready for Pickup'))
          )
        ORDER BY rd.offered_at DESC`,
-      [driver.id, driver.vehicle_type]
+      [
+        driver.id,
+        driver.vehicle_type,
+        Boolean(driver.accepts_deliveries),
+        Boolean(driver.accepts_parcels),
+        Boolean(driver.accepts_rides),
+      ]
     ),
     query<{ id: string }>(
       `SELECT id FROM bookings
@@ -731,25 +761,58 @@ driverRouter.patch('/preferences', async (req: AuthenticatedRequest, res) => {
       });
       return;
     }
-    const upd = await query<{
-      accepts_rides: boolean;
-      accepts_parcels: boolean;
-      accepts_deliveries: boolean;
-    }>(
-      `UPDATE drivers
-       SET accepts_rides = $2,
-           accepts_parcels = $3,
-           accepts_deliveries = $4,
-           updated_at = NOW()
-       WHERE user_id = $1
-       RETURNING accepts_rides, accepts_parcels, accepts_deliveries`,
-      [req.user!.sub, data.acceptsRides, data.acceptsParcels, data.acceptsDeliveries]
-    );
-    const row = upd.rows[0];
+    const { row, releasedBookingIds } = await withTransaction(async (client) => {
+      const upd = await client.query<{
+        id: string;
+        accepts_rides: boolean;
+        accepts_parcels: boolean;
+        accepts_deliveries: boolean;
+      }>(
+        `UPDATE drivers
+         SET accepts_rides = $2,
+             accepts_parcels = $3,
+             accepts_deliveries = $4,
+             updated_at = NOW()
+         WHERE user_id = $1
+         RETURNING id, accepts_rides, accepts_parcels, accepts_deliveries`,
+        [req.user!.sub, data.acceptsRides, data.acceptsParcels, data.acceptsDeliveries]
+      );
+      const drvRow = upd.rows[0];
+      if (!drvRow) {
+        return { row: null, releasedBookingIds: [] as string[] };
+      }
+
+      const expRes = await client.query<{ booking_id: string }>(
+        `UPDATE ride_dispatches rd
+         SET status = 'expired', responded_at = NOW()
+         FROM bookings b
+         WHERE rd.booking_id = b.id
+           AND rd.driver_id = $1
+           AND rd.status = 'offered'
+           AND (
+             ($2::boolean = FALSE AND b.service_type IN ('Ride Booking', 'Flexible Ride'))
+             OR ($3::boolean = FALSE AND b.service_type = 'Parcel Delivery')
+             OR ($4::boolean = FALSE AND b.service_type = 'Food Delivery')
+           )
+         RETURNING rd.booking_id`,
+        [drvRow.id, data.acceptsRides, data.acceptsParcels, data.acceptsDeliveries]
+      );
+      const released = expRes.rows.map((r) => r.booking_id);
+      if (released.length > 0) {
+        await recalculateDriverAvailability(drvRow.id, client);
+      }
+      return { row: drvRow, releasedBookingIds: released };
+    });
+
     if (!row) {
       res.status(404).json({ error: 'Driver profile not found.' });
       return;
     }
+
+    for (const bid of releasedBookingIds) {
+      await dispatchNextDriverForBooking(bid).catch(() => {});
+    }
+
     res.json({
       acceptsRides: Boolean(row.accepts_rides),
       acceptsParcels: Boolean(row.accepts_parcels),

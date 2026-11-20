@@ -589,6 +589,44 @@ test('Migration 020 & findNearbyDrivers enforce driver service preferences and m
   assert.ok(!parcelDrivers.some((d) => d.driverId === dNoParcel.driverId));
   assert.ok(parcelDrivers.some((d) => d.driverId === dAcceptsParcel.driverId));
 
+  // Driver accepting Ride + Parcel ONLY (Food Delivery disabled) gets Rides & Parcels, NOT Food Delivery
+  const prefDriver = await createTestDriver(0);
+  await pool.query(
+    `UPDATE drivers
+     SET is_online = TRUE, is_available = TRUE, driver_state = 'AVAILABLE',
+         current_lat = 6.9147, current_lng = 79.8501,
+         current_geom = ST_SetSRID(ST_MakePoint(79.8501, 6.9147), 4326)::geography,
+         last_location_at = NOW(),
+         accepts_rides = TRUE, accepts_parcels = TRUE, accepts_deliveries = FALSE
+     WHERE id = $1`,
+    [prefDriver.driverId]
+  );
+
+  const ridesForPref = await findNearbyDrivers({
+    lat: 6.9147,
+    lng: 79.8501,
+    radiusKm: 5,
+    vehicleType: 'tuktuk',
+    serviceType: 'Ride Booking',
+  });
+  const parcelsForPref = await findNearbyDrivers({
+    lat: 6.9147,
+    lng: 79.8501,
+    radiusKm: 5,
+    vehicleType: 'tuktuk',
+    serviceType: 'Parcel Delivery',
+  });
+  const foodForPref = await findNearbyDrivers({
+    lat: 6.9147,
+    lng: 79.8501,
+    radiusKm: 5,
+    vehicleType: 'tuktuk',
+    serviceType: 'Food Delivery',
+  });
+  assert.ok(ridesForPref.some((d) => d.driverId === prefDriver.driverId));
+  assert.ok(parcelsForPref.some((d) => d.driverId === prefDriver.driverId));
+  assert.ok(!foodForPref.some((d) => d.driverId === prefDriver.driverId));
+
   // Database CHECK constraint must reject disabling all three services simultaneously
   await assert.rejects(
     pool.query(

@@ -2120,6 +2120,14 @@ void main() {
     expect(find.text('Go Online'), findsOneWidget);
     expect(find.textContaining('-LKR 93.00'), findsWidgets);
 
+    // Open Hamburger Menu and verify Earnings shows weekly total (LKR 930.00) while Wallet shows net balance (-LKR 93.00)
+    await tester.tap(find.byIcon(Icons.menu_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('LKR 930.00'), findsOneWidget);
+    expect(find.text('-LKR 93.00'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
     // Switch to Earnings & Wallet
     await tester.tap(find.text('Earnings'));
     await tester.pumpAndSettle();

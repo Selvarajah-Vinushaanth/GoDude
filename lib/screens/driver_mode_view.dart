@@ -869,6 +869,7 @@ class _DriverModeViewState extends State<DriverModeView> {
   }
 
   void _openDriverMenuSheet(BuildContext context) {
+    unawaited(_refreshDriverWallet());
     final drv = widget.profile.driverProfile;
     showModalBottomSheet<void>(
       context: context,
@@ -933,7 +934,7 @@ class _DriverModeViewState extends State<DriverModeView> {
                 _uberMenuTile(
                   ctx,
                   label: 'Earnings',
-                  trailing: _formatSignedCurrency(_netBalanceLKR),
+                  trailing: 'LKR ${formatLKR(_weeklyTotalLKR)}.00',
                   onTap: () {
                     Navigator.pop(ctx);
                     setState(() => _driverSubTab = 'earnings');
@@ -944,6 +945,7 @@ class _DriverModeViewState extends State<DriverModeView> {
                   ctx,
                   label: 'Wallet',
                   trailing: _formatSignedCurrency(_netBalanceLKR),
+                  isAlertTrailing: _netBalanceLKR < 0,
                   onTap: () {
                     Navigator.pop(ctx);
                     setState(() => _driverSubTab = 'earnings');
@@ -999,6 +1001,7 @@ class _DriverModeViewState extends State<DriverModeView> {
     BuildContext context, {
     required String label,
     String? trailing,
+    bool isAlertTrailing = false,
     required VoidCallback onTap,
   }) {
     return ListTile(
@@ -1018,7 +1021,7 @@ class _DriverModeViewState extends State<DriverModeView> {
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w800,
-                color: _netBalanceLKR < 0
+                color: isAlertTrailing
                     ? const Color(0xFFDC2626)
                     : AppTheme.secondaryText(context),
               ),

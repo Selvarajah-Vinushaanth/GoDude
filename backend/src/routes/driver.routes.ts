@@ -155,7 +155,7 @@ const availabilitySchema = z.object({
   isOnline: z.boolean(),
   lat: z.number().optional(),
   lng: z.number().optional(),
-  accuracyM: z.number().min(0).max(5000).optional(),
+  accuracyM: z.number().min(0).max(50000).optional(),
 });
 
 driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
@@ -342,9 +342,13 @@ driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
       driverId: driver.id,
     });
   } catch (err) {
-    res.status(400).json({
-      error: err instanceof Error ? err.message : 'Failed to update availability',
-    });
+    const msg =
+      err instanceof z.ZodError
+        ? err.issues.map((i) => `${i.path.join('.') || 'field'}: ${i.message}`).join('; ')
+        : err instanceof Error
+          ? err.message
+          : 'Failed to update availability';
+    res.status(400).json({ error: msg });
   }
 });
 
@@ -353,7 +357,7 @@ const locationSchema = z.object({
   lng: z.number(),
   heading: z.number().min(0).max(360).optional().default(0),
   speedKmh: z.number().min(0).max(200).optional().default(0),
-  accuracyM: z.number().min(0).max(500).optional().default(10),
+  accuracyM: z.number().min(0).max(50000).optional().default(10),
   bookingId: z.string().optional(),
 });
 
@@ -425,9 +429,13 @@ driverRouter.post('/location', async (req: AuthenticatedRequest, res) => {
 
     res.json({ ok: true, operatingCity, tripTelemetry });
   } catch (err) {
-    res.status(400).json({
-      error: err instanceof Error ? err.message : 'Failed to update location',
-    });
+    const msg =
+      err instanceof z.ZodError
+        ? err.issues.map((i) => `${i.path.join('.') || 'field'}: ${i.message}`).join('; ')
+        : err instanceof Error
+          ? err.message
+          : 'Failed to update location';
+    res.status(400).json({ error: msg });
   }
 });
 

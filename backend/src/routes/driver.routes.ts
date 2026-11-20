@@ -7,12 +7,14 @@ import { AuthenticatedRequest, requireAuth, requireRole } from '../middleware/au
 import { getBookingByIdForApi } from '../services/bookings.service.js';
 import {
   acceptRideDispatch,
+  completeOutboundLeg,
   completeRideTrip,
   dispatchNextDriverForBooking,
   expireTimedOutDispatchOffers,
   markDriverArrived,
   recordTripGpsPoint,
   rejectRideDispatch,
+  startReturnLeg,
   startRideTrip,
   VehicleMismatchError,
 } from '../services/dispatch.service.js';
@@ -550,7 +552,7 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
     ),
     query<{ id: string }>(
       `SELECT id FROM bookings
-       WHERE driver_id = $1 AND status IN ('Rider Assigned', 'Arrived', 'On the Way')
+       WHERE driver_id = $1 AND status IN ('Rider Assigned', 'Arrived', 'On the Way', 'Waiting for Return')
        ORDER BY updated_at DESC LIMIT 1`,
       [driver.id]
     ),
@@ -642,6 +644,34 @@ driverRouter.post('/rides/:id/start', async (req: AuthenticatedRequest, res) => 
   } catch (err) {
     res.status(400).json({
       error: err instanceof Error ? err.message : 'Failed to start trip',
+    });
+  }
+});
+
+driverRouter.post('/rides/:id/complete-outbound', async (req: AuthenticatedRequest, res) => {
+  try {
+    const booking = await completeOutboundLeg({
+      bookingId: String(req.params.id),
+      driverUserId: req.user!.sub,
+    });
+    res.json({ booking });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to complete outbound leg',
+    });
+  }
+});
+
+driverRouter.post('/rides/:id/start-return', async (req: AuthenticatedRequest, res) => {
+  try {
+    const booking = await startReturnLeg({
+      bookingId: String(req.params.id),
+      driverUserId: req.user!.sub,
+    });
+    res.json({ booking });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to start return trip',
     });
   }
 });

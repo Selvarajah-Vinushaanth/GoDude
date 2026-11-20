@@ -5,6 +5,7 @@ import { AuthenticatedRequest, requireAuth, requireRole } from '../middleware/au
 import { getBookingByIdForApi } from '../services/bookings.service.js';
 import { recalculateDriverAvailability } from '../services/availability.service.js';
 import { cancelBooking, getSocketIo } from '../services/dispatch.service.js';
+import { mapRestaurantForApi, RestaurantRow } from '../services/food.service.js';
 import { removeDriverFromGeoIndex } from '../services/geo.service.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -238,25 +239,32 @@ adminRouter.patch('/vehicles/:id', async (req: AuthenticatedRequest, res) => {
 
 adminRouter.patch('/restaurants/:id/toggle', async (req: AuthenticatedRequest, res) => {
   const isOpen = Boolean((req.body as { isOpen?: boolean })?.isOpen);
-  const upd = await query(
+  const upd = await query<RestaurantRow>(
     `UPDATE restaurants
      SET is_open = $2,
          store_status = CASE WHEN $2 THEN 'OPEN' ELSE 'CLOSED' END,
          updated_at = NOW()
      WHERE id = $1
-     RETURNING id, name, is_open, store_status, approval_status`,
+     RETURNING *`,
     [String(req.params.id), isOpen]
   );
   if (!upd.rows[0]) {
     res.status(404).json({ error: 'Restaurant not found.' });
     return;
   }
-  getSocketIo()?.emit('catalog:updated', {
+  const mapped = mapRestaurantForApi(upd.rows[0]);
+  const availabilityPayload = {
     reason: 'admin_restaurant_toggled',
-    restaurantId: upd.rows[0].id,
-    isOpen: Boolean(upd.rows[0].is_open),
-  });
-  res.json({ restaurant: upd.rows[0] });
+    restaurantId: mapped.id,
+    isOpen: mapped.isOpen,
+    storeStatus: mapped.storeStatus,
+    effectiveStatus: mapped.effectiveStatus,
+    approvalStatus: mapped.approvalStatus,
+    restaurant: mapped,
+  };
+  getSocketIo()?.emit('catalog:updated', availabilityPayload);
+  getSocketIo()?.emit('restaurant:availability:updated', availabilityPayload);
+  res.json({ restaurant: mapped });
 });
 
 const approvalSchema = z.object({
@@ -268,16 +276,7 @@ const approvalSchema = z.object({
 adminRouter.patch('/restaurants/:id/approval', async (req: AuthenticatedRequest, res) => {
   try {
     const data = approvalSchema.parse(req.body);
-    const upd = await query<{
-      id: string;
-      name: string;
-      owner_user_id: string | null;
-      approval_status: string;
-      rejection_reason: string | null;
-      commission_pct: string;
-      is_open: boolean;
-      store_status: string;
-    }>(
+    const upd = await query<RestaurantRow>(
       `UPDATE restaurants
        SET approval_status = $2,
            rejection_reason = CASE
@@ -290,7 +289,7 @@ adminRouter.patch('/restaurants/:id/approval', async (req: AuthenticatedRequest,
            store_status = CASE WHEN $2 IN ('rejected', 'suspended') THEN 'CLOSED' ELSE store_status END,
            updated_at = NOW()
        WHERE id = $1
-       RETURNING id, name, owner_user_id, approval_status, rejection_reason, commission_pct, is_open, store_status`,
+       RETURNING *`,
       [
         String(req.params.id),
         data.approvalStatus,
@@ -302,21 +301,23 @@ adminRouter.patch('/restaurants/:id/approval', async (req: AuthenticatedRequest,
       res.status(404).json({ error: 'Restaurant not found.' });
       return;
     }
-    const r = upd.rows[0];
-    getSocketIo()?.emit('catalog:updated', {
+    const raw = upd.rows[0];
+    const mapped = mapRestaurantForApi(raw);
+    const availabilityPayload = {
       reason: 'admin_restaurant_approval',
-      restaurantId: r.id,
-      approvalStatus: r.approval_status,
-      isOpen: Boolean(r.is_open),
-    });
-    if (r.owner_user_id) {
-      getSocketIo()?.to(`user:${r.owner_user_id}`).emit('restaurant:approval:updated', {
-        restaurantId: r.id,
-        approvalStatus: r.approval_status,
-        isOpen: Boolean(r.is_open),
-      });
+      restaurantId: mapped.id,
+      approvalStatus: mapped.approvalStatus,
+      isOpen: mapped.isOpen,
+      storeStatus: mapped.storeStatus,
+      effectiveStatus: mapped.effectiveStatus,
+      restaurant: mapped,
+    };
+    getSocketIo()?.emit('catalog:updated', availabilityPayload);
+    getSocketIo()?.emit('restaurant:availability:updated', availabilityPayload);
+    if (raw.owner_user_id) {
+      getSocketIo()?.to(`user:${raw.owner_user_id}`).emit('restaurant:approval:updated', availabilityPayload);
     }
-    res.json({ restaurant: r });
+    res.json({ restaurant: mapped });
   } catch (err) {
     res.status(400).json({
       error: err instanceof Error ? err.message : 'Failed to update restaurant approval',
@@ -411,6 +412,7 @@ const deliveryConfigSchema = z.object({
   maxFeeLKR: z.number().int().min(50).max(5000).optional(),
   serviceFeeLKR: z.number().int().min(0).max(500).optional(),
   freeDeliveryMinOrderLKR: z.number().int().min(0).max(50000).nullable().optional(),
+  savingsPct: z.number().min(0).max(50).optional(),
 });
 
 adminRouter.patch('/delivery-config', async (req: AuthenticatedRequest, res) => {
@@ -425,6 +427,7 @@ adminRouter.patch('/delivery-config', async (req: AuthenticatedRequest, res) => 
            max_fee_lkr = COALESCE($5, max_fee_lkr),
            service_fee_lkr = COALESCE($6, service_fee_lkr),
            free_delivery_min_order_lkr = CASE WHEN $7::boolean THEN $8 ELSE free_delivery_min_order_lkr END,
+           savings_pct = COALESCE($9, savings_pct),
            updated_at = NOW()
        WHERE id = 'default'
        RETURNING *`,
@@ -437,8 +440,13 @@ adminRouter.patch('/delivery-config', async (req: AuthenticatedRequest, res) => 
         data.serviceFeeLKR ?? null,
         data.freeDeliveryMinOrderLKR !== undefined,
         data.freeDeliveryMinOrderLKR ?? null,
+        data.savingsPct ?? null,
       ]
     );
+    getSocketIo()?.emit('catalog:updated', {
+      reason: 'delivery_config_updated',
+      savingsPct: Number(upd.rows[0]?.savings_pct ?? 10),
+    });
     res.json({ config: upd.rows[0] });
   } catch (err) {
     res.status(400).json({
@@ -601,6 +609,7 @@ const adminParcelConfigSchema = z.object({
   otpTtlMinutes: z.number().int().min(10).max(1440).optional(),
   maxOtpAttempts: z.number().int().min(1).max(20).optional(),
   enforceServiceZones: z.boolean().optional(),
+  savingsPct: z.number().min(0).max(50).optional(),
 });
 
 adminRouter.patch('/parcel-config', async (req: AuthenticatedRequest, res) => {
@@ -625,6 +634,7 @@ adminRouter.patch('/parcel-config', async (req: AuthenticatedRequest, res) => {
            otp_ttl_minutes = COALESCE($15, otp_ttl_minutes),
            max_otp_attempts = COALESCE($16, max_otp_attempts),
            enforce_service_zones = COALESCE($17, enforce_service_zones),
+           savings_pct = COALESCE($18, savings_pct),
            updated_at = NOW()
        WHERE id = 'default'
        RETURNING *`,
@@ -646,6 +656,7 @@ adminRouter.patch('/parcel-config', async (req: AuthenticatedRequest, res) => {
         d.otpTtlMinutes ?? null,
         d.maxOtpAttempts ?? null,
         d.enforceServiceZones ?? null,
+        d.savingsPct ?? null,
       ]
     );
     await query(
@@ -786,6 +797,33 @@ adminRouter.post('/parcels/:id/reassign', async (req: AuthenticatedRequest, res)
   } catch (err) {
     res.status(400).json({
       error: err instanceof Error ? err.message : 'Failed to reassign parcel',
+    });
+  }
+});
+
+adminRouter.post('/bookings/:id/dispatch-return', async (req: AuthenticatedRequest, res) => {
+  try {
+    const bookingId = String(req.params.id).trim();
+    const { dispatchScheduledReturnTrips } = await import('../services/dispatch.service.js');
+    const result = await dispatchScheduledReturnTrips(bookingId, { force: true });
+    const booking = await getBookingByIdForApi(bookingId);
+    if (!booking) {
+      res.status(404).json({ error: 'Booking not found.' });
+      return;
+    }
+    await query(
+      `INSERT INTO admin_audit_logs (admin_user_id, action, target_type, target_id, details)
+       VALUES ($1, 'dispatch_return_leg', 'booking', $2, $3::jsonb)`,
+      [
+        safeAuditAdminUserId(req.user?.sub),
+        bookingId,
+        JSON.stringify({ adminAccountId: req.user?.accountId ?? 'ADM-ALLOWLIST', ...result }),
+      ]
+    ).catch(() => {});
+    res.json({ ok: true, booking, ...result });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to dispatch return leg',
     });
   }
 });

@@ -208,10 +208,14 @@ int calculateCustomizedFoodUnitPrice(
   return base + addonsTotal;
 }
 
-/// Calculates the 10% automatic savings allocation from an eligible net amount.
-SavingsAllocationResult calculateSavingsAllocation(num eligibleAmountLKR) {
+/// Calculates the configured percentage automatic savings allocation from an eligible net amount.
+SavingsAllocationResult calculateSavingsAllocation(
+  num eligibleAmountLKR, {
+  double savingsPct = 10.0,
+}) {
   final cleanEligible = math.max(0, eligibleAmountLKR.round());
-  final savingsCreditLKR = (cleanEligible * 0.1).round();
+  final cleanPct = savingsPct.clamp(0.0, 100.0);
+  final savingsCreditLKR = (cleanEligible * (cleanPct / 100.0)).round();
   final remainingSettlementLKR = cleanEligible - savingsCreditLKR;
 
   return SavingsAllocationResult(
@@ -226,6 +230,7 @@ CartTotalsResult calculateCartTotals(
   List<CartItem> cartItems,
   int deliveryFeeLKR, [
   PromotionalOffer? appliedOffer,
+  double savingsPct = 10.0,
 ]) {
   final foodSubtotalLKR = cartItems.fold<int>(
     0,
@@ -259,8 +264,8 @@ CartTotalsResult calculateCartTotals(
 
   final netFoodAmountLKR = math.max(0, foodSubtotalLKR - discountLKR);
   final finalPayableLKR = netFoodAmountLKR + deliveryFeeLKR;
-  // 10% Savings on food delivery is calculated ONLY from the delivery fee (Delivery Fee × 10%)
-  final allocation = calculateSavingsAllocation(deliveryFeeLKR);
+  // Savings on food delivery is calculated ONLY from the delivery fee (Delivery Fee × configured %)
+  final allocation = calculateSavingsAllocation(deliveryFeeLKR, savingsPct: savingsPct);
 
   return CartTotalsResult(
     foodSubtotalLKR: foodSubtotalLKR,
@@ -310,6 +315,7 @@ PointToPointFareResult calculatePointToPointFare(
   VehicleOption vehicle,
   double distanceKm, [
   bool isParcelDelivery = false,
+  double savingsPct = 10.0,
 ]) {
   final baseFareLKR = vehicle.baseFareLKR;
   final billableKm = math.max(0.0, distanceKm - 1.0);
@@ -318,7 +324,7 @@ PointToPointFareResult calculatePointToPointFare(
 
   final totalFareLKR = baseFareLKR + distanceChargeLKR + parcelHandlingFeeLKR;
   final eligibleBase = baseFareLKR + distanceChargeLKR;
-  final allocation = calculateSavingsAllocation(eligibleBase);
+  final allocation = calculateSavingsAllocation(eligibleBase, savingsPct: savingsPct);
 
   return PointToPointFareResult(
     baseFareLKR: baseFareLKR,
@@ -333,15 +339,16 @@ PointToPointFareResult calculatePointToPointFare(
 FlexibleRideFareResult calculateFlexibleRideRunningFare(
   VehicleOption vehicle,
   double travelledKm,
-  int elapsedSeconds,
-) {
+  int elapsedSeconds, {
+  double savingsPct = 10.0,
+}) {
   final baseFareLKR = vehicle.baseFareLKR;
   final distanceFareLKR =
       (math.max(0.0, travelledKm) * vehicle.perKmRateLKR).round();
   final elapsedMinutes = elapsedSeconds ~/ 60;
   final timeChargeLKR = elapsedMinutes * vehicle.perMinWaitLKR;
   final runningTotalLKR = baseFareLKR + distanceFareLKR + timeChargeLKR;
-  final allocation = calculateSavingsAllocation(runningTotalLKR);
+  final allocation = calculateSavingsAllocation(runningTotalLKR, savingsPct: savingsPct);
 
   return FlexibleRideFareResult(
     baseFareLKR: baseFareLKR,

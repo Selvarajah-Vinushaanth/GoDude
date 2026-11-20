@@ -185,6 +185,8 @@ class _FakeApiClient extends ApiClient {
     required double destLng,
     bool isParcel = false,
     String tripType = 'one_way',
+    String returnMode = 'wait_and_return',
+    int waitMinutes = 0,
     double? returnOriginLat,
     double? returnOriginLng,
     double? returnDestLat,
@@ -476,11 +478,11 @@ void main() {
     expect(find.text('See All (2)'), findsOneWidget);
   });
 
-  test('AppConfig loads API_BASE_URL and MAP_TILE_URL strictly from app.env', () async {
+  test('AppConfig loads API_BASE_URL and GOOGLE_MAPS_API_KEY strictly from app.env', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     await AppConfig.load();
     expect(AppConfig.apiBaseUrl, startsWith('http'));
-    expect(AppConfig.mapTileUrl, contains('{z}'));
+    expect(AppConfig.googleMapsApiKey, startsWith('AIza'));
   });
 
   testWidgets('AuthView renders Google sign-in and switches EN / Tamil / Sinhala live',

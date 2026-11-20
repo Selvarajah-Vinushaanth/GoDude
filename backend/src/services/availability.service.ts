@@ -94,7 +94,7 @@ async function applyRecalculationOnClient(
       `SELECT id, service_type, status
        FROM bookings
        WHERE driver_id = $1
-         AND status IN ('Rider Assigned', 'Arrived', 'On the Way')
+         AND status IN ('Rider Assigned', 'Arrived', 'On the Way', 'Waiting for Return')
        ORDER BY updated_at DESC
        LIMIT 1`,
       [driverId]

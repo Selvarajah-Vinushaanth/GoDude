@@ -1,9 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' as gmap;
 import 'package:http/http.dart' as http;
-import 'package:latlong2/latlong.dart' as ll;
 import '../services/app_config.dart';
 import '../types/godude.dart';
 import '../theme/app_theme.dart';
@@ -441,6 +441,7 @@ class LiveRouteMap extends StatefulWidget {
   final bool isTripActive;
   final double progressPercent;
   final List<LatLngCoord> routePolyline;
+  final List<LatLngCoord> returnPolyline;
   final List<NearbyDriver> nearbyDrivers;
   final LatLngCoord? liveDriverPosition;
   final void Function(LatLngCoord coord)? onTapMap;
@@ -458,6 +459,7 @@ class LiveRouteMap extends StatefulWidget {
     this.isTripActive = false,
     this.progressPercent = 45.0,
     this.routePolyline = const [],
+    this.returnPolyline = const [],
     this.nearbyDrivers = const [],
     this.liveDriverPosition,
     this.onTapMap,
@@ -470,10 +472,11 @@ class LiveRouteMap extends StatefulWidget {
 }
 
 class _LiveRouteMapState extends State<LiveRouteMap> {
-  static final Map<String, List<ll.LatLng>> _osrmRoadCache = {};
+  static final Map<String, List<gmap.LatLng>> _googleRoadCache = {};
 
-  List<ll.LatLng>? _fetchedMainRoad;
-  List<ll.LatLng>? _fetchedDriverRoad;
+  gmap.GoogleMapController? _mapController;
+  List<gmap.LatLng>? _fetchedMainRoad;
+  List<gmap.LatLng>? _fetchedDriverRoad;
 
   bool get _isAutomatedTest {
     if (widget.forceVectorFallback != null) return widget.forceVectorFallback!;
@@ -496,9 +499,11 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
         oldWidget.destination?.lat != widget.destination?.lat ||
         oldWidget.destination?.lng != widget.destination?.lng ||
         oldWidget.routePolyline.length != widget.routePolyline.length ||
+        oldWidget.returnPolyline.length != widget.returnPolyline.length ||
         oldWidget.liveDriverPosition?.lat != widget.liveDriverPosition?.lat ||
         oldWidget.liveDriverPosition?.lng != widget.liveDriverPosition?.lng) {
       _syncLiveRoadGeometry();
+      _fitCameraBounds();
     }
   }
 
@@ -506,52 +511,94 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
       '${lat1.toStringAsFixed(4)},${lng1.toStringAsFixed(4)}->'
       '${lat2.toStringAsFixed(4)},${lng2.toStringAsFixed(4)}';
 
-  Future<List<ll.LatLng>?> _fetchOsrmPolyline(
+  static List<gmap.LatLng> _decodeGooglePolyline(String encoded) {
+    final points = <gmap.LatLng>[];
+    if (encoded.isEmpty) return points;
+    int index = 0;
+    int lat = 0;
+    int lng = 0;
+    while (index < encoded.length) {
+      int shift = 0;
+      int result = 0;
+      int byte = 0;
+      do {
+        byte = encoded.codeUnitAt(index++) - 63;
+        result |= (byte & 0x1f) << shift;
+        shift += 5;
+      } while (byte >= 0x20 && index < encoded.length);
+      final dLat = (result & 1) != 0 ? ~(result >> 1) : (result >> 1);
+      lat += dLat;
+
+      shift = 0;
+      result = 0;
+      do {
+        byte = encoded.codeUnitAt(index++) - 63;
+        result |= (byte & 0x1f) << shift;
+        shift += 5;
+      } while (byte >= 0x20 && index < encoded.length);
+      final dLng = (result & 1) != 0 ? ~(result >> 1) : (result >> 1);
+      lng += dLng;
+
+      points.add(gmap.LatLng(lat / 1e5, lng / 1e5));
+    }
+    return points;
+  }
+
+  Future<List<gmap.LatLng>?> _fetchGoogleRoutePolyline(
     double lat1,
     double lng1,
     double lat2,
     double lng2,
   ) async {
     final key = _pairKey(lat1, lng1, lat2, lng2);
-    if (_osrmRoadCache.containsKey(key)) {
-      return _osrmRoadCache[key];
+    if (_googleRoadCache.containsKey(key)) {
+      return _googleRoadCache[key];
     }
 
-    final urls = [
-      'https://router.project-osrm.org/route/v1/driving/$lng1,$lat1;$lng2,$lat2?overview=full&geometries=geojson',
-      'https://routing.openstreetmap.de/routed-car/route/v1/driving/$lng1,$lat1;$lng2,$lat2?overview=full&geometries=geojson',
-    ];
+    final apiKey = AppConfig.googleMapsApiKey;
+    if (apiKey.isEmpty) return null;
 
-    for (final url in urls) {
-      try {
-        final resp = await http
-            .get(
-              Uri.parse(url),
-              headers: const {'User-Agent': 'GoDude-SriLanka-App/1.0'},
-            )
-            .timeout(const Duration(seconds: 4));
-        if (resp.statusCode == 200) {
-          final json = jsonDecode(resp.body) as Map<String, dynamic>;
-          final routes = json['routes'] as List<dynamic>?;
-          if (json['code'] == 'Ok' && routes != null && routes.isNotEmpty) {
-            final geom = (routes.first as Map<String, dynamic>)['geometry']
-                as Map<String, dynamic>?;
-            final coords = geom?['coordinates'] as List<dynamic>?;
-            if (coords != null && coords.length >= 2) {
-              final pts = coords.map((c) {
-                final pair = c as List<dynamic>;
-                return ll.LatLng(
-                  (pair[1] as num).toDouble(),
-                  (pair[0] as num).toDouble(),
-                );
-              }).toList();
-              _osrmRoadCache[key] = pts;
-              return pts;
-            }
+    try {
+      final resp = await http
+          .post(
+            Uri.parse(
+              'https://routes.googleapis.com/directions/v2:computeRoutes',
+            ),
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Goog-Api-Key': apiKey,
+              'X-Goog-FieldMask': 'routes.polyline.encodedPolyline',
+            },
+            body: jsonEncode({
+              'origin': {
+                'location': {
+                  'latLng': {'latitude': lat1, 'longitude': lng1},
+                },
+              },
+              'destination': {
+                'location': {
+                  'latLng': {'latitude': lat2, 'longitude': lng2},
+                },
+              },
+              'travelMode': 'DRIVE',
+            }),
+          )
+          .timeout(const Duration(seconds: 5));
+      if (resp.statusCode == 200) {
+        final json = jsonDecode(resp.body) as Map<String, dynamic>;
+        final routes = json['routes'] as List<dynamic>?;
+        if (routes != null && routes.isNotEmpty) {
+          final poly = (routes.first as Map<String, dynamic>)['polyline']
+              as Map<String, dynamic>?;
+          final encoded = poly?['encodedPolyline'] as String? ?? '';
+          final pts = _decodeGooglePolyline(encoded);
+          if (pts.length >= 2) {
+            _googleRoadCache[key] = pts;
+            return pts;
           }
         }
-      } catch (_) {}
-    }
+      }
+    } catch (_) {}
     return null;
   }
 
@@ -568,10 +615,10 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
         dest.lat,
         dest.lng,
       );
-      if (_osrmRoadCache.containsKey(key)) {
-        _fetchedMainRoad = _osrmRoadCache[key];
+      if (_googleRoadCache.containsKey(key)) {
+        _fetchedMainRoad = _googleRoadCache[key];
       } else {
-        _fetchOsrmPolyline(
+        _fetchGoogleRoutePolyline(
           widget.origin.lat,
           widget.origin.lng,
           dest.lat,
@@ -593,10 +640,12 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
       final targetLng =
           widget.isTripActive && dest != null ? dest.lng : widget.origin.lng;
       final dKey = _pairKey(drv.lat, drv.lng, targetLat, targetLng);
-      if (_osrmRoadCache.containsKey(dKey)) {
-        _fetchedDriverRoad = _osrmRoadCache[dKey];
+      if (_googleRoadCache.containsKey(dKey)) {
+        _fetchedDriverRoad = _googleRoadCache[dKey];
       } else {
-        _fetchOsrmPolyline(drv.lat, drv.lng, targetLat, targetLng).then((pts) {
+        _fetchGoogleRoutePolyline(drv.lat, drv.lng, targetLat, targetLng).then((
+          pts,
+        ) {
           if (pts != null && mounted) {
             setState(() => _fetchedDriverRoad = pts);
           }
@@ -607,9 +656,9 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
     }
   }
 
-  static List<ll.LatLng> _buildRoadCorridorFallback(
-    ll.LatLng start,
-    ll.LatLng end, {
+  static List<gmap.LatLng> _buildRoadCorridorFallback(
+    gmap.LatLng start,
+    gmap.LatLng end, {
     int segments = 16,
   }) {
     final dLat = end.latitude - start.latitude;
@@ -621,20 +670,82 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
     final perpLng = dLat / len;
     final maxOffset = math.min(0.008, len * 0.12);
 
-    final pts = <ll.LatLng>[];
+    final pts = <gmap.LatLng>[];
     for (int i = 0; i <= segments; i++) {
       final t = i / segments;
       final wave =
           math.sin(t * math.pi) * 0.65 + math.sin(t * math.pi * 2) * 0.35;
       final offset = (i == 0 || i == segments) ? 0.0 : maxOffset * wave;
       pts.add(
-        ll.LatLng(
+        gmap.LatLng(
           start.latitude + dLat * t + perpLat * offset,
           start.longitude + dLng * t + perpLng * offset,
         ),
       );
     }
     return pts;
+  }
+
+  void _fitCameraBounds() {
+    final ctrl = _mapController;
+    final dest = widget.destination;
+    if (ctrl == null || _isAutomatedTest) return;
+
+    final coords = <gmap.LatLng>[
+      gmap.LatLng(widget.origin.lat, widget.origin.lng),
+      if (dest != null && !widget.isFlexibleMode)
+        gmap.LatLng(dest.lat, dest.lng),
+      if (widget.liveDriverPosition != null)
+        gmap.LatLng(
+          widget.liveDriverPosition!.lat,
+          widget.liveDriverPosition!.lng,
+        ),
+    ];
+
+    if (coords.length < 2) {
+      unawaited(
+        ctrl
+            .animateCamera(gmap.CameraUpdate.newLatLngZoom(coords.first, 14.4))
+            .catchError((_) {}),
+      );
+      return;
+    }
+
+    double minLat = coords.first.latitude;
+    double maxLat = coords.first.latitude;
+    double minLng = coords.first.longitude;
+    double maxLng = coords.first.longitude;
+    for (final p in coords) {
+      if (p.latitude < minLat) minLat = p.latitude;
+      if (p.latitude > maxLat) maxLat = p.latitude;
+      if (p.longitude < minLng) minLng = p.longitude;
+      if (p.longitude > maxLng) maxLng = p.longitude;
+    }
+
+    if ((maxLat - minLat).abs() < 0.0005 && (maxLng - minLng).abs() < 0.0005) {
+      unawaited(
+        ctrl
+            .animateCamera(gmap.CameraUpdate.newLatLngZoom(coords.first, 14.4))
+            .catchError((_) {}),
+      );
+      return;
+    }
+
+    final bounds = gmap.LatLngBounds(
+      southwest: gmap.LatLng(minLat, minLng),
+      northeast: gmap.LatLng(maxLat, maxLng),
+    );
+    unawaited(
+      ctrl
+          .animateCamera(gmap.CameraUpdate.newLatLngBounds(bounds, 44))
+          .catchError((_) {}),
+    );
+  }
+
+  @override
+  void dispose() {
+    _mapController?.dispose();
+    super.dispose();
   }
 
   @override
@@ -648,55 +759,127 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
     final isTripActive = widget.isTripActive;
     final progressPercent = widget.progressPercent;
     final routePolyline = widget.routePolyline;
+    final returnPolyline = widget.returnPolyline;
     final nearbyDrivers = widget.nearbyDrivers;
     final liveDriverPosition = widget.liveDriverPosition;
     final onTapMap = widget.onTapMap;
     final height = widget.height;
 
-    final originLatLng = ll.LatLng(origin.lat, origin.lng);
+    final originLatLng = gmap.LatLng(origin.lat, origin.lng);
     final destLatLng = destination != null
-        ? ll.LatLng(destination.lat, destination.lng)
+        ? gmap.LatLng(destination.lat, destination.lng)
         : null;
 
     final polyPoints = routePolyline.length >= 4
-        ? routePolyline.map((p) => ll.LatLng(p.lat, p.lng)).toList()
+        ? routePolyline.map((p) => gmap.LatLng(p.lat, p.lng)).toList()
         : (_fetchedMainRoad != null && _fetchedMainRoad!.length >= 2
             ? _fetchedMainRoad!
             : (routePolyline.length >= 2
-                ? routePolyline.map((p) => ll.LatLng(p.lat, p.lng)).toList()
+                ? routePolyline.map((p) => gmap.LatLng(p.lat, p.lng)).toList()
                 : (destLatLng != null && !isFlexibleMode
                     ? _buildRoadCorridorFallback(originLatLng, destLatLng)
-                    : <ll.LatLng>[])));
+                    : <gmap.LatLng>[])));
+
+    final returnPolyPoints = returnPolyline.length >= 2
+        ? returnPolyline.map((p) => gmap.LatLng(p.lat, p.lng)).toList()
+        : const <gmap.LatLng>[];
 
     final driverLegPoints = (liveDriverPosition != null)
         ? (_fetchedDriverRoad != null && _fetchedDriverRoad!.length >= 2
             ? _fetchedDriverRoad!
             : _buildRoadCorridorFallback(
-                ll.LatLng(liveDriverPosition.lat, liveDriverPosition.lng),
+                gmap.LatLng(liveDriverPosition.lat, liveDriverPosition.lng),
                 isTripActive && destLatLng != null ? destLatLng : originLatLng,
                 segments: 10,
               ))
-        : const <ll.LatLng>[];
+        : const <gmap.LatLng>[];
 
     final centerLatLng = liveDriverPosition != null
-        ? ll.LatLng(liveDriverPosition.lat, liveDriverPosition.lng)
+        ? gmap.LatLng(liveDriverPosition.lat, liveDriverPosition.lng)
         : (destLatLng != null && !isFlexibleMode
-            ? ll.LatLng(
+            ? gmap.LatLng(
                 (originLatLng.latitude + destLatLng.latitude) / 2,
                 (originLatLng.longitude + destLatLng.longitude) / 2,
               )
             : originLatLng);
 
-    final hasDistinctBounds = destLatLng != null &&
-        !isFlexibleMode &&
-        ((originLatLng.latitude - destLatLng.latitude).abs() > 0.0005 ||
-            (originLatLng.longitude - destLatLng.longitude).abs() > 0.0005);
+    final mapPolylines = <gmap.Polyline>{
+      if (polyPoints.length >= 2)
+        gmap.Polyline(
+          polylineId: const gmap.PolylineId('outbound_outline'),
+          points: polyPoints,
+          width: 7,
+          color: AppTheme.darkNavy.withValues(alpha: 0.45),
+        ),
+      if (polyPoints.length >= 2)
+        gmap.Polyline(
+          polylineId: const gmap.PolylineId('outbound_route'),
+          points: polyPoints,
+          width: 5,
+          color: AppTheme.primaryBlue,
+        ),
+      if (returnPolyPoints.length >= 2)
+        gmap.Polyline(
+          polylineId: const gmap.PolylineId('return_route'),
+          points: returnPolyPoints,
+          width: 4,
+          color: AppTheme.foodGreen,
+          patterns: [gmap.PatternItem.dash(18), gmap.PatternItem.gap(10)],
+        ),
+      if (driverLegPoints.length >= 2)
+        gmap.Polyline(
+          polylineId: const gmap.PolylineId('driver_leg'),
+          points: driverLegPoints,
+          width: 4,
+          color: AppTheme.foodGreen,
+        ),
+    };
 
-    final mapKey = ValueKey(
-      '${origin.lat.toStringAsFixed(4)},${origin.lng.toStringAsFixed(4)}-'
-      '${destination?.lat.toStringAsFixed(4) ?? "none"},${destination?.lng.toStringAsFixed(4) ?? "none"}-'
-      '${polyPoints.length}-${driverLegPoints.length}',
-    );
+    final mapMarkers = <gmap.Marker>{
+      gmap.Marker(
+        markerId: const gmap.MarkerId('pickup'),
+        position: originLatLng,
+        icon: gmap.BitmapDescriptor.defaultMarkerWithHue(
+          gmap.BitmapDescriptor.hueAzure,
+        ),
+        infoWindow: gmap.InfoWindow(title: 'Pickup · ${origin.name}'),
+      ),
+      if (destLatLng != null && !isFlexibleMode)
+        gmap.Marker(
+          markerId: const gmap.MarkerId('dropoff'),
+          position: destLatLng,
+          icon: gmap.BitmapDescriptor.defaultMarkerWithHue(
+            gmap.BitmapDescriptor.hueOrange,
+          ),
+          infoWindow: gmap.InfoWindow(
+            title: 'Destination · ${destination?.name ?? ""}',
+          ),
+        ),
+      for (final d in nearbyDrivers)
+        gmap.Marker(
+          markerId: gmap.MarkerId('drv-${d.driverId}'),
+          position: gmap.LatLng(d.lat, d.lng),
+          rotation: d.heading,
+          icon: gmap.BitmapDescriptor.defaultMarkerWithHue(
+            gmap.BitmapDescriptor.hueCyan,
+          ),
+          infoWindow: gmap.InfoWindow(
+            title: '${d.vehicleName} (${d.etaMins} min)',
+          ),
+        ),
+      if (liveDriverPosition != null)
+        gmap.Marker(
+          markerId: const gmap.MarkerId('live_driver'),
+          position: gmap.LatLng(
+            liveDriverPosition.lat,
+            liveDriverPosition.lng,
+          ),
+          icon: gmap.BitmapDescriptor.defaultMarkerWithHue(
+            gmap.BitmapDescriptor.hueGreen,
+          ),
+          infoWindow: gmap.InfoWindow(title: 'Live ${vehicleType.name}'),
+        ),
+    };
 
     return Container(
       height: height,
@@ -727,133 +910,29 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
             )
           else
             Positioned.fill(
-              child: FlutterMap(
-                key: mapKey,
-                options: MapOptions(
-                  initialCenter: centerLatLng,
-                  initialZoom: destLatLng != null && !isFlexibleMode ? 13.4 : 14.4,
-                  initialCameraFit: hasDistinctBounds
-                      ? CameraFit.coordinates(
-                          coordinates: [
-                            originLatLng,
-                            destLatLng,
-                            if (liveDriverPosition != null)
-                              ll.LatLng(
-                                liveDriverPosition.lat,
-                                liveDriverPosition.lng,
-                              ),
-                          ],
-                          padding: const EdgeInsets.all(36),
-                          maxZoom: 15.5,
-                        )
-                      : null,
-                  onTap: onTapMap == null
-                      ? null
-                      : (_, point) => onTapMap(
-                            LatLngCoord(
-                                lat: point.latitude, lng: point.longitude),
-                          ),
+              child: gmap.GoogleMap(
+                initialCameraPosition: gmap.CameraPosition(
+                  target: centerLatLng,
+                  zoom: destLatLng != null && !isFlexibleMode ? 13.4 : 14.4,
                 ),
-                children: [
-                  TileLayer(
-                    urlTemplate: AppConfig.mapTileUrl,
-                    userAgentPackageName: 'lk.godude.app',
-                  ),
-                  if (polyPoints.length >= 2 || driverLegPoints.length >= 2)
-                    PolylineLayer(
-                      polylines: [
-                        if (polyPoints.length >= 2)
-                          Polyline(
-                            points: polyPoints,
-                            strokeWidth: 7.0,
-                            color: AppTheme.darkNavy.withValues(alpha: 0.45),
-                          ),
-                        if (polyPoints.length >= 2)
-                          Polyline(
-                            points: polyPoints,
-                            strokeWidth: 4.5,
-                            color: AppTheme.primaryBlue,
-                          ),
-                        if (driverLegPoints.length >= 2)
-                          Polyline(
-                            points: driverLegPoints,
-                            strokeWidth: 3.5,
-                            color: AppTheme.foodGreen,
-                          ),
-                      ],
-                    ),
-                  MarkerLayer(
-                    markers: [
-                      Marker(
-                        point: originLatLng,
-                        width: 34,
-                        height: 34,
-                        child: const Icon(
-                          Icons.my_location,
-                          color: AppTheme.deepSky,
-                          size: 26,
-                        ),
-                      ),
-                      if (destLatLng != null && !isFlexibleMode)
-                        Marker(
-                          point: destLatLng,
-                          width: 36,
-                          height: 36,
-                          child: const Icon(
-                            Icons.location_on,
-                            color: AppTheme.savingsOrange,
-                            size: 32,
+                polylines: mapPolylines,
+                markers: mapMarkers,
+                myLocationButtonEnabled: false,
+                zoomControlsEnabled: true,
+                mapToolbarEnabled: false,
+                compassEnabled: true,
+                onMapCreated: (ctrl) {
+                  _mapController = ctrl;
+                  _fitCameraBounds();
+                },
+                onTap: onTapMap == null
+                    ? null
+                    : (point) => onTapMap(
+                          LatLngCoord(
+                            lat: point.latitude,
+                            lng: point.longitude,
                           ),
                         ),
-                      ...nearbyDrivers.map(
-                        (d) => Marker(
-                          point: ll.LatLng(d.lat, d.lng),
-                          width: 34,
-                          height: 34,
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                  color: AppTheme.primaryBlue, width: 1.5),
-                              boxShadow: const [
-                                BoxShadow(
-                                    color: Color(0x33000000), blurRadius: 4)
-                              ],
-                            ),
-                            padding: const EdgeInsets.all(4),
-                            child: VehicleIllustration(
-                              type: d.vehicleType,
-                              width: 22,
-                              height: 18,
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (liveDriverPosition != null)
-                        Marker(
-                          point: ll.LatLng(liveDriverPosition.lat,
-                              liveDriverPosition.lng),
-                          width: 40,
-                          height: 40,
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: AppTheme.darkNavy,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                  color: AppTheme.skyBlue, width: 2.5),
-                            ),
-                            padding: const EdgeInsets.all(5),
-                            child: VehicleIllustration(
-                              type: vehicleType,
-                              width: 26,
-                              height: 20,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
               ),
             ),
 

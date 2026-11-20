@@ -436,6 +436,10 @@ class _DriverModeViewState extends State<DriverModeView> {
         updated = await widget.apiClient.completeParcelReturn(trip.id);
       } else if (action == 'start') {
         updated = await widget.apiClient.startRide(trip.id);
+      } else if (action == 'complete_outbound') {
+        updated = await widget.apiClient.completeOutboundRide(trip.id);
+      } else if (action == 'start_return') {
+        updated = await widget.apiClient.startReturnRide(trip.id);
       } else {
         updated = await widget.apiClient.completeRide(trip.id);
       }
@@ -1578,7 +1582,52 @@ class _DriverModeViewState extends State<DriverModeView> {
                                 _activeTrip!.bookingMode == 'flexible',
                             isTripActive: _activeTrip!.status == 'On the Way',
                             routePolyline: _activeTrip!.routePolyline,
+                            returnPolyline: _activeTrip!.isReturnTrip
+                                ? _activeTrip!.returnRoutePolyline
+                                : const [],
                             liveDriverPosition: _lastFix?.toCoord(),
+                          ),
+                        ],
+                        if (_activeTrip!.isReturnTrip) ...[
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: AppTheme.primaryBlue.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: AppTheme.skyBlue.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'RETURN TRIP · ${_activeTrip!.returnMode == 'scheduled_return' ? 'SCHEDULED' : 'WAIT & RETURN'} · LEG: ${_activeTrip!.currentLeg.toUpperCase()}',
+                                  style: const TextStyle(
+                                    color: AppTheme.skyBlue,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  'Return: ${_activeTrip!.returnPickupAddress ?? _activeTrip!.destinationAddress} → ${_activeTrip!.returnDestinationAddress ?? _activeTrip!.pickupAddress}',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                                if (_activeTrip!.waitMinutes > 0)
+                                  Text(
+                                    'Included Wait Allowance: ${_activeTrip!.waitMinutes} mins (LKR ${formatLKR(_activeTrip!.waitFeeLKR)})',
+                                    style: const TextStyle(
+                                      color: AppTheme.foodYellow,
+                                      fontSize: 10.5,
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                         ],
                         const SizedBox(height: 12),
@@ -1628,8 +1677,14 @@ class _DriverModeViewState extends State<DriverModeView> {
                             const SizedBox(height: 8),
                           ],
                           ElevatedButton(
-                            onPressed:
-                                _isBusy ? null : () => _advanceTrip('complete'),
+                            onPressed: _isBusy
+                                ? null
+                                : () => _advanceTrip(
+                                      _activeTrip!.isReturnTrip &&
+                                              _activeTrip!.currentLeg == 'outbound'
+                                          ? 'complete_outbound'
+                                          : 'complete',
+                                    ),
                             style: ElevatedButton.styleFrom(
                                 backgroundColor: AppTheme.savingsOrange,
                                 foregroundColor: Colors.white),
@@ -1639,7 +1694,17 @@ class _DriverModeViewState extends State<DriverModeView> {
                                   : _activeTrip!.serviceType ==
                                           'Parcel Delivery'
                                       ? 'Verify OTP & Confirm Parcel Delivered'
-                                      : 'Complete Trip & Settle Fare',
+                                      : (_activeTrip!.isReturnTrip &&
+                                              _activeTrip!.currentLeg == 'outbound')
+                                          ? (_activeTrip!.returnMode ==
+                                                  'scheduled_return'
+                                              ? 'Complete Outbound Leg (Release Until Return)'
+                                              : 'Complete Outbound & Start Return Wait')
+                                          : (_activeTrip!.isReturnTrip &&
+                                                  _activeTrip!.currentLeg ==
+                                                      'return')
+                                              ? 'Complete Return Trip & Settle Fare'
+                                              : 'Complete Trip & Settle Fare',
                             ),
                           ),
                           if (_activeTrip!.serviceType == 'Parcel Delivery' &&
@@ -1657,6 +1722,16 @@ class _DriverModeViewState extends State<DriverModeView> {
                                   'Report Delivery Issue / Return to Sender'),
                             ),
                           ],
+                        ] else if (_activeTrip!.status == 'Waiting for Return') ...[
+                          ElevatedButton(
+                            onPressed: _isBusy
+                                ? null
+                                : () => _advanceTrip('start_return'),
+                            style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.foodGreen,
+                                foregroundColor: Colors.white),
+                            child: const Text('Start Return Trip (Leg 2)'),
+                          ),
                         ] else if (_activeTrip!.status == 'Return Initiated' ||
                             _activeTrip!.status == 'Delivery Failed')
                           ElevatedButton(

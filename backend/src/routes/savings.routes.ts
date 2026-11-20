@@ -7,13 +7,21 @@ import {
   withdrawSavingsToBank,
 } from '../services/savings.service.js';
 
+import { getDeliveryConfig } from '../services/food.service.js';
+
 export const savingsRouter = Router();
 savingsRouter.use(requireAuth);
 
 savingsRouter.get('/summary', async (req: AuthenticatedRequest, res) => {
   try {
-    const ledger = await getSavingsLedgerForUser(req.user!.sub);
-    res.json(ledger);
+    const [ledger, cfg] = await Promise.all([
+      getSavingsLedgerForUser(req.user!.sub),
+      getDeliveryConfig(),
+    ]);
+    res.json({
+      ...ledger,
+      savingsPct: Number(cfg.savings_pct ?? 10),
+    });
   } catch (err) {
     res.status(500).json({
       error: err instanceof Error ? err.message : 'Failed to fetch savings ledger',

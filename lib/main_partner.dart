@@ -1,5 +1,7 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
+
 import 'components/glass_ui.dart';
 import 'components/visual_assets.dart';
 import 'l10n/app_localizations.dart';
@@ -25,10 +27,7 @@ Future<void> main() async {
 class GoDudePartnerApp extends StatelessWidget {
   final ApiClient? apiClient;
 
-  const GoDudePartnerApp({
-    super.key,
-    this.apiClient,
-  });
+  const GoDudePartnerApp({super.key, this.apiClient});
 
   @override
   Widget build(BuildContext context) {
@@ -44,9 +43,7 @@ class GoDudePartnerApp extends StatelessWidget {
           theme: AppTheme.lightTheme,
           darkTheme: AppTheme.darkTheme,
           themeMode: ThemeController.instance.mode,
-          home: PartnerRootShell(
-            apiClient: apiClient,
-          ),
+          home: PartnerRootShell(apiClient: apiClient),
         );
       },
     );
@@ -58,10 +55,7 @@ enum PartnerTab { driver, restaurant, history, account }
 class PartnerRootShell extends StatefulWidget {
   final ApiClient? apiClient;
 
-  const PartnerRootShell({
-    super.key,
-    this.apiClient,
-  });
+  const PartnerRootShell({super.key, this.apiClient});
 
   @override
   State<PartnerRootShell> createState() => _PartnerRootShellState();
@@ -110,6 +104,7 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
   List<ActivityBooking> _bookings = [];
   final List<ActivityBooking> _incomingRestaurantOrders = [];
   int _driverOfferSignal = 0;
+  int _restaurantSignal = 0;
   String? _toastMessage;
 
   @override
@@ -210,11 +205,22 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
           setState(() => _driverOfferSignal++);
         }
         _showToast(
-            'New Ride/Courier Offer ${offer['bookingId']} (${offer['distanceToPickupKm']} km)');
+          'New Ride/Courier Offer ${offer['bookingId']} (${offer['distanceToPickupKm']} km)',
+        );
       },
       onDriverRideOfferClosed: (_) {
         if (mounted) {
           setState(() => _driverOfferSignal++);
+        }
+      },
+      onCatalogUpdated: (_) {
+        if (mounted) {
+          setState(() => _restaurantSignal++);
+        }
+      },
+      onRestaurantAvailabilityUpdated: (_) {
+        if (mounted) {
+          setState(() => _restaurantSignal++);
         }
       },
       onMerchantOrderNew: (raw) {
@@ -306,17 +312,13 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
         children: [
           Positioned.fill(
             child: DecoratedBox(
-              decoration:
-                  BoxDecoration(gradient: AppTheme.canvasGradient(context)),
+              decoration: BoxDecoration(
+                gradient: AppTheme.canvasGradient(context),
+              ),
               child: _renderTab(),
             ),
           ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: _buildBottomNav(),
-          ),
+          Positioned(left: 0, right: 0, bottom: 0, child: _buildBottomNav()),
           if (_toastMessage != null)
             Positioned(
               top: 14,
@@ -341,8 +343,9 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
 
   Future<void> _confirmAndEnableDualPartner() async {
     final role = _profile?.role ?? 'driver';
-    final missingRoleLabel =
-        role == 'driver' ? 'Restaurant Partner' : 'Driver Partner';
+    final missingRoleLabel = role == 'driver'
+        ? 'Restaurant Partner'
+        : 'Driver Partner';
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -373,7 +376,9 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
         _profile = updated;
         _upgradingDualRole = false;
       });
-      _showToast('Dual Partner Mode enabled! Both Driver & Restaurant tools are unlocked.');
+      _showToast(
+        'Dual Partner Mode enabled! Both Driver & Restaurant tools are unlocked.',
+      );
     } catch (e) {
       if (mounted) {
         setState(() => _upgradingDualRole = false);
@@ -386,16 +391,21 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
     try {
       final data = await _apiClient.fetchAdminOverview();
       if (!mounted) return;
-      final metrics =
-          Map<String, dynamic>.from(data['metrics'] as Map? ?? const {});
-      final drivers =
-          Map<String, dynamic>.from(metrics['drivers'] as Map? ?? const {});
-      final restaurants =
-          Map<String, dynamic>.from(metrics['restaurants'] as Map? ?? const {});
-      final revenue =
-          Map<String, dynamic>.from(metrics['revenue'] as Map? ?? const {});
-      final savings =
-          Map<String, dynamic>.from(metrics['savings'] as Map? ?? const {});
+      final metrics = Map<String, dynamic>.from(
+        data['metrics'] as Map? ?? const {},
+      );
+      final drivers = Map<String, dynamic>.from(
+        metrics['drivers'] as Map? ?? const {},
+      );
+      final restaurants = Map<String, dynamic>.from(
+        metrics['restaurants'] as Map? ?? const {},
+      );
+      final revenue = Map<String, dynamic>.from(
+        metrics['revenue'] as Map? ?? const {},
+      );
+      final savings = Map<String, dynamic>.from(
+        metrics['savings'] as Map? ?? const {},
+      );
 
       await showModalBottomSheet<void>(
         context: context,
@@ -469,7 +479,9 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
                       GlassCard(
                         padding: const EdgeInsets.all(12),
                         borderRadius: 18,
-                        borderColor: AppTheme.primaryBlue.withValues(alpha: 0.28),
+                        borderColor: AppTheme.primaryBlue.withValues(
+                          alpha: 0.28,
+                        ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -575,7 +587,9 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
                       GlassCard(
                         padding: const EdgeInsets.all(12),
                         borderRadius: 18,
-                        borderColor: AppTheme.savingsOrange.withValues(alpha: 0.28),
+                        borderColor: AppTheme.savingsOrange.withValues(
+                          alpha: 0.28,
+                        ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -653,7 +667,8 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
                               color: AppTheme.foodGreen,
                             ),
                             GlassStatusPill(
-                              label: 'PARCEL: ${drivers['onParcelDelivery'] ?? 0}',
+                              label:
+                                  'PARCEL: ${drivers['onParcelDelivery'] ?? 0}',
                               color: AppTheme.savingsOrange,
                             ),
                             GlassStatusPill(
@@ -681,8 +696,8 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
     final resolvedTab = (_activeTab == PartnerTab.driver && !_canAccessDriver)
         ? (_canAccessRestaurant ? PartnerTab.restaurant : PartnerTab.account)
         : (_activeTab == PartnerTab.restaurant && !_canAccessRestaurant)
-            ? (_canAccessDriver ? PartnerTab.driver : PartnerTab.account)
-            : _activeTab;
+        ? (_canAccessDriver ? PartnerTab.driver : PartnerTab.account)
+        : _activeTab;
 
     final tabIndex = switch (resolvedTab) {
       PartnerTab.driver => 0,
@@ -713,6 +728,7 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
                 apiClient: _apiClient,
                 locationService: _locationService,
                 liveIncomingOrders: _incomingRestaurantOrders,
+                liveRestaurantSignal: _restaurantSignal,
               )
             : const SizedBox.shrink(),
         ActivityView(
@@ -725,8 +741,9 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
           },
           onRefreshBookings: _loadPartnerWorkspace,
           onBookNewService: (_) => setState(() {
-            _activeTab =
-                _canAccessDriver ? PartnerTab.driver : PartnerTab.restaurant;
+            _activeTab = _canAccessDriver
+                ? PartnerTab.driver
+                : PartnerTab.restaurant;
           }),
         ),
         SafeArea(
@@ -752,7 +769,9 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
                     const SizedBox(height: 10),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 4),
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
                         color: AppTheme.skyBlue.withValues(alpha: 0.18),
                         borderRadius: BorderRadius.circular(20),
@@ -770,14 +789,17 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
                     Text(
                       profile.fullName,
                       style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w900),
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w900,
+                      ),
                     ),
                     Text(
                       '${profile.phone.isNotEmpty ? profile.phone : profile.email} · ${profile.accountId}',
                       style: const TextStyle(
-                          color: AppTheme.skyBlue, fontSize: 12),
+                        color: AppTheme.skyBlue,
+                        fontSize: 12,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     Text(
@@ -800,16 +822,24 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
                 ListTile(
                   tileColor: AppTheme.cardSurface(context),
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14)),
-                  leading:
-                      const Icon(Icons.local_taxi, color: AppTheme.primaryBlue),
-                  title: Text(l10n.tr('driver_console'),
-                      style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.primaryText(context))),
-                  subtitle: Text(profile.driverProfile != null
-                      ? '${profile.driverProfile!.vehicleName} (${profile.driverProfile!.plateNumber})'
-                      : 'Not registered as a driver yet'),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  leading: const Icon(
+                    Icons.local_taxi,
+                    color: AppTheme.primaryBlue,
+                  ),
+                  title: Text(
+                    l10n.tr('driver_console'),
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.primaryText(context),
+                    ),
+                  ),
+                  subtitle: Text(
+                    profile.driverProfile != null
+                        ? '${profile.driverProfile!.vehicleName} (${profile.driverProfile!.plateNumber})'
+                        : 'Not registered as a driver yet',
+                  ),
                   onTap: () => setState(() => _activeTab = PartnerTab.driver),
                 ),
                 const SizedBox(height: 10),
@@ -818,13 +848,19 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
                 ListTile(
                   tileColor: AppTheme.cardSurface(context),
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14)),
-                  leading:
-                      const Icon(Icons.storefront, color: AppTheme.foodGreen),
-                  title: Text(l10n.tr('restaurant_console'),
-                      style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.primaryText(context))),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  leading: const Icon(
+                    Icons.storefront,
+                    color: AppTheme.foodGreen,
+                  ),
+                  title: Text(
+                    l10n.tr('restaurant_console'),
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.primaryText(context),
+                    ),
+                  ),
                   subtitle: const Text('Manage orders, store status & menu'),
                   onTap: () =>
                       setState(() => _activeTab = PartnerTab.restaurant),
@@ -835,15 +871,22 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
                 ListTile(
                   tileColor: AppTheme.cardSurface(context),
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14)),
-                  leading: const Icon(Icons.admin_panel_settings,
-                      color: AppTheme.savingsOrange),
-                  title: Text('Admin Operations Dashboard',
-                      style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.primaryText(context))),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  leading: const Icon(
+                    Icons.admin_panel_settings,
+                    color: AppTheme.savingsOrange,
+                  ),
+                  title: Text(
+                    'Admin Operations Dashboard',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.primaryText(context),
+                    ),
+                  ),
                   subtitle: const Text(
-                      'Live platform metrics, revenue, drivers & restaurants'),
+                    'Live platform metrics, revenue, drivers & restaurants',
+                  ),
                   onTap: _openAdminDashboardSheet,
                 ),
                 const SizedBox(height: 10),
@@ -855,8 +898,7 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
                   decoration: BoxDecoration(
                     color: AppTheme.cardSurface(context),
                     borderRadius: BorderRadius.circular(14),
-                    border:
-                        Border.all(color: AppTheme.subtleBorder(context)),
+                    border: Border.all(color: AppTheme.subtleBorder(context)),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -889,8 +931,8 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
                           _upgradingDualRole
                               ? 'Unlocking...'
                               : (profile.role == 'driver'
-                                  ? 'Enable Restaurant + Driver Mode'
-                                  : 'Enable Driver + Restaurant Mode'),
+                                    ? 'Enable Restaurant + Driver Mode'
+                                    : 'Enable Driver + Restaurant Mode'),
                         ),
                       ),
                     ],

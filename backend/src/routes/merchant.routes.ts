@@ -296,12 +296,17 @@ merchantRouter.patch('/restaurant', async (req: AuthenticatedRequest, res) => {
       return;
     }
     const mapped = mapRestaurantForApi(updated.rows[0]);
-    getSocketIo()?.emit('catalog:updated', {
+    const availabilityPayload = {
       reason: 'restaurant_updated',
       restaurantId: mapped.id,
       isOpen: mapped.isOpen,
       storeStatus: mapped.storeStatus,
-    });
+      effectiveStatus: mapped.effectiveStatus,
+      approvalStatus: mapped.approvalStatus,
+      restaurant: mapped,
+    };
+    getSocketIo()?.emit('catalog:updated', availabilityPayload);
+    getSocketIo()?.emit('restaurant:availability:updated', availabilityPayload);
     res.json({ restaurant: mapped });
   } catch (err) {
     res.status(400).json({

@@ -11,6 +11,7 @@ class RestaurantModeView extends StatefulWidget {
   final ApiClient apiClient;
   final LocationService? locationService;
   final List<ActivityBooking> liveIncomingOrders;
+  final int liveRestaurantSignal;
   final VoidCallback? onBack;
 
   const RestaurantModeView({
@@ -18,6 +19,7 @@ class RestaurantModeView extends StatefulWidget {
     required this.apiClient,
     this.locationService,
     this.liveIncomingOrders = const [],
+    this.liveRestaurantSignal = 0,
     this.onBack,
   });
 
@@ -77,6 +79,9 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
     if (widget.liveIncomingOrders.length != oldWidget.liveIncomingOrders.length &&
         _restaurant != null) {
       _refreshOrders();
+    }
+    if (widget.liveRestaurantSignal != oldWidget.liveRestaurantSignal) {
+      unawaited(_loadMerchantData());
     }
   }
 

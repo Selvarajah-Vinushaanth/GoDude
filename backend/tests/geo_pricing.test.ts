@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   calculateHaversineKm,
+  decodeGooglePolyline,
   validateGpsBreadcrumb,
 } from '../src/services/geo.service.js';
 import {
@@ -104,4 +105,26 @@ test('pricing calculations match exact 10% savings rules', () => {
   assert.equal(retFare.returnFareLKR, 635);
   assert.equal(retFare.totalFareLKR, 1080);
   assert.equal(retFare.savingsAllocationLKR, 108);
+
+  // Wait-and-return with 15 min wait (15 * 12 = 180) and configured 12% savings
+  const waitRet = calculateReturnTripFare(tuktuk, 4.0, 6.0, null, 15, 12);
+  assert.equal(waitRet.waitMinutes, 15);
+  assert.equal(waitRet.waitFeeLKR, 180);
+  assert.equal(waitRet.totalFareLKR, 1260);
+  assert.equal(waitRet.savingsAllocationLKR, Math.round(1260 * 0.12));
+
+  // Delivery fee configurable savings (no extra service fees altered)
+  const delSav10 = calculateSavingsAllocation(300, 10);
+  assert.equal(delSav10.savingsCreditLKR, 30);
+  const delSav15 = calculateSavingsAllocation(300, 15);
+  assert.equal(delSav15.savingsCreditLKR, 45);
+});
+
+test('decodeGooglePolyline decodes standard Google Maps Routes API polylines', () => {
+  const pts = decodeGooglePolyline('_p~iF~ps|U_ulLnnqC_mqNvxq`@');
+  assert.equal(pts.length, 3);
+  assert.ok(Math.abs(pts[0].lat - 38.5) < 0.001);
+  assert.ok(Math.abs(pts[0].lng - -120.2) < 0.001);
+  assert.ok(Math.abs(pts[2].lat - 43.252) < 0.001);
+  assert.ok(Math.abs(pts[2].lng - -126.453) < 0.001);
 });

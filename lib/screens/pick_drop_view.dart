@@ -22,6 +22,7 @@ class PickDropView extends StatefulWidget {
   final ActivityBooking? activeRide;
   final CustomerProfile? profile;
   final ActivityBooking? initialRebookParcel;
+  final double savingsPct;
   final ValueChanged<ActivityBooking> onBookingCreated;
   final VoidCallback onBackHome;
   final VoidCallback onGoToActivity;
@@ -39,6 +40,7 @@ class PickDropView extends StatefulWidget {
     this.activeRide,
     this.profile,
     this.initialRebookParcel,
+    this.savingsPct = 10.0,
     required this.onBookingCreated,
     required this.onBackHome,
     required this.onGoToActivity,
@@ -92,6 +94,8 @@ class _PickDropViewState extends State<PickDropView> {
   SriLankaLocation? _customOriginLocation;
   SriLankaLocation? _customDestLocation;
   String _tripType = 'one_way'; // 'one_way' | 'return'
+  String _returnMode = 'wait_and_return'; // 'wait_and_return' | 'scheduled_return'
+  int _waitMinutes = 15;
   SriLankaLocation? _customReturnPickupLocation;
   SriLankaLocation? _customReturnDestLocation;
   DateTime? _returnScheduledAt;
@@ -236,16 +240,24 @@ class _PickDropViewState extends State<PickDropView> {
         vehicle,
         _outboundRouteMetrics.distanceKm,
         false,
+        widget.savingsPct,
       );
       final retLeg = calculatePointToPointFare(
         vehicle,
         _returnRouteMetrics.distanceKm,
         false,
+        widget.savingsPct,
       );
-      final totalFare = outLeg.totalFareLKR + retLeg.totalFareLKR;
-      final savings = calculateSavingsAllocation(totalFare);
+      final waitFee = _returnMode == 'wait_and_return'
+          ? _waitMinutes * vehicle.perMinWaitLKR
+          : 0;
+      final totalFare = outLeg.totalFareLKR + retLeg.totalFareLKR + waitFee;
+      final savings = calculateSavingsAllocation(
+        totalFare,
+        savingsPct: widget.savingsPct,
+      );
       return PointToPointFareResult(
-        baseFareLKR: outLeg.baseFareLKR + retLeg.baseFareLKR,
+        baseFareLKR: outLeg.baseFareLKR + retLeg.baseFareLKR + waitFee,
         distanceChargeLKR: outLeg.distanceChargeLKR + retLeg.distanceChargeLKR,
         parcelHandlingFeeLKR: 0,
         totalFareLKR: totalFare,
@@ -256,6 +268,7 @@ class _PickDropViewState extends State<PickDropView> {
       vehicle,
       _routeMetrics.distanceKm,
       _isParcel,
+      widget.savingsPct,
     );
   }
 
@@ -694,6 +707,8 @@ class _PickDropViewState extends State<PickDropView> {
           destLng: _destLoc.lng,
           isParcel: _isParcel,
           tripType: _isReturnTrip ? 'return' : 'one_way',
+          returnMode: _returnMode,
+          waitMinutes: _returnMode == 'wait_and_return' ? _waitMinutes : 0,
           returnOriginLat: _isReturnTrip ? _returnOriginLoc.lat : null,
           returnOriginLng: _isReturnTrip ? _returnOriginLoc.lng : null,
           returnDestLat: _isReturnTrip ? _returnDestLoc.lat : null,
@@ -816,6 +831,8 @@ class _PickDropViewState extends State<PickDropView> {
           bookingMode: _bookingMode,
           isParcel: false,
           tripType: _isReturnTrip ? 'return' : 'one_way',
+          returnMode: _returnMode,
+          waitMinutes: _returnMode == 'wait_and_return' ? _waitMinutes : 0,
           vehicleType: _selectedVehicle.id,
           pickupAddress: _originLoc.address,
           pickupLat: _originLoc.lat,
@@ -1533,42 +1550,214 @@ class _PickDropViewState extends State<PickDropView> {
                                                 color: AppTheme.primaryBlue,
                                               ),
                                               SizedBox(width: 5),
-                                              Text(
-                                                'Return Journey Details',
-                                                style: TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w900,
-                                                  color: AppTheme.primaryBlue,
+                                              Flexible(
+                                                child: Text(
+                                                  'Return Journey Details',
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w900,
+                                                    color: AppTheme.primaryBlue,
+                                                  ),
                                                 ),
                                               ),
                                             ],
                                           ),
-                                          InkWell(
-                                            onTap: _pickReturnDateTime,
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                const Icon(
-                                                  Icons.schedule_rounded,
-                                                  size: 13,
-                                                  color: AppTheme.primaryBlue,
-                                                ),
-                                                const SizedBox(width: 4),
-                                                Text(
-                                                  _returnScheduledAt == null
-                                                      ? 'Set Return Time'
-                                                      : '${_returnScheduledAt!.day}/${_returnScheduledAt!.month} ${_returnScheduledAt!.hour.toString().padLeft(2, "0")}:${_returnScheduledAt!.minute.toString().padLeft(2, "0")}',
-                                                  style: const TextStyle(
-                                                    fontSize: 10,
-                                                    fontWeight: FontWeight.bold,
+                                          if (_returnMode == 'scheduled_return')
+                                            InkWell(
+                                              onTap: _pickReturnDateTime,
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  const Icon(
+                                                    Icons.schedule_rounded,
+                                                    size: 13,
                                                     color: AppTheme.primaryBlue,
                                                   ),
+                                                  const SizedBox(width: 4),
+                                                  Text(
+                                                    _returnScheduledAt == null
+                                                        ? 'Pick Date & Time'
+                                                        : '${_returnScheduledAt!.day}/${_returnScheduledAt!.month} ${_returnScheduledAt!.hour.toString().padLeft(2, "0")}:${_returnScheduledAt!.minute.toString().padLeft(2, "0")}',
+                                                    style: const TextStyle(
+                                                      fontSize: 10,
+                                                      fontWeight: FontWeight.bold,
+                                                      color: AppTheme.primaryBlue,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: InkWell(
+                                              onTap: () {
+                                                setState(() =>
+                                                    _returnMode = 'wait_and_return');
+                                                unawaited(
+                                                    _refreshEstimateAndNearby());
+                                              },
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        vertical: 6,
+                                                        horizontal: 8),
+                                                decoration: BoxDecoration(
+                                                  color: _returnMode ==
+                                                          'wait_and_return'
+                                                      ? AppTheme.primaryBlue
+                                                      : AppTheme.cardSurface(
+                                                          context),
+                                                  borderRadius:
+                                                      BorderRadius.circular(10),
+                                                  border: Border.all(
+                                                    color: AppTheme.primaryBlue
+                                                        .withValues(alpha: 0.35),
+                                                  ),
                                                 ),
-                                              ],
+                                                alignment: Alignment.center,
+                                                child: Text(
+                                                  'Wait & Return (Same Driver)',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: _returnMode ==
+                                                            'wait_and_return'
+                                                        ? Colors.white
+                                                        : AppTheme.primaryText(
+                                                            context),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: InkWell(
+                                              onTap: () {
+                                                setState(() {
+                                                  _returnMode =
+                                                      'scheduled_return';
+                                                  _returnScheduledAt ??=
+                                                      DateTime.now().add(
+                                                    const Duration(hours: 2),
+                                                  );
+                                                });
+                                                unawaited(
+                                                    _refreshEstimateAndNearby());
+                                              },
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        vertical: 6,
+                                                        horizontal: 8),
+                                                decoration: BoxDecoration(
+                                                  color: _returnMode ==
+                                                          'scheduled_return'
+                                                      ? AppTheme.primaryBlue
+                                                      : AppTheme.cardSurface(
+                                                          context),
+                                                  borderRadius:
+                                                      BorderRadius.circular(10),
+                                                  border: Border.all(
+                                                    color: AppTheme.primaryBlue
+                                                        .withValues(alpha: 0.35),
+                                                  ),
+                                                ),
+                                                alignment: Alignment.center,
+                                                child: Text(
+                                                  'Scheduled Return',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: _returnMode ==
+                                                            'scheduled_return'
+                                                        ? Colors.white
+                                                        : AppTheme.primaryText(
+                                                            context),
+                                                  ),
+                                                ),
+                                              ),
                                             ),
                                           ),
                                         ],
                                       ),
+                                      if (_returnMode == 'wait_and_return') ...[
+                                        const SizedBox(height: 8),
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 6,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [
+                                            Text(
+                                              'Wait Time:',
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.bold,
+                                                color: AppTheme.secondaryText(
+                                                    context),
+                                              ),
+                                            ),
+                                            for (final mins in [15, 30, 45, 60])
+                                              InkWell(
+                                                onTap: () {
+                                                  setState(
+                                                      () => _waitMinutes = mins);
+                                                  unawaited(
+                                                      _refreshEstimateAndNearby());
+                                                },
+                                                child: Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 4),
+                                                  decoration: BoxDecoration(
+                                                    color: _waitMinutes == mins
+                                                        ? AppTheme.savingsOrange
+                                                        : AppTheme.cardSurface(
+                                                            context),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            8),
+                                                  ),
+                                                  child: Text(
+                                                    '${mins}m',
+                                                    style: TextStyle(
+                                                      fontSize: 10,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color:
+                                                          _waitMinutes == mins
+                                                              ? Colors.white
+                                                              : AppTheme.primaryText(
+                                                                  context),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ] else ...[
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          'Auto-dispatches driver ~15 min before ${_returnScheduledAt != null ? "${_returnScheduledAt!.day}/${_returnScheduledAt!.month} ${_returnScheduledAt!.hour.toString().padLeft(2, "0")}:${_returnScheduledAt!.minute.toString().padLeft(2, "0")}" : "scheduled return time"}',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            color: AppTheme.mutedText(context),
+                                          ),
+                                        ),
+                                      ],
                                       const SizedBox(height: 8),
                                       InkWell(
                                         onTap: () => _openLocationSearchModal(
@@ -1979,6 +2168,13 @@ class _PickDropViewState extends State<PickDropView> {
                       routePolyline: activeTrip?.routePolyline.isNotEmpty == true
                           ? activeTrip!.routePolyline
                           : (_serverEstimate?.polyline ?? const []),
+                      returnPolyline: activeTrip != null
+                          ? (activeTrip.isReturnTrip
+                              ? activeTrip.returnRoutePolyline
+                              : const [])
+                          : (_isReturnTrip
+                              ? (_serverEstimate?.returnPolyline ?? const [])
+                              : const []),
                       nearbyDrivers: _nearbyDrivers,
                       liveDriverPosition: liveDriverCoord,
                       onTapMap: (coord) {

@@ -34,6 +34,8 @@ const estimateSchema = z.object({
   destLng: z.number().min(-180).max(180),
   isParcel: z.boolean().optional().default(false),
   tripType: z.enum(['one_way', 'return']).optional().default('one_way'),
+  returnMode: z.enum(['wait_and_return', 'scheduled_return']).optional().default('wait_and_return'),
+  waitMinutes: z.number().int().min(0).max(240).optional().default(0),
   returnOriginLat: z.number().min(-90).max(90).optional(),
   returnOriginLng: z.number().min(-180).max(180).optional(),
   returnDestLat: z.number().min(-90).max(90).optional(),
@@ -55,7 +57,7 @@ ridesRouter.post('/rides/estimate', async (req, res) => {
       assertValidGpsCoordinates(retDestLat, retDestLng, 'return destination');
     }
 
-    const [route, returnRoute, vehiclesRes, nearby] = await Promise.all([
+    const [route, returnRoute, vehiclesRes, nearby, cfgRes] = await Promise.all([
       computeRoute(data.originLat, data.originLng, data.destLat, data.destLng),
       isReturnTrip
         ? computeRoute(retOriginLat, retOriginLng, retDestLat, retDestLng)
@@ -66,14 +68,39 @@ ridesRouter.post('/rides/estimate', async (req, res) => {
         lng: data.originLng,
         radiusKm: 10,
       }),
+      query<{ savings_pct?: string | number }>(
+        `SELECT savings_pct FROM delivery_config WHERE id = 'default' LIMIT 1`
+      ),
     ]);
+
+    const savingsPct = Math.max(
+      0,
+      Math.min(100, Number(cfgRes.rows[0]?.savings_pct ?? 10))
+    );
+    const waitMins =
+      isReturnTrip && data.returnMode === 'wait_and_return'
+        ? data.waitMinutes ?? 15
+        : 0;
 
     const vehicleEstimates = vehiclesRes.rows.map((v) => {
       const fare =
         isReturnTrip && returnRoute
-          ? calculateReturnTripFare(v, route.distanceKm, returnRoute.distanceKm)
+          ? calculateReturnTripFare(
+              v,
+              route.distanceKm,
+              returnRoute.distanceKm,
+              null,
+              waitMins,
+              savingsPct
+            )
           : (() => {
-              const p2p = calculatePointToPointFare(v, route.distanceKm, data.isParcel);
+              const p2p = calculatePointToPointFare(
+                v,
+                route.distanceKm,
+                data.isParcel,
+                null,
+                savingsPct
+              );
               return {
                 ...p2p,
                 outboundDistanceKm: route.distanceKm,
@@ -81,6 +108,8 @@ ridesRouter.post('/rides/estimate', async (req, res) => {
                 totalDistanceKm: route.distanceKm,
                 outboundFareLKR: p2p.subtotalLKR,
                 returnFareLKR: 0,
+                waitMinutes: 0,
+                waitFeeLKR: 0,
               };
             })();
       const nearestOfType = nearby.find((d) => d.vehicleType === v.id);
@@ -158,6 +187,8 @@ const createRideSchema = z.object({
   bookingMode: z.enum(['p2p', 'flexible']),
   isParcel: z.boolean().optional().default(false),
   tripType: z.enum(['one_way', 'return']).optional().default('one_way'),
+  returnMode: z.enum(['wait_and_return', 'scheduled_return']).optional().default('wait_and_return'),
+  waitMinutes: z.number().int().min(0).max(240).optional().default(0),
   vehicleType: z.string().min(1).max(32),
   pickupAddress: z.string().min(3).max(250),
   pickupLat: z.number().min(-90).max(90),

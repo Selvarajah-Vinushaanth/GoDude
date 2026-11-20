@@ -195,6 +195,7 @@ foodsRouter.post('/estimate', requireAuth, async (req, res) => {
       serviceFeeLKR: quote.serviceFeeLKR,
       finalPayableLKR: quote.finalPayableLKR,
       savingsCreditLKR: quote.savingsCreditLKR,
+      savingsPct: quote.savingsPct,
       distanceKm: quote.routeDistanceKm,
       deliveryEtaMins: quote.deliveryEtaMins,
       routePolyline: quote.routePolyline,
@@ -371,7 +372,7 @@ foodsRouter.post('/orders', requireAuth, async (req: AuthenticatedRequest, res) 
           [
             savId,
             req.user!.sub,
-            `10% Savings · ${restaurant.name}`,
+            `${quote.savingsPct}% Savings · ${restaurant.name}`,
             newId,
             quote.savingsEligibleAmountLKR,
             quote.savingsCreditLKR,
@@ -510,6 +511,199 @@ foodsRouter.delete(
     } catch (err) {
       res.status(400).json({
         error: err instanceof Error ? err.message : 'Failed to remove favorite restaurant',
+      });
+    }
+  }
+);
+
+const reorderPreviewSchema = z.object({
+  deliveryLat: z.number().min(-90).max(90).optional(),
+  deliveryLng: z.number().min(-180).max(180).optional(),
+  deliveryAddress: z.string().max(250).optional(),
+});
+
+foodsRouter.post(
+  '/reorder-preview/:bookingId',
+  requireAuth,
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      const bookingId = String(req.params.bookingId).trim();
+      const body = reorderPreviewSchema.parse(req.body ?? {});
+
+      const booking = await getBookingByIdForApi(bookingId);
+      if (!booking || booking.customerId !== req.user!.sub) {
+        res.status(404).json({ error: 'Previous food order not found.' });
+        return;
+      }
+      if (booking.serviceType !== 'Food Delivery' || !booking.restaurantId) {
+        res.status(400).json({ error: 'This booking is not a reorderable food order.' });
+        return;
+      }
+
+      const restRes = await query<RestaurantRow>(
+        'SELECT * FROM restaurants WHERE id = $1 LIMIT 1',
+        [booking.restaurantId]
+      );
+      const restRow = restRes.rows[0];
+      if (!restRow) {
+        res.status(404).json({ error: 'Restaurant for this order is no longer registered.' });
+        return;
+      }
+      const mappedRestaurant = mapRestaurantForApi(restRow);
+
+      const warnings: string[] = [];
+      if (mappedRestaurant.approvalStatus !== 'approved') {
+        warnings.push(`${mappedRestaurant.name} is currently suspended/unapproved.`);
+      } else if (!mappedRestaurant.isOpen) {
+        warnings.push(`${mappedRestaurant.name} is currently closed and cannot accept new orders right now.`);
+      }
+
+      const validItems: Array<{
+        foodItemId: string;
+        foodName: string;
+        quantity: number;
+        portion: 'Regular' | 'Large';
+        spiceLevel: string;
+        addonIds: string[];
+        addons: Array<{ id: string; label: string; priceLKR: number }>;
+        specialInstructions: string;
+        currentUnitPriceLKR: number;
+      }> = [];
+      const unavailableItems: Array<{ foodItemId: string; foodName: string; reason: string }> = [];
+
+      for (const line of booking.foodLineItems) {
+        const fRes = await query<{
+          id: string;
+          name: string;
+          price_lkr: number;
+          promo_price_lkr: number | null;
+          large_price_delta_lkr: number;
+          is_available: boolean;
+          is_deleted: boolean;
+        }>(
+          `SELECT id, name, price_lkr, promo_price_lkr, large_price_delta_lkr, is_available, is_deleted
+           FROM food_items WHERE id = $1 AND restaurant_id = $2 LIMIT 1`,
+          [line.foodItemId, booking.restaurantId]
+        );
+        const f = fRes.rows[0];
+        if (!f || f.is_deleted || !f.is_available) {
+          unavailableItems.push({
+            foodItemId: line.foodItemId,
+            foodName: line.foodName,
+            reason: !f || f.is_deleted ? 'Removed from menu' : 'Currently unavailable',
+          });
+          continue;
+        }
+
+        const requestedAddonIds = line.selectedAddons.map((a) => a.id);
+        const validAddons: Array<{ id: string; label: string; priceLKR: number }> = [];
+        if (requestedAddonIds.length > 0) {
+          const aRes = await query<{ id: string; label: string; price_lkr: number; is_available: boolean }>(
+            `SELECT id, label, price_lkr, is_available FROM food_addons WHERE food_item_id = $1 AND id = ANY($2)`,
+            [f.id, requestedAddonIds]
+          );
+          for (const a of aRes.rows) {
+            if (a.is_available) {
+              validAddons.push({ id: a.id, label: a.label, priceLKR: Number(a.price_lkr) });
+            }
+          }
+          if (validAddons.length < requestedAddonIds.length) {
+            warnings.push(`Some add-ons on "${f.name}" are no longer available and were omitted.`);
+          }
+        }
+
+        const baseUnitPrice =
+          f.promo_price_lkr !== null && f.promo_price_lkr > 0 && f.promo_price_lkr < Number(f.price_lkr)
+            ? Number(f.promo_price_lkr)
+            : Number(f.price_lkr);
+        const portion = line.portion === 'Large' ? 'Large' : 'Regular';
+        const currentUnitTotal =
+          baseUnitPrice +
+          (portion === 'Large' ? Number(f.large_price_delta_lkr) : 0) +
+          validAddons.reduce((s, a) => s + a.priceLKR, 0);
+
+        validItems.push({
+          foodItemId: f.id,
+          foodName: f.name,
+          quantity: line.quantity,
+          portion,
+          spiceLevel: line.spiceLevel || 'Medium Spicy',
+          addonIds: validAddons.map((a) => a.id),
+          addons: validAddons,
+          specialInstructions: line.specialInstructions || '',
+          currentUnitPriceLKR: currentUnitTotal,
+        });
+      }
+
+      if (unavailableItems.length > 0) {
+        warnings.push(
+          `${unavailableItems.map((u) => u.foodName).join(', ')} unavailable.`
+        );
+      }
+
+      let estimate: {
+        subtotalLKR: number;
+        deliveryFeeLKR: number;
+        serviceFeeLKR: number;
+        discountLKR: number;
+        finalPayableLKR: number;
+        savingsCreditLKR: number;
+        savingsPct: number;
+        distanceKm: number;
+        deliveryEtaMins: number;
+      } | null = null;
+
+      const resolvedLat = body.deliveryLat ?? booking.destLat ?? undefined;
+      const resolvedLng = body.deliveryLng ?? booking.destLng ?? undefined;
+
+      if (mappedRestaurant.isOpen && validItems.length > 0) {
+        try {
+          const quote = await validateAndPriceFoodOrder({
+            restaurantId: mappedRestaurant.id,
+            deliveryLat: resolvedLat,
+            deliveryLng: resolvedLng,
+            items: validItems.map((v) => ({
+              foodItemId: v.foodItemId,
+              quantity: v.quantity,
+              portion: v.portion,
+              spiceLevel: v.spiceLevel,
+              addonIds: v.addonIds,
+              specialInstructions: v.specialInstructions,
+            })),
+          });
+          estimate = {
+            subtotalLKR: quote.subtotalLKR,
+            deliveryFeeLKR: quote.deliveryFeeLKR,
+            serviceFeeLKR: quote.serviceFeeLKR,
+            discountLKR: quote.discountLKR,
+            finalPayableLKR: quote.finalPayableLKR,
+            savingsCreditLKR: quote.savingsCreditLKR,
+            savingsPct: quote.savingsPct,
+            distanceKm: quote.routeDistanceKm,
+            deliveryEtaMins: quote.deliveryEtaMins,
+          };
+        } catch (err) {
+          warnings.push(err instanceof Error ? err.message : 'Unable to estimate live delivery');
+        }
+      }
+
+      res.json({
+        ok: true,
+        bookingId: booking.id,
+        canPlaceOrder: mappedRestaurant.isOpen && validItems.length > 0 && estimate !== null,
+        restaurant: mappedRestaurant,
+        deliveryAddress: body.deliveryAddress?.trim() || booking.destinationAddress,
+        deliveryLat: resolvedLat ?? null,
+        deliveryLng: resolvedLng ?? null,
+        paymentMethod: booking.paymentMethod,
+        items: validItems,
+        unavailableItems,
+        warnings,
+        estimate,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Failed to prepare food reorder preview',
       });
     }
   }

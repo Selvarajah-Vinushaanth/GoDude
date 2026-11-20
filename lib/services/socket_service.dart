@@ -20,6 +20,7 @@ class SocketService {
     void Function(Map<String, dynamic> order)? onMerchantOrderUpdated,
     void Function(Map<String, dynamic> notification)? onNotificationNew,
     void Function(Map<String, dynamic> event)? onCatalogUpdated,
+    void Function(Map<String, dynamic> event)? onRestaurantAvailabilityUpdated,
     void Function(bool connected)? onConnectionChanged,
   }) {
     disconnect(clearSubscriptions: false);
@@ -103,6 +104,12 @@ class SocketService {
         onCatalogUpdated?.call(Map<String, dynamic>.from(data));
       } else {
         onCatalogUpdated?.call({});
+      }
+    });
+
+    socket.on('restaurant:availability:updated', (data) {
+      if (data is Map) {
+        onRestaurantAvailabilityUpdated?.call(Map<String, dynamic>.from(data));
       }
     });
 

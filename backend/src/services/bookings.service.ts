@@ -8,6 +8,14 @@ export interface BookingApiRecord {
   serviceType: string;
   bookingMode: string;
   tripType: 'one_way' | 'return';
+  returnMode: 'wait_and_return' | 'scheduled_return';
+  currentLeg: 'outbound' | 'waiting_return' | 'return' | 'completed';
+  waitMinutes: number;
+  waitFeeLKR: number;
+  outboundCompletedAt: string | null;
+  returnStartedAt: string | null;
+  returnCompletedAt: string | null;
+  returnDispatchedAt: string | null;
   title: string;
   subtitle: string;
   createdAt: string;
@@ -138,6 +146,14 @@ export async function getBookingByIdForApi(
     dest_lat: number | null;
     dest_lng: number | null;
     trip_type?: string | null;
+    return_mode?: string | null;
+    current_leg?: string | null;
+    wait_minutes?: number | null;
+    wait_fee_lkr?: number | null;
+    outbound_completed_at?: Date | string | null;
+    return_started_at?: Date | string | null;
+    return_completed_at?: Date | string | null;
+    return_dispatched_at?: Date | string | null;
     return_pickup_address?: string | null;
     return_pickup_lat?: number | null;
     return_pickup_lng?: number | null;
@@ -312,6 +328,30 @@ export async function getBookingByIdForApi(
     serviceType: row.service_type,
     bookingMode: row.booking_mode,
     tripType: row.trip_type === 'return' ? 'return' : 'one_way',
+    returnMode:
+      row.return_mode === 'scheduled_return'
+        ? 'scheduled_return'
+        : 'wait_and_return',
+    currentLeg:
+      row.current_leg === 'waiting_return' ||
+      row.current_leg === 'return' ||
+      row.current_leg === 'completed'
+        ? row.current_leg
+        : 'outbound',
+    waitMinutes: Number(row.wait_minutes ?? 0),
+    waitFeeLKR: Number(row.wait_fee_lkr ?? 0),
+    outboundCompletedAt: row.outbound_completed_at
+      ? new Date(row.outbound_completed_at).toISOString()
+      : null,
+    returnStartedAt: row.return_started_at
+      ? new Date(row.return_started_at).toISOString()
+      : null,
+    returnCompletedAt: row.return_completed_at
+      ? new Date(row.return_completed_at).toISOString()
+      : null,
+    returnDispatchedAt: row.return_dispatched_at
+      ? new Date(row.return_dispatched_at).toISOString()
+      : null,
     title: row.title,
     subtitle: row.subtitle,
     createdAt: formatColomboTimestamp(new Date(row.created_at)),

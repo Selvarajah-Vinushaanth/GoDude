@@ -49,6 +49,7 @@ parcelRouter.get('/config', async (_req, res) => {
       requirePickupOtp: cfg.require_pickup_otp,
       requireDeliveryOtp: cfg.require_delivery_otp,
       cancelFeeAfterAssignLKR: cfg.cancel_fee_after_assign_lkr,
+      savingsPct: Number(cfg.savings_pct ?? 10),
       vehicles: vRes.rows.map((v) => ({
         id: v.id,
         name: v.name,
@@ -301,6 +302,104 @@ parcelRouter.post(
     } catch (err) {
       res.status(400).json({
         error: err instanceof Error ? err.message : 'Failed to complete parcel return',
+      });
+    }
+  }
+);
+
+parcelRouter.post(
+  '/reorder-preview/:bookingId',
+  requireAuth,
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      const bookingId = String(req.params.bookingId).trim();
+      const { getBookingByIdForApi } = await import('../services/bookings.service.js');
+      const booking = await getBookingByIdForApi(bookingId);
+      if (!booking || booking.customerId !== req.user!.sub) {
+        res.status(404).json({ error: 'Previous parcel booking not found.' });
+        return;
+      }
+      if (booking.serviceType !== 'Parcel Delivery' || !booking.parcelDetails) {
+        res.status(400).json({ error: 'Selected booking is not a parcel delivery.' });
+        return;
+      }
+      if (
+        booking.pickupLat === null ||
+        booking.pickupLng === null ||
+        booking.destLat === null ||
+        booking.destLng === null
+      ) {
+        res.status(400).json({ error: 'Original parcel coordinates are unavailable for reorder.' });
+        return;
+      }
+
+      const pd = booking.parcelDetails;
+      const body = (req.body ?? {}) as {
+        vehicleType?: string;
+        paymentMethod?: string;
+        promoCode?: string;
+      };
+      const resolvedVehicleType = body.vehicleType?.trim() || booking.vehicleType || 'tuk';
+      const warnings: string[] = [];
+      let estimate = null;
+      try {
+        estimate = await estimateParcelDelivery({
+          pickupLat: booking.pickupLat,
+          pickupLng: booking.pickupLng,
+          destLat: booking.destLat,
+          destLng: booking.destLng,
+          vehicleType: resolvedVehicleType,
+          parcelCategory: pd.parcelCategory,
+          parcelDescription: pd.parcelDescription,
+          parcelCount: pd.parcelCount,
+          weightKg: pd.weightKg,
+          lengthCm: pd.lengthCm,
+          widthCm: pd.widthCm,
+          heightCm: pd.heightCm,
+          isFragile: pd.isFragile,
+          handlingPrecautions: pd.handlingPrecautions,
+          pickupInstructions: pd.pickupInstructions,
+          promoCode: body.promoCode,
+        });
+      } catch (err) {
+        warnings.push(err instanceof Error ? err.message : 'Unable to validate parcel route right now.');
+      }
+
+      res.json({
+        ok: true,
+        bookingId: booking.id,
+        canPlaceOrder: Boolean(estimate?.selectedEstimate),
+        warnings,
+        parcelTemplate: {
+          vehicleType: resolvedVehicleType,
+          senderName: pd.senderName,
+          senderPhone: pd.senderPhone,
+          pickupAddress: booking.pickupAddress,
+          pickupLat: booking.pickupLat,
+          pickupLng: booking.pickupLng,
+          pickupInstructions: pd.pickupInstructions,
+          recipientName: pd.recipientName,
+          recipientPhone: pd.recipientPhone,
+          destinationAddress: booking.destinationAddress,
+          destLat: booking.destLat,
+          destLng: booking.destLng,
+          deliveryInstructions: pd.deliveryInstructions,
+          parcelCategory: pd.parcelCategory,
+          parcelDescription: pd.parcelDescription,
+          parcelCount: pd.parcelCount,
+          weightKg: pd.weightKg,
+          lengthCm: pd.lengthCm,
+          widthCm: pd.widthCm,
+          heightCm: pd.heightCm,
+          isFragile: pd.isFragile,
+          handlingPrecautions: pd.handlingPrecautions,
+          paymentMethod: body.paymentMethod?.trim() || booking.paymentMethod,
+        },
+        estimate,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Failed to prepare parcel reorder preview',
       });
     }
   }

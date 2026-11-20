@@ -13,6 +13,7 @@ class SavingsView extends StatefulWidget {
   final Future<Map<String, dynamic>> Function(
       int amountLKR, CharityOrganization charity) onDonateToCharity;
   final VoidCallback onBackHome;
+  final double savingsPct;
 
   const SavingsView({
     super.key,
@@ -22,6 +23,7 @@ class SavingsView extends StatefulWidget {
     required this.onWithdrawToBank,
     required this.onDonateToCharity,
     required this.onBackHome,
+    this.savingsPct = 10.0,
   });
 
   @override
@@ -181,7 +183,10 @@ class _SavingsViewState extends State<SavingsView> {
     final currentYearMonth = _currentYearMonth;
     final summary =
         summarizeSavingsLedger(widget.transactions, currentYearMonth);
-    final simResult = calculateSavingsAllocation(_simulatorSampleLKR);
+    final simResult = calculateSavingsAllocation(
+      _simulatorSampleLKR,
+      savingsPct: widget.savingsPct,
+    );
 
     return Stack(
       children: [
@@ -232,18 +237,18 @@ class _SavingsViewState extends State<SavingsView> {
                               ),
                             ),
                           ),
-                          const Column(
+                          Column(
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
                               Text(
-                                '10% Savings Wallet',
-                                style: TextStyle(
+                                '${widget.savingsPct.round()}% Savings Wallet',
+                                style: const TextStyle(
                                   color: Color(0xFFFDBA74),
                                   fontSize: 16,
                                   fontWeight: FontWeight.w900,
                                 ),
                               ),
-                              Text(
+                              const Text(
                                 'Automated Customer Rewards',
                                 style: TextStyle(
                                   color: Color(0xFFFED7AA),
@@ -438,7 +443,7 @@ class _SavingsViewState extends State<SavingsView> {
                       size: 16, color: AppTheme.savingsOrange),
                   const SizedBox(width: 6),
                   Text(
-                    '10% Savings Rule Calculator',
+                    '${widget.savingsPct.round()}% Savings Rule Calculator',
                     style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.bold,
@@ -448,7 +453,7 @@ class _SavingsViewState extends State<SavingsView> {
               ),
               const SizedBox(height: 6),
               Text(
-                '10% of every eligible order amount is credited instantly to your savings wallet.',
+                '${widget.savingsPct.round()}% of every eligible delivery fee / trip amount is credited automatically to your savings wallet.',
                 style: TextStyle(
                     fontSize: 11, color: AppTheme.mutedText(context)),
               ),
@@ -521,8 +526,8 @@ class _SavingsViewState extends State<SavingsView> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        const Text('10% Savings',
-                            style: TextStyle(
+                        Text('${widget.savingsPct.round()}% Savings',
+                            style: const TextStyle(
                                 fontSize: 10, color: AppTheme.savingsOrange)),
                         Text('+LKR ${formatLKR(simResult.savingsCreditLKR)}',
                             style: const TextStyle(

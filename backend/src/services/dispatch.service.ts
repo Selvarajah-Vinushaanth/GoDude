@@ -78,6 +78,9 @@ export function startDispatchSweepWorker(): void {
     void expireUnacceptedRestaurantOrders().catch((err) => {
       console.error('[DispatchSweep] Error sweeping unaccepted food orders:', err);
     });
+    void dispatchScheduledReturnTrips().catch((err) => {
+      console.error('[DispatchSweep] Error dispatching scheduled return trips:', err);
+    });
   }, env.dispatchSweepIntervalMs);
   sweepTimer.unref?.();
 }
@@ -120,6 +123,10 @@ export async function dispatchNextDriverForBooking(
     service_type: string;
     booking_mode: string;
     trip_type?: string | null;
+    return_mode?: string | null;
+    current_leg?: string | null;
+    wait_minutes?: number | null;
+    wait_fee_lkr?: number | null;
     vehicle_type: string | null;
     pickup_address: string;
     pickup_lat: number | null;
@@ -180,8 +187,18 @@ export async function dispatchNextDriverForBooking(
     };
   }
 
-  const pickupLat = Number(b.pickup_lat);
-  const pickupLng = Number(b.pickup_lng);
+  const isReturnLegDispatch =
+    b.trip_type === 'return' && b.current_leg === 'return';
+  const pickupLat = Number(
+    isReturnLegDispatch && b.return_pickup_lat !== null && b.return_pickup_lat !== undefined
+      ? b.return_pickup_lat
+      : b.pickup_lat
+  );
+  const pickupLng = Number(
+    isReturnLegDispatch && b.return_pickup_lng !== null && b.return_pickup_lng !== undefined
+      ? b.return_pickup_lng
+      : b.pickup_lng
+  );
   const vehicleCategory = b.vehicle_type
     ? normalizeVehicleCategory(b.vehicle_type)
     : undefined;
@@ -317,6 +334,10 @@ export async function dispatchNextDriverForBooking(
           serviceType: b.service_type,
           bookingMode: b.booking_mode,
           tripType: b.trip_type === 'return' ? 'return' : 'one_way',
+          returnMode: b.return_mode === 'scheduled_return' ? 'scheduled_return' : 'wait_and_return',
+          currentLeg: b.current_leg ?? 'outbound',
+          waitMinutes: Number(b.wait_minutes ?? 0),
+          waitFeeLKR: Number(b.wait_fee_lkr ?? 0),
           vehicleType: b.vehicle_type,
           pickupAddress: b.pickup_address,
           pickupLat,
@@ -426,6 +447,8 @@ export async function createRideBooking(params: {
   bookingMode: 'p2p' | 'flexible';
   isParcel: boolean;
   tripType?: 'one_way' | 'return';
+  returnMode?: 'wait_and_return' | 'scheduled_return';
+  waitMinutes?: number;
   vehicleType: string;
   pickupAddress: string;
   pickupLat: number;
@@ -515,6 +538,22 @@ export async function createRideBooking(params: {
     params.bookingMode === 'p2p' &&
     !params.isParcel &&
     params.tripType === 'return';
+  const resolvedReturnMode: 'wait_and_return' | 'scheduled_return' =
+    isReturnTrip && params.returnMode === 'scheduled_return'
+      ? 'scheduled_return'
+      : 'wait_and_return';
+  const resolvedWaitMinutes =
+    isReturnTrip && resolvedReturnMode === 'wait_and_return'
+      ? Math.max(0, Math.min(240, Math.round(params.waitMinutes ?? 15)))
+      : 0;
+
+  const savCfgRes = await query<{ savings_pct?: string | number }>(
+    `SELECT savings_pct FROM delivery_config WHERE id = 'default' LIMIT 1`
+  );
+  const configuredSavingsPct = Math.max(
+    0,
+    Math.min(100, Number(savCfgRes.rows[0]?.savings_pct ?? 10))
+  );
 
   let routeDistanceKm = 0;
   let outboundDistanceKm = 0;
@@ -528,10 +567,13 @@ export async function createRideBooking(params: {
   let subtotalLKR = vehicle.base_fare_lkr;
   let outboundFareLKR = vehicle.base_fare_lkr;
   let returnFareLKR = 0;
+  let waitFeeLKR = 0;
   let serviceFeeLKR = 0;
   let discountLKR = 0;
   let totalPaidLKR = vehicle.base_fare_lkr;
-  let savingsEarnedLKR = Math.round(vehicle.base_fare_lkr * 0.1);
+  let savingsEarnedLKR = Math.round(
+    vehicle.base_fare_lkr * (configuredSavingsPct / 100)
+  );
 
   let resolvedReturnPickupAddress: string | null = null;
   let resolvedReturnPickupLat: number | null = null;
@@ -600,10 +642,13 @@ export async function createRideBooking(params: {
         vehicle,
         outboundDistanceKm,
         returnDistanceKm,
-        promoOffer
+        promoOffer,
+        resolvedWaitMinutes,
+        configuredSavingsPct
       );
       outboundFareLKR = returnFare.outboundFareLKR;
       returnFareLKR = returnFare.returnFareLKR;
+      waitFeeLKR = returnFare.waitFeeLKR;
       subtotalLKR = returnFare.subtotalLKR;
       serviceFeeLKR = 0;
       discountLKR = returnFare.discountLKR;
@@ -614,7 +659,8 @@ export async function createRideBooking(params: {
         vehicle,
         routeDistanceKm,
         params.isParcel,
-        promoOffer
+        promoOffer,
+        configuredSavingsPct
       );
       outboundFareLKR = fare.subtotalLKR;
       subtotalLKR = fare.subtotalLKR;
@@ -690,7 +736,9 @@ export async function createRideBooking(params: {
 
     await client.query(
       `INSERT INTO bookings (
-        id, customer_id, service_type, booking_mode, trip_type, title, subtitle, status, progress_step,
+        id, customer_id, service_type, booking_mode, trip_type,
+        return_mode, current_leg, wait_minutes, wait_fee_lkr,
+        title, subtitle, status, progress_step,
         payment_method, payment_status, pickup_address, pickup_lat, pickup_lng,
         destination_address, dest_lat, dest_lng,
         return_pickup_address, return_pickup_lat, return_pickup_lng,
@@ -703,18 +751,20 @@ export async function createRideBooking(params: {
         eta_mins, estimated_distance_km, items_summary,
         idempotency_key, search_radius_km
       ) VALUES (
-        $1, $2, $3, $4, $5, $6, $7, 'Searching', 1,
-        $8, $9, $10, $11, $12,
-        $13, $14, $15,
-        $16, $17, $18,
-        $19, $20, $21,
-        $22, $23, $24,
-        $25, $26, $27::jsonb,
-        $28, $29, $30::jsonb,
-        $31, $32, $33, $34,
-        $35, $36, $37,
-        $38, $39, $40::jsonb,
-        $41, $42
+        $1, $2, $3, $4, $5,
+        $6, $7, $8, $9,
+        $10, $11, 'Searching', 1,
+        $12, $13, $14, $15, $16,
+        $17, $18, $19,
+        $20, $21, $22,
+        $23, $24, $25,
+        $26, $27, $28,
+        $29, $30, $31::jsonb,
+        $32, $33, $34::jsonb,
+        $35, $36, $37, $38,
+        $39, $40, $41,
+        $42, $43, $44::jsonb,
+        $45, $46
       )`,
       [
         bookingId,
@@ -722,6 +772,10 @@ export async function createRideBooking(params: {
         serviceType,
         params.bookingMode,
         isReturnTrip ? 'return' : 'one_way',
+        isReturnTrip ? resolvedReturnMode : 'wait_and_return',
+        'outbound',
+        resolvedWaitMinutes,
+        waitFeeLKR,
         title,
         subtitle,
         params.paymentMethod,
@@ -1450,6 +1504,10 @@ export async function recordTripGpsPoint(params: {
       pickup_lng: number | null;
       dest_lat: number | null;
       dest_lng: number | null;
+      trip_type: string | null;
+      current_leg: string | null;
+      return_dest_lat: number | null;
+      return_dest_lng: number | null;
       actual_distance_km: string;
       total_paid_lkr: number;
       savings_earned_lkr: number;
@@ -1457,10 +1515,11 @@ export async function recordTripGpsPoint(params: {
     }>(
       `SELECT id, customer_id, status, booking_mode, vehicle_type,
               pickup_lat, pickup_lng, dest_lat, dest_lng,
+              trip_type, current_leg, return_dest_lat, return_dest_lng,
               actual_distance_km, total_paid_lkr, savings_earned_lkr, started_at
        FROM bookings
        WHERE id = $1 AND driver_id = $2
-         AND status IN ('Rider Assigned', 'Arrived', 'On the Way')
+         AND status IN ('Rider Assigned', 'Arrived', 'On the Way', 'Waiting for Return')
        FOR UPDATE`,
       [params.bookingId, params.driverId]
     );
@@ -1591,26 +1650,49 @@ export async function recordTripGpsPoint(params: {
     let estimatedSavingsLKR = booking.savings_earned_lkr;
     let etaMins = 0;
 
+    const targetDestLat =
+      booking.trip_type === 'return' &&
+      booking.current_leg === 'return' &&
+      booking.return_dest_lat !== null
+        ? booking.return_dest_lat
+        : booking.dest_lat;
+    const targetDestLng =
+      booking.trip_type === 'return' &&
+      booking.current_leg === 'return' &&
+      booking.return_dest_lng !== null
+        ? booking.return_dest_lng
+        : booking.dest_lng;
+
     if (booking.booking_mode === 'flexible' && booking.vehicle_type) {
-      const vRes = await client.query<VehicleTierRow>(
-        'SELECT * FROM vehicle_types WHERE id = $1',
-        [booking.vehicle_type]
+      const [vRes, savCfg] = await Promise.all([
+        client.query<VehicleTierRow>(
+          'SELECT * FROM vehicle_types WHERE id = $1',
+          [booking.vehicle_type]
+        ),
+        client.query<{ savings_pct?: string | number }>(
+          `SELECT savings_pct FROM delivery_config WHERE id = 'default' LIMIT 1`
+        ),
+      ]);
+      const savingsPct = Math.max(
+        0,
+        Math.min(100, Number(savCfg.rows[0]?.savings_pct ?? 10))
       );
       if (vRes.rows[0]) {
         const flex = calculateFlexibleRideFare(
           vRes.rows[0],
           newCumulativeKm,
-          elapsedSeconds
+          elapsedSeconds,
+          savingsPct
         );
         runningTotalLKR = flex.runningTotalLKR;
         estimatedSavingsLKR = flex.estimatedSavingsLKR;
       }
-    } else if (booking.dest_lat !== null && booking.dest_lng !== null) {
+    } else if (targetDestLat !== null && targetDestLng !== null) {
       const remKm = calculateHaversineKm(
         params.lat,
         params.lng,
-        Number(booking.dest_lat),
-        Number(booking.dest_lng)
+        Number(targetDestLat),
+        Number(targetDestLng)
       );
       const speedKmh = Math.max(params.speedKmh, 22);
       etaMins = Math.max(1, Math.round((remKm / speedKmh) * 60));
@@ -1691,6 +1773,254 @@ export async function recordTripGpsPoint(params: {
   };
 }
 
+export async function completeOutboundLeg(params: {
+  bookingId: string;
+  driverUserId: string;
+}): Promise<BookingApiRecord> {
+  const outcome = await withTransaction(async (client) => {
+    const res = await client.query<{
+      id: string;
+      customer_id: string;
+      driver_id: string;
+      trip_type: string;
+      return_mode: string | null;
+      current_leg: string | null;
+      return_scheduled_at: Date | null;
+      status: string;
+    }>(
+      `SELECT b.id, b.customer_id, b.driver_id, b.trip_type, b.return_mode, b.current_leg,
+              b.return_scheduled_at, b.status
+       FROM bookings b
+       JOIN drivers d ON d.id = b.driver_id
+       WHERE b.id = $1 AND d.user_id = $2
+       FOR UPDATE`,
+      [params.bookingId, params.driverUserId]
+    );
+    const b = res.rows[0];
+    if (!b) throw new Error('Booking not found for this driver.');
+    if (b.trip_type !== 'return') {
+      throw new Error('Only return trips support completing the outbound leg separately.');
+    }
+    if (b.current_leg !== 'outbound' || b.status !== 'On the Way') {
+      throw new Error(`Outbound leg cannot be completed from status "${b.status}".`);
+    }
+
+    const msUntilScheduledReturn = b.return_scheduled_at
+      ? new Date(b.return_scheduled_at).getTime() - Date.now()
+      : 0;
+    const isScheduledFar =
+      b.return_mode === 'scheduled_return' && msUntilScheduledReturn > 25 * 60 * 1000;
+    const nextStatus = isScheduledFar ? 'Return Scheduled' : 'Waiting for Return';
+
+    await client.query(
+      `UPDATE bookings
+       SET status = $2,
+           current_leg = 'waiting_return',
+           progress_step = 4,
+           outbound_completed_at = NOW(),
+           return_driver_id = $3,
+           driver_id = CASE WHEN $4 THEN NULL ELSE driver_id END,
+           eta_mins = 0,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [b.id, nextStatus, b.driver_id, isScheduledFar]
+    );
+
+    if (isScheduledFar) {
+      await releaseDriversToPool([b.driver_id], client);
+    } else {
+      await recalculateDriverAvailability(b.driver_id, client);
+    }
+
+    return {
+      bookingId: b.id,
+      customerId: b.customer_id,
+      driverId: b.driver_id,
+      nextStatus,
+      isScheduledFar,
+      returnScheduledAt: b.return_scheduled_at
+        ? new Date(b.return_scheduled_at).toISOString()
+        : null,
+    };
+  });
+
+  await syncDriverPoolSnapshot(outcome.driverId).catch(() => {});
+  const apiBooking = (await getBookingByIdForApi(outcome.bookingId))!;
+  ioInstance?.to(`booking:${outcome.bookingId}`).emit('booking:status:updated', apiBooking);
+  ioInstance?.to(`user:${outcome.customerId}`).emit('booking:status:updated', apiBooking);
+  ioInstance?.to(`user:${params.driverUserId}`).emit('booking:status:updated', apiBooking);
+  ioInstance?.to(`driver:${outcome.driverId}`).emit('booking:status:updated', apiBooking);
+
+  void notifyUser({
+    userId: outcome.customerId,
+    bookingId: outcome.bookingId,
+    roleTarget: 'customer',
+    eventType: outcome.isScheduledFar
+      ? 'return_outbound_scheduled'
+      : 'return_waiting_for_customer',
+    title: outcome.isScheduledFar
+      ? 'Outbound Trip Completed · Return Scheduled'
+      : 'Driver Waiting for Your Return Trip',
+    body: outcome.isScheduledFar
+      ? `Outbound leg completed. We will auto-dispatch your driver before your scheduled return.`
+      : `Your driver arrived at the outbound destination and is ready when you are for the return leg.`,
+  });
+
+  return apiBooking;
+}
+
+export async function startReturnLeg(params: {
+  bookingId: string;
+  driverUserId: string;
+}): Promise<BookingApiRecord> {
+  const started = await withTransaction(async (client) => {
+    const res = await client.query<{
+      id: string;
+      customer_id: string;
+      driver_id: string;
+      trip_type: string;
+      current_leg: string | null;
+      status: string;
+      return_distance_km: string | number | null;
+    }>(
+      `SELECT b.id, b.customer_id, b.driver_id, b.trip_type, b.current_leg,
+              b.status, b.return_distance_km
+       FROM bookings b
+       JOIN drivers d ON d.id = b.driver_id
+       WHERE b.id = $1 AND d.user_id = $2
+       FOR UPDATE`,
+      [params.bookingId, params.driverUserId]
+    );
+    const b = res.rows[0];
+    if (!b) throw new Error('Booking not found for this driver.');
+    if (b.trip_type !== 'return') {
+      throw new Error('Booking is not a return trip.');
+    }
+    if (
+      b.status !== 'Waiting for Return' &&
+      b.status !== 'Arrived' &&
+      b.status !== 'Rider Assigned' &&
+      b.status !== 'Return Scheduled'
+    ) {
+      throw new Error(`Cannot start return trip from status "${b.status}".`);
+    }
+
+    const estMins = Math.max(
+      2,
+      Math.round((Math.max(1, Number(b.return_distance_km ?? 2.5)) / 24.0) * 60)
+    );
+
+    await client.query(
+      `UPDATE bookings
+       SET status = 'On the Way',
+           current_leg = 'return',
+           progress_step = 4,
+           return_started_at = NOW(),
+           eta_mins = $2,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [b.id, estMins]
+    );
+
+    await recalculateDriverAvailability(b.driver_id, client);
+    return b;
+  });
+
+  await syncDriverPoolSnapshot(started.driver_id).catch(() => {});
+  const apiBooking = (await getBookingByIdForApi(started.id))!;
+  ioInstance?.to(`booking:${started.id}`).emit('booking:status:updated', apiBooking);
+  ioInstance?.to(`user:${started.customer_id}`).emit('booking:status:updated', apiBooking);
+  ioInstance?.to(`user:${params.driverUserId}`).emit('booking:status:updated', apiBooking);
+  ioInstance?.to(`driver:${started.driver_id}`).emit('booking:status:updated', apiBooking);
+
+  void notifyUser({
+    userId: started.customer_id,
+    bookingId: started.id,
+    roleTarget: 'customer',
+    eventType: 'return_leg_started',
+    title: 'Return Journey Started',
+    body: `Your driver has started the return leg for ${started.id}.`,
+  });
+
+  return apiBooking;
+}
+
+export async function dispatchScheduledReturnTrips(
+  targetBookingId?: string,
+  options?: { force?: boolean }
+): Promise<{ dispatchedCount: number; bookingIds: string[] }> {
+  const candidates = await query<{ id: string; customer_id: string }>(
+    `SELECT id, customer_id
+     FROM bookings
+     WHERE trip_type = 'return'
+       AND status IN ('Return Scheduled', 'Waiting for Return')
+       AND ($1::text IS NULL OR id = $1)
+       AND (
+         $2::boolean = TRUE
+         OR (
+           status = 'Return Scheduled'
+           AND return_dispatched_at IS NULL
+           AND (return_scheduled_at IS NULL OR return_scheduled_at <= NOW() + INTERVAL '15 minutes')
+         )
+       )
+     ORDER BY return_scheduled_at ASC NULLS FIRST
+     LIMIT 20`,
+    [targetBookingId ?? null, Boolean(options?.force)]
+  );
+
+  const dispatchedIds: string[] = [];
+  for (const row of candidates.rows) {
+    await withTransaction(async (client) => {
+      const cur = await client.query<{ driver_id: string | null }>(
+        `SELECT driver_id FROM bookings WHERE id = $1 FOR UPDATE`,
+        [row.id]
+      );
+      const prevDriverId = cur.rows[0]?.driver_id ?? null;
+      await client.query(
+        `UPDATE ride_dispatches
+         SET status = 'expired', responded_at = NOW()
+         WHERE booking_id = $1 AND status = 'offered'`,
+        [row.id]
+      );
+      await client.query(
+        `UPDATE bookings
+         SET status = 'Searching',
+             current_leg = 'return',
+             progress_step = 2,
+             driver_id = NULL,
+             return_dispatched_at = NOW(),
+             updated_at = NOW()
+         WHERE id = $1`,
+        [row.id]
+      );
+      if (prevDriverId) {
+        await releaseDriversToPool([prevDriverId], client);
+      }
+    });
+
+    await dispatchNextDriverForBooking(row.id, {
+      excludePreviousRejections: false,
+    }).catch(() => {});
+
+    const updated = await getBookingByIdForApi(row.id);
+    if (updated) {
+      ioInstance?.to(`booking:${row.id}`).emit('booking:status:updated', updated);
+      ioInstance?.to(`user:${row.customer_id}`).emit('booking:status:updated', updated);
+    }
+    void notifyUser({
+      userId: row.customer_id,
+      bookingId: row.id,
+      roleTarget: 'customer',
+      eventType: 'return_dispatch_started',
+      title: 'Assigning Driver for Return Trip',
+      body: `Searching for an available driver for your return leg (${row.id}).`,
+    });
+    dispatchedIds.push(row.id);
+  }
+
+  return { dispatchedCount: dispatchedIds.length, bookingIds: dispatchedIds };
+}
+
 export async function completeRideTrip(params: {
   bookingId: string;
   driverUserId: string;
@@ -1709,6 +2039,25 @@ export async function completeRideTrip(params: {
       deliveryOtp: params.deliveryOtp,
       recipientVerifiedName: params.recipientVerifiedName,
       paymentMethod: params.paymentMethod,
+    });
+  }
+
+  const legCheck = await query<{
+    trip_type: string | null;
+    current_leg: string | null;
+    status: string;
+  }>(
+    `SELECT trip_type, current_leg, status FROM bookings WHERE id = $1 LIMIT 1`,
+    [params.bookingId]
+  );
+  if (
+    legCheck.rows[0]?.trip_type === 'return' &&
+    legCheck.rows[0]?.current_leg === 'outbound' &&
+    legCheck.rows[0]?.status === 'On the Way'
+  ) {
+    return completeOutboundLeg({
+      bookingId: params.bookingId,
+      driverUserId: params.driverUserId,
     });
   }
 
@@ -1774,15 +2123,25 @@ export async function completeRideTrip(params: {
         : Number(b.estimated_distance_km);
 
     if (b.booking_mode === 'flexible' && b.vehicle_type) {
-      const vRes = await client.query<VehicleTierRow>(
-        'SELECT * FROM vehicle_types WHERE id = $1',
-        [b.vehicle_type]
+      const [vRes, savCfg] = await Promise.all([
+        client.query<VehicleTierRow>(
+          'SELECT * FROM vehicle_types WHERE id = $1',
+          [b.vehicle_type]
+        ),
+        client.query<{ savings_pct?: string | number }>(
+          `SELECT savings_pct FROM delivery_config WHERE id = 'default' LIMIT 1`
+        ),
+      ]);
+      const savingsPct = Math.max(
+        0,
+        Math.min(100, Number(savCfg.rows[0]?.savings_pct ?? 10))
       );
       if (vRes.rows[0]) {
         const flex = calculateFlexibleRideFare(
           vRes.rows[0],
           distanceKm,
-          elapsedSeconds
+          elapsedSeconds,
+          savingsPct
         );
         finalTotalLKR = flex.runningTotalLKR;
         finalSubtotalLKR = flex.runningTotalLKR;
@@ -1831,6 +2190,7 @@ export async function completeRideTrip(params: {
       `UPDATE bookings
        SET status = $7,
            progress_step = 5,
+           current_leg = 'completed',
            eta_mins = 0,
            elapsed_seconds = $2,
            subtotal_lkr = $3,
@@ -1840,6 +2200,7 @@ export async function completeRideTrip(params: {
            payment_status = 'Paid (Verified)',
            rider_earnings_lkr = $8,
            platform_commission_lkr = $9,
+           return_completed_at = CASE WHEN trip_type = 'return' THEN NOW() ELSE return_completed_at END,
            completed_at = NOW(),
            updated_at = NOW()
        WHERE id = $1`,
@@ -1872,8 +2233,15 @@ export async function completeRideTrip(params: {
       [b.id, b.customer_id, payMethod, finalTotalLKR, `pay-${b.id}`]
     );
 
-    // Credit 10% Savings Wallet atomically for rides/parcels (food orders credit 'credit_order' at order creation)
+    // Credit configured % Savings Wallet atomically for rides/parcels (food orders credit 'credit_order' at order creation)
     if (finalSavingsLKR > 0 && b.service_type !== 'Food Delivery') {
+      const savCfg = await client.query<{ savings_pct?: string | number }>(
+        `SELECT savings_pct FROM delivery_config WHERE id = 'default' LIMIT 1`
+      );
+      const savingsPct = Math.max(
+        0,
+        Math.min(100, Number(savCfg.rows[0]?.savings_pct ?? 10))
+      );
       const savId = `SAV-${crypto.randomInt(100000, 999999)}`;
       await client.query(
         `INSERT INTO savings_transactions (
@@ -1883,7 +2251,7 @@ export async function completeRideTrip(params: {
         [
           savId,
           b.customer_id,
-          `10% Savings · ${b.service_type}`,
+          `${savingsPct}% Savings · ${b.service_type}`,
           b.id,
           finalSubtotalLKR,
           finalSavingsLKR,

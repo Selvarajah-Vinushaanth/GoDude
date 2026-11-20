@@ -2,7 +2,8 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 class AppConfig {
   static const String _dartDefineApiUrl = String.fromEnvironment('API_BASE_URL');
-  static const String _dartDefineTileUrl = String.fromEnvironment('MAP_TILE_URL');
+  static const String _dartDefineGoogleMapsApiKey =
+      String.fromEnvironment('GOOGLE_MAPS_API_KEY');
   static const String _dartDefineGoogleClientId =
       String.fromEnvironment('GOOGLE_WEB_CLIENT_ID');
 
@@ -26,13 +27,13 @@ class AppConfig {
     );
   }
 
-  static String get mapTileUrl {
-    if (_dartDefineTileUrl.isNotEmpty) return _dartDefineTileUrl;
-    final tile = dotenv.isInitialized ? (dotenv.env['MAP_TILE_URL'] ?? '') : '';
-    if (tile.trim().isNotEmpty) return tile.trim();
-    throw StateError(
-      'MAP_TILE_URL is not configured. Set MAP_TILE_URL in app.env or pass --dart-define=MAP_TILE_URL=...',
-    );
+  static String get googleMapsApiKey {
+    if (_dartDefineGoogleMapsApiKey.isNotEmpty) {
+      return _dartDefineGoogleMapsApiKey.trim();
+    }
+    final key =
+        dotenv.isInitialized ? (dotenv.env['GOOGLE_MAPS_API_KEY'] ?? '') : '';
+    return key.trim();
   }
 
   static String get googleWebClientId {

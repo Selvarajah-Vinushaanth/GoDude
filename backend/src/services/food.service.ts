@@ -61,6 +61,7 @@ export interface DeliveryConfigRow {
   max_fee_lkr: number;
   service_fee_lkr: number;
   free_delivery_min_order_lkr: number | null;
+  savings_pct?: string | number;
 }
 
 export function isRestaurantWithinOperatingHours(
@@ -233,6 +234,7 @@ export async function getDeliveryConfig(client?: PoolClient): Promise<DeliveryCo
       max_fee_lkr: 600,
       service_fee_lkr: 0,
       free_delivery_min_order_lkr: null,
+      savings_pct: 10,
     }
   );
 }
@@ -275,6 +277,7 @@ export async function validateAndPriceFoodOrder(params: {
   finalPayableLKR: number;
   savingsCreditLKR: number;
   savingsEligibleAmountLKR: number;
+  savingsPct: number;
   routeDistanceKm: number;
   deliveryEtaMins: number;
   routePolyline: LatLngPoint[];
@@ -518,8 +521,9 @@ export async function validateAndPriceFoodOrder(params: {
 
   const serviceFeeLKR = Math.max(0, Number(config.service_fee_lkr ?? 0));
   const finalPayableLKR = netFoodLKR + deliveryFeeLKR + serviceFeeLKR;
-  // 10% Savings on food delivery is calculated ONLY from the delivery fee (Delivery Fee × 10%)
-  const savings = calculateSavingsAllocation(deliveryFeeLKR);
+  // Savings on food delivery is calculated ONLY from the delivery fee (Delivery Fee × configured %)
+  const savingsPct = Math.max(0, Math.min(100, Number(config.savings_pct ?? 10)));
+  const savings = calculateSavingsAllocation(deliveryFeeLKR, savingsPct);
   const prepMins = Number(restaurant.prep_time_mins ?? restaurant.delivery_time_mins ?? 20);
   const deliveryEtaMins =
     params.deliveryLat !== undefined
@@ -537,6 +541,7 @@ export async function validateAndPriceFoodOrder(params: {
     finalPayableLKR,
     savingsCreditLKR: savings.savingsCreditLKR,
     savingsEligibleAmountLKR: savings.eligibleAmountLKR,
+    savingsPct,
     routeDistanceKm: Number(routeDistanceKm.toFixed(2)),
     deliveryEtaMins,
     routePolyline,

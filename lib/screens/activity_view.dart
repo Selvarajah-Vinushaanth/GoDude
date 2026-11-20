@@ -18,6 +18,7 @@ class ActivityView extends StatefulWidget {
       onRateFoodBooking;
   final ValueChanged<ActivityBooking>? onReorderFoodOrder;
   final ValueChanged<ActivityBooking>? onRebookParcelOrder;
+  final ValueChanged<ActivityBooking>? onOrderCreated;
   final Future<void> Function()? onRefreshBookings;
   final Function(ActiveServiceView service) onBookNewService;
   final bool isPartnerMode;
@@ -33,6 +34,7 @@ class ActivityView extends StatefulWidget {
     this.onRateFoodBooking,
     this.onReorderFoodOrder,
     this.onRebookParcelOrder,
+    this.onOrderCreated,
     this.onRefreshBookings,
     required this.onBookNewService,
     this.isPartnerMode = false,
@@ -82,6 +84,8 @@ class _ActivityViewState extends State<ActivityView> {
       case 'Arrived':
         return math.max(b.progressStep, 3);
       case 'On the Way':
+      case 'Waiting for Return':
+      case 'Return Scheduled':
         return math.max(b.progressStep, 4);
       case 'Completed':
       case 'Delivered':
@@ -532,6 +536,14 @@ class _ActivityViewState extends State<ActivityView> {
                                                       context),
                                                 ),
                                               ),
+                                              Text(
+                                                '${b.returnMode == 'scheduled_return' ? 'Scheduled Return' : 'Wait & Return'} · Active Leg: ${b.currentLeg.toUpperCase()}${b.waitMinutes > 0 ? " · Wait ${b.waitMinutes}m (LKR ${formatLKR(b.waitFeeLKR)})" : ""}',
+                                                style: const TextStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: AppTheme.primaryBlue,
+                                                ),
+                                              ),
                                             ],
                                           ),
                                         ),
@@ -707,6 +719,9 @@ class _ActivityViewState extends State<ActivityView> {
                                   isFlexibleMode: b.bookingMode == 'flexible',
                                   isTripActive: b.status == 'On the Way',
                                   routePolyline: b.routePolyline,
+                                  returnPolyline: b.isReturnTrip
+                                      ? b.returnRoutePolyline
+                                      : const [],
                                   liveDriverPosition: driverPos,
                                   progressPercent:
                                       (_effectiveProgressStep(b) / 5.0) * 100.0,
@@ -1011,10 +1026,11 @@ class _ActivityViewState extends State<ActivityView> {
                                     b.status == 'Completed') &&
                                 !widget.isPartnerMode &&
                                 b.serviceType == 'Food Delivery' &&
-                                widget.onReorderFoodOrder != null) ...[
+                                (widget.onReorderFoodOrder != null ||
+                                    widget.apiClient != null)) ...[
                               const SizedBox(height: 10),
                               OutlinedButton.icon(
-                                onPressed: () => widget.onReorderFoodOrder!(b),
+                                onPressed: () => _handleOrderAgainPressed(b),
                                 icon: const Icon(Icons.replay, size: 15),
                                 label: const Text('Order Again'),
                               ),
@@ -1023,11 +1039,11 @@ class _ActivityViewState extends State<ActivityView> {
                                     b.status == 'Returned to Sender') &&
                                 !widget.isPartnerMode &&
                                 b.serviceType == 'Parcel Delivery' &&
-                                widget.onRebookParcelOrder != null) ...[
+                                (widget.onRebookParcelOrder != null ||
+                                    widget.apiClient != null)) ...[
                               const SizedBox(height: 10),
                               OutlinedButton.icon(
-                                onPressed: () =>
-                                    widget.onRebookParcelOrder!(b),
+                                onPressed: () => _handleOrderAgainPressed(b),
                                 icon: const Icon(Icons.local_shipping_outlined,
                                     size: 15),
                                 label: const Text('Rebook Parcel'),
@@ -1145,6 +1161,409 @@ class _ActivityViewState extends State<ActivityView> {
       child: Text(
         serviceType,
         style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: fg),
+      ),
+    );
+  }
+
+  Future<void> _handleOrderAgainPressed(ActivityBooking b) async {
+    final api = widget.apiClient;
+    if (api == null || !api.hasSession) {
+      if (b.serviceType == 'Food Delivery') {
+        widget.onReorderFoodOrder?.call(b);
+      } else {
+        widget.onRebookParcelOrder?.call(b);
+      }
+      return;
+    }
+
+    try {
+      if (b.serviceType == 'Food Delivery') {
+        final preview = await api.previewFoodReorder(
+          b.id,
+          deliveryLat: b.destLat ?? widget.currentLocation?.lat,
+          deliveryLng: b.destLng ?? widget.currentLocation?.lng,
+          deliveryAddress: b.destinationAddress,
+        );
+        if (!mounted) return;
+        await _showFoodReorderConfirmDialog(b, preview, api);
+      } else if (b.serviceType == 'Parcel Delivery') {
+        final preview = await api.previewParcelReorder(b.id);
+        if (!mounted) return;
+        await _showParcelReorderConfirmDialog(b, preview, api);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(
+        () => _contactToast = e.toString().replaceFirst('Exception: ', ''),
+      );
+      if (b.serviceType == 'Food Delivery') {
+        widget.onReorderFoodOrder?.call(b);
+      } else {
+        widget.onRebookParcelOrder?.call(b);
+      }
+    }
+  }
+
+  Future<void> _showFoodReorderConfirmDialog(
+    ActivityBooking original,
+    Map<String, dynamic> preview,
+    ApiClient api,
+  ) async {
+    final rest = Map<String, dynamic>.from(preview['restaurant'] as Map? ?? {});
+    final items = (preview['items'] as List<dynamic>? ?? [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+    final warnings = (preview['warnings'] as List<dynamic>? ?? [])
+        .map((e) => e.toString())
+        .toList();
+    final estimate = preview['estimate'] is Map
+        ? Map<String, dynamic>.from(preview['estimate'] as Map)
+        : null;
+    final canPlace = preview['canPlaceOrder'] == true && estimate != null;
+    final addrCtrl = TextEditingController(
+      text: preview['deliveryAddress'] as String? ?? original.destinationAddress,
+    );
+    bool submitting = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => AlertDialog(
+          title: Text('Order Again · ${rest['name'] ?? original.title}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (warnings.isNotEmpty)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF3C7),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      warnings.join('\n'),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF92400E),
+                      ),
+                    ),
+                  ),
+                ...items.map(
+                  (it) => Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      '${it['quantity']}x ${it['foodName']} (${it['portion']}) · LKR ${formatLKR((it['currentUnitPriceLKR'] as num?) ?? 0)}',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: addrCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Delivery Address',
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                  style: const TextStyle(fontSize: 12),
+                ),
+                if (estimate != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    'Subtotal: LKR ${formatLKR((estimate['subtotalLKR'] as num?) ?? 0)} · Delivery: LKR ${formatLKR((estimate['deliveryFeeLKR'] as num?) ?? 0)}',
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                  Text(
+                    'Total: LKR ${formatLKR((estimate['finalPayableLKR'] as num?) ?? 0)} (+LKR ${formatLKR((estimate['savingsCreditLKR'] as num?) ?? 0)} Savings)',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w900,
+                      color: AppTheme.foodGreen,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            if (widget.onReorderFoodOrder != null)
+              TextButton(
+                onPressed: submitting
+                    ? null
+                    : () {
+                        Navigator.of(ctx).pop();
+                        widget.onReorderFoodOrder!(original);
+                      },
+                child: const Text('Edit in Cart'),
+              ),
+            TextButton(
+              onPressed: submitting ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: (!canPlace || submitting)
+                  ? null
+                  : () async {
+                      setModalState(() => submitting = true);
+                      try {
+                        final created = await api.placeFoodOrder(
+                          restaurantId: rest['id'] as String,
+                          deliveryAddress: addrCtrl.text.trim(),
+                          deliveryLat:
+                              (preview['deliveryLat'] as num?)?.toDouble(),
+                          deliveryLng:
+                              (preview['deliveryLng'] as num?)?.toDouble(),
+                          paymentMethod: preview['paymentMethod'] as String? ??
+                              original.paymentMethod,
+                          idempotencyKey:
+                              'reorder-${original.id}-${DateTime.now().microsecondsSinceEpoch}',
+                          cartItems: items
+                              .map(
+                                (it) => CartItem(
+                                  cartItemId: '${it['foodItemId']}-reorder',
+                                  foodItem: FoodItem(
+                                    id: it['foodItemId'] as String,
+                                    restaurantId: rest['id'] as String,
+                                    name: it['foodName'] as String,
+                                    category: '',
+                                    description: '',
+                                    priceLKR:
+                                        ((it['currentUnitPriceLKR'] as num?) ??
+                                                0)
+                                            .toInt(),
+                                    largePriceDeltaLKR: 0,
+                                    prepTimeMins: 20,
+                                    calories: 400,
+                                    illustrationType: 'rice',
+                                    availableAddons: const [],
+                                  ),
+                                  restaurantId: rest['id'] as String,
+                                  restaurantName:
+                                      rest['name'] as String? ?? '',
+                                  quantity:
+                                      ((it['quantity'] as num?) ?? 1).toInt(),
+                                  portion:
+                                      it['portion'] as String? ?? 'Regular',
+                                  spiceLevel: it['spiceLevel'] as String? ??
+                                      'Medium Spicy',
+                                  selectedAddons: (it['addons'] as List<dynamic>? ??
+                                          [])
+                                      .map(
+                                        (a) => FoodCustomizationOption.fromJson(
+                                          Map<String, dynamic>.from(a as Map),
+                                        ),
+                                      )
+                                      .toList(),
+                                  specialInstructions:
+                                      it['specialInstructions'] as String? ??
+                                          '',
+                                  unitTotalLKR:
+                                      ((it['currentUnitPriceLKR'] as num?) ?? 0)
+                                          .toInt(),
+                                ),
+                              )
+                              .toList(),
+                        );
+                        if (!ctx.mounted) return;
+                        Navigator.of(ctx).pop();
+                        widget.onOrderCreated?.call(created);
+                        if (widget.onRefreshBookings != null) {
+                          await widget.onRefreshBookings!();
+                        }
+                        if (mounted) {
+                          setState(
+                            () => _contactToast =
+                                'Order ${created.id} placed cleanly!',
+                          );
+                        }
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          setModalState(() => submitting = false);
+                        }
+                        if (mounted) {
+                          setState(
+                            () => _contactToast =
+                                e.toString().replaceFirst('Exception: ', ''),
+                          );
+                        }
+                      }
+                    },
+              child: Text(submitting ? 'Placing...' : 'Confirm Order'),
+            ),
+          ],
+        ),
+      ),
+    );
+    addrCtrl.dispose();
+  }
+
+  Future<void> _showParcelReorderConfirmDialog(
+    ActivityBooking original,
+    Map<String, dynamic> preview,
+    ApiClient api,
+  ) async {
+    final tpl =
+        Map<String, dynamic>.from(preview['parcelTemplate'] as Map? ?? {});
+    final est = preview['estimate'] is Map
+        ? Map<String, dynamic>.from(preview['estimate'] as Map)
+        : null;
+    final selEst = est?['selectedEstimate'] is Map
+        ? Map<String, dynamic>.from(est!['selectedEstimate'] as Map)
+        : null;
+    final warnings = (preview['warnings'] as List<dynamic>? ?? [])
+        .map((e) => e.toString())
+        .toList();
+    final canPlace = preview['canPlaceOrder'] == true && selEst != null;
+    bool submitting = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => AlertDialog(
+          title: const Text('Rebook Parcel Delivery'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (warnings.isNotEmpty)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF3C7),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      warnings.join('\n'),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF92400E),
+                      ),
+                    ),
+                  ),
+                Text(
+                  '${tpl['parcelCategory']} · ${tpl['parcelCount']}x · ${tpl['weightKg']} kg',
+                  style: const TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'From: ${tpl['pickupAddress']}\nTo: ${tpl['destinationAddress']}',
+                  style: const TextStyle(fontSize: 11),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Recipient: ${tpl['recipientName']} (${tpl['recipientPhone']})',
+                  style: const TextStyle(fontSize: 11),
+                ),
+                if (selEst != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Total Fare: LKR ${formatLKR((selEst['totalFareLKR'] as num?) ?? 0)} (+LKR ${formatLKR((selEst['savingsCreditLKR'] as num?) ?? 0)} Savings)',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w900,
+                      color: AppTheme.primaryBlue,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            if (widget.onRebookParcelOrder != null)
+              TextButton(
+                onPressed: submitting
+                    ? null
+                    : () {
+                        Navigator.of(ctx).pop();
+                        widget.onRebookParcelOrder!(original);
+                      },
+                child: const Text('Edit Details'),
+              ),
+            TextButton(
+              onPressed: submitting ? null : () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: (!canPlace || submitting)
+                  ? null
+                  : () async {
+                      setModalState(() => submitting = true);
+                      try {
+                        final res = await api.createParcelBooking(
+                          vehicleType: parseVehicleTypeId(
+                            tpl['vehicleType'] as String? ?? 'tuk',
+                          ),
+                          senderName: tpl['senderName'] as String,
+                          senderPhone: tpl['senderPhone'] as String,
+                          pickupAddress: tpl['pickupAddress'] as String,
+                          pickupLat: (tpl['pickupLat'] as num).toDouble(),
+                          pickupLng: (tpl['pickupLng'] as num).toDouble(),
+                          pickupInstructions:
+                              tpl['pickupInstructions'] as String?,
+                          recipientName: tpl['recipientName'] as String,
+                          recipientPhone: tpl['recipientPhone'] as String,
+                          destinationAddress:
+                              tpl['destinationAddress'] as String,
+                          destLat: (tpl['destLat'] as num).toDouble(),
+                          destLng: (tpl['destLng'] as num).toDouble(),
+                          deliveryInstructions:
+                              tpl['deliveryInstructions'] as String?,
+                          parcelCategory: tpl['parcelCategory'] as String,
+                          parcelDescription:
+                              tpl['parcelDescription'] as String,
+                          parcelCount:
+                              ((tpl['parcelCount'] as num?) ?? 1).toInt(),
+                          weightKg: (tpl['weightKg'] as num).toDouble(),
+                          lengthCm: (tpl['lengthCm'] as num?)?.toInt(),
+                          widthCm: (tpl['widthCm'] as num?)?.toInt(),
+                          heightCm: (tpl['heightCm'] as num?)?.toInt(),
+                          isFragile: tpl['isFragile'] == true,
+                          handlingPrecautions:
+                              tpl['handlingPrecautions'] as String?,
+                          paymentMethod: tpl['paymentMethod'] as String? ??
+                              original.paymentMethod,
+                          idempotencyKey:
+                              'rebook-${original.id}-${DateTime.now().microsecondsSinceEpoch}',
+                        );
+                        final created = ActivityBooking.fromJson(
+                          Map<String, dynamic>.from(res['booking'] as Map),
+                        );
+                        if (!ctx.mounted) return;
+                        Navigator.of(ctx).pop();
+                        widget.onOrderCreated?.call(created);
+                        if (widget.onRefreshBookings != null) {
+                          await widget.onRefreshBookings!();
+                        }
+                        if (mounted) {
+                          setState(
+                            () => _contactToast =
+                                'Parcel ${created.id} rebooked & dispatched!',
+                          );
+                        }
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          setModalState(() => submitting = false);
+                        }
+                        if (mounted) {
+                          setState(
+                            () => _contactToast =
+                                e.toString().replaceFirst('Exception: ', ''),
+                          );
+                        }
+                      }
+                    },
+              child: Text(submitting ? 'Dispatching...' : 'Confirm & Dispatch'),
+            ),
+          ],
+        ),
       ),
     );
   }

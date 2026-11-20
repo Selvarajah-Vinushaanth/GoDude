@@ -581,6 +581,14 @@ class ActivityBooking {
   final double? destLat;
   final double? destLng;
   final String tripType;
+  final String returnMode;
+  String currentLeg;
+  final int waitMinutes;
+  final int waitFeeLKR;
+  final String? outboundCompletedAt;
+  final String? returnStartedAt;
+  final String? returnCompletedAt;
+  final String? returnDispatchedAt;
   final String? returnPickupAddress;
   final double? returnPickupLat;
   final double? returnPickupLng;
@@ -638,6 +646,14 @@ class ActivityBooking {
     this.destLat,
     this.destLng,
     this.tripType = 'one_way',
+    this.returnMode = 'wait_and_return',
+    this.currentLeg = 'outbound',
+    this.waitMinutes = 0,
+    this.waitFeeLKR = 0,
+    this.outboundCompletedAt,
+    this.returnStartedAt,
+    this.returnCompletedAt,
+    this.returnDispatchedAt,
     this.returnPickupAddress,
     this.returnPickupLat,
     this.returnPickupLng,
@@ -694,6 +710,14 @@ class ActivityBooking {
         'destLat': destLat,
         'destLng': destLng,
         'tripType': tripType,
+        'returnMode': returnMode,
+        'currentLeg': currentLeg,
+        'waitMinutes': waitMinutes,
+        'waitFeeLKR': waitFeeLKR,
+        'outboundCompletedAt': outboundCompletedAt,
+        'returnStartedAt': returnStartedAt,
+        'returnCompletedAt': returnCompletedAt,
+        'returnDispatchedAt': returnDispatchedAt,
         'returnPickupAddress': returnPickupAddress,
         'returnPickupLat': returnPickupLat,
         'returnPickupLng': returnPickupLng,
@@ -748,6 +772,14 @@ class ActivityBooking {
         destLat: (json['destLat'] as num?)?.toDouble(),
         destLng: (json['destLng'] as num?)?.toDouble(),
         tripType: json['tripType'] as String? ?? 'one_way',
+        returnMode: json['returnMode'] as String? ?? 'wait_and_return',
+        currentLeg: json['currentLeg'] as String? ?? 'outbound',
+        waitMinutes: (json['waitMinutes'] as num?)?.toInt() ?? 0,
+        waitFeeLKR: (json['waitFeeLKR'] as num?)?.toInt() ?? 0,
+        outboundCompletedAt: json['outboundCompletedAt'] as String?,
+        returnStartedAt: json['returnStartedAt'] as String?,
+        returnCompletedAt: json['returnCompletedAt'] as String?,
+        returnDispatchedAt: json['returnDispatchedAt'] as String?,
         returnPickupAddress: json['returnPickupAddress'] as String?,
         returnPickupLat: (json['returnPickupLat'] as num?)?.toDouble(),
         returnPickupLng: (json['returnPickupLng'] as num?)?.toDouble(),

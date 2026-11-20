@@ -25,7 +25,7 @@ export interface RouteCalculationResult {
   estimatedMinutes: number;
   polyline: LatLngPoint[];
   alternatives?: RouteAlternative[];
-  source: 'osrm' | 'haversine';
+  source: 'google' | 'haversine';
 }
 
 export interface PlaceSuggestion {
@@ -36,7 +36,7 @@ export interface PlaceSuggestion {
   address: string;
   lat: number;
   lng: number;
-  source: 'catalog' | 'restaurant' | 'osm';
+  source: 'catalog' | 'restaurant' | 'google';
 }
 
 export interface NearbyDriverResult {
@@ -208,7 +208,51 @@ function buildRoadCorridorPolyline(
 }
 
 /**
- * Computes road distance, ETA, and polyline using OSRM with Redis caching and multi-segment road fallback.
+ * Decodes a Google Maps encoded polyline string (precision 1e-5) into LatLng points.
+ */
+export function decodeGooglePolyline(encoded: string): LatLngPoint[] {
+  const points: LatLngPoint[] = [];
+  if (!encoded) return points;
+  let index = 0;
+  let lat = 0;
+  let lng = 0;
+
+  while (index < encoded.length) {
+    let shift = 0;
+    let result = 0;
+    let byte = 0;
+    do {
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20 && index < encoded.length);
+    const dLat = (result & 1) !== 0 ? ~(result >> 1) : result >> 1;
+    lat += dLat;
+
+    shift = 0;
+    result = 0;
+    do {
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20 && index < encoded.length);
+    const dLng = (result & 1) !== 0 ? ~(result >> 1) : result >> 1;
+    lng += dLng;
+
+    points.push({ lat: lat / 1e5, lng: lng / 1e5 });
+  }
+  return points;
+}
+
+function parseGoogleDurationSeconds(durationStr?: string): number {
+  if (!durationStr) return 0;
+  const match = /^(\d+(?:\.\d+)?)s$/.exec(durationStr.trim());
+  return match ? Math.round(Number(match[1])) : 0;
+}
+
+/**
+ * Computes road distance, ETA, and polyline using Google Maps Routes API v2 with Redis caching
+ * and multi-segment road corridor fallback when offline or unconfigured.
  */
 export async function computeRoute(
   originLat: number,
@@ -231,7 +275,7 @@ export async function computeRoute(
     };
   }
 
-  const cacheKey = `route:v2:${originLat.toFixed(4)},${originLng.toFixed(4)}:${destLat.toFixed(4)},${destLng.toFixed(4)}`;
+  const cacheKey = `route:v3:google:${originLat.toFixed(4)},${originLng.toFixed(4)}:${destLat.toFixed(4)},${destLng.toFixed(4)}`;
   const redis = getRedis();
   if (redis) {
     try {
@@ -244,60 +288,71 @@ export async function computeRoute(
     }
   }
 
-  const osrmEndpoints = [
-    `${env.osrmBaseUrl}/route/v1/driving/${originLng},${originLat};${destLng},${destLat}?alternatives=true&overview=full&geometries=geojson`,
-    `https://routing.openstreetmap.de/routed-car/route/v1/driving/${originLng},${originLat};${destLng},${destLat}?alternatives=true&overview=full&geometries=geojson`,
-  ];
-
-  for (const url of osrmEndpoints) {
+  if (env.googleMapsApiKey) {
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 4500);
-      const resp = await fetch(url, {
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      const resp = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
+        method: 'POST',
         signal: controller.signal,
         headers: {
-          'User-Agent': 'GoDude-SriLanka-Platform/1.0 (https://api.godude.rodeo)',
-          Accept: 'application/json',
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': env.googleMapsApiKey,
+          'X-Goog-FieldMask':
+            'routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline',
         },
+        body: JSON.stringify({
+          origin: {
+            location: { latLng: { latitude: originLat, longitude: originLng } },
+          },
+          destination: {
+            location: { latLng: { latitude: destLat, longitude: destLng } },
+          },
+          travelMode: 'DRIVE',
+          routingPreference: 'TRAFFIC_AWARE',
+          computeAlternativeRoutes: true,
+        }),
       });
       clearTimeout(timeout);
 
       if (resp.ok) {
         const data = (await resp.json()) as {
-          code?: string;
           routes?: Array<{
-            distance: number;
-            duration: number;
-            geometry?: { coordinates?: Array<[number, number]> };
+            distanceMeters?: number;
+            duration?: string;
+            polyline?: { encodedPolyline?: string };
           }>;
         };
         const route = data.routes?.[0];
-        if (data.code === 'Ok' && route && route.distance > 0) {
-          const mapRoute = (r: {
-            distance: number;
-            duration: number;
-            geometry?: { coordinates?: Array<[number, number]> };
+        if (route && (route.distanceMeters ?? 0) > 0) {
+          const mapGoogleRoute = (r: {
+            distanceMeters?: number;
+            duration?: string;
+            polyline?: { encodedPolyline?: string };
           }): RouteAlternative => {
-            const coords = r.geometry?.coordinates ?? [];
-            const poly = coords.map(([lng, lat]) => ({ lat, lng }));
+            const poly = decodeGooglePolyline(r.polyline?.encodedPolyline ?? '');
+            const durationSec = parseGoogleDurationSeconds(r.duration);
             return {
-              distanceKm: Math.max(0.5, Number((r.distance / 1000).toFixed(2))),
-              estimatedMinutes: Math.max(3, Math.round(r.duration / 60) + 2),
+              distanceKm: Math.max(
+                0.5,
+                Number(((r.distanceMeters ?? 0) / 1000).toFixed(2))
+              ),
+              estimatedMinutes: Math.max(3, Math.round(durationSec / 60) + 2),
               polyline:
-                  poly.length >= 2
-                    ? poly
-                    : buildRoadCorridorPolyline(originLat, originLng, destLat, destLng),
+                poly.length >= 2
+                  ? poly
+                  : buildRoadCorridorPolyline(originLat, originLng, destLat, destLng),
             };
           };
 
-          const primary = mapRoute(route);
-          const alternatives = (data.routes ?? []).slice(1, 3).map(mapRoute);
+          const primary = mapGoogleRoute(route);
+          const alternatives = (data.routes ?? []).slice(1, 3).map(mapGoogleRoute);
           const result: RouteCalculationResult = {
             distanceKm: primary.distanceKm,
             estimatedMinutes: primary.estimatedMinutes,
             polyline: primary.polyline,
             alternatives,
-            source: 'osrm',
+            source: 'google',
           };
 
           if (redis) {
@@ -307,7 +362,7 @@ export async function computeRoute(
         }
       }
     } catch {
-      // Try next OSRM endpoint
+      // Fall back to urban road corridor estimate below
     }
   }
 
@@ -325,7 +380,7 @@ export async function computeRoute(
 }
 
 /**
- * Searches Sri Lanka locations across locations_catalog, open restaurants, and OpenStreetMap Nominatim.
+ * Searches Sri Lanka locations across locations_catalog, approved restaurants, and Google Places API.
  */
 export async function searchSriLankaLocations(rawQuery: string): Promise<PlaceSuggestion[]> {
   const q = rawQuery.trim();
@@ -379,8 +434,8 @@ export async function searchSriLankaLocations(rawQuery: string): Promise<PlaceSu
     }>(
       `SELECT id, name, city, address, lat, lng
        FROM restaurants
-       WHERE is_open = TRUE AND (name ILIKE $1 OR address ILIKE $1 OR city ILIKE $1)
-       ORDER BY rating DESC
+       WHERE approval_status = 'approved' AND (name ILIKE $1 OR address ILIKE $1 OR city ILIKE $1)
+       ORDER BY is_open DESC, rating DESC
        LIMIT 5`,
       [pattern]
     ),
@@ -409,61 +464,61 @@ export async function searchSriLankaLocations(rawQuery: string): Promise<PlaceSu
     })),
   ];
 
-  if (q.length >= 3 && results.length < 6) {
+  if (q.length >= 2 && results.length < 8 && env.googleMapsApiKey) {
     try {
-      const osmUrl = `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=lk&limit=5&addressdetails=1&q=${encodeURIComponent(q)}`;
+      const searchQ = q.toLowerCase().includes('sri lanka') ? q : `${q}, Sri Lanka`;
+      const placesUrl = `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${encodeURIComponent(
+        searchQ
+      )}&region=lk&key=${encodeURIComponent(env.googleMapsApiKey)}`;
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 2500);
-      const resp = await fetch(osmUrl, {
+      const timeout = setTimeout(() => controller.abort(), 3500);
+      const resp = await fetch(placesUrl, {
         signal: controller.signal,
-        headers: {
-          'User-Agent': 'GoDude-SriLanka-Platform/1.0 (https://api.godude.rodeo)',
-          Accept: 'application/json',
-        },
+        headers: { Accept: 'application/json' },
       });
       clearTimeout(timeout);
       if (resp.ok) {
-        const osmItems = (await resp.json()) as Array<{
-          place_id?: number | string;
-          display_name?: string;
-          name?: string;
-          lat?: string;
-          lon?: string;
-          address?: {
-            city?: string;
-            town?: string;
-            suburb?: string;
-            village?: string;
-            state_district?: string;
-          };
-        }>;
-        for (const item of osmItems) {
-          const lat = Number(item.lat);
-          const lng = Number(item.lon);
-          if (Number.isNaN(lat) || Number.isNaN(lng)) continue;
-          const display = item.display_name ?? q;
-          const shortName = item.name?.trim() || display.split(',')[0].trim();
-          const city =
-            item.address?.city ||
-            item.address?.town ||
-            item.address?.state_district ||
-            item.address?.village ||
-            'Sri Lanka';
-          const area = item.address?.suburb || city;
-          results.push({
-            id: `osm-${item.place_id ?? `${lat.toFixed(4)}-${lng.toFixed(4)}`}`,
-            name: shortName,
-            area,
-            city,
-            address: display,
-            lat,
-            lng,
-            source: 'osm',
-          });
+        const data = (await resp.json()) as {
+          status?: string;
+          results?: Array<{
+            place_id?: string;
+            name?: string;
+            formatted_address?: string;
+            geometry?: { location?: { lat?: number; lng?: number } };
+          }>;
+        };
+        if (data.status === 'OK' || data.status === 'ZERO_RESULTS') {
+          const seenNames = new Set(results.map((r) => r.name.toLowerCase()));
+          for (const item of (data.results ?? []).slice(0, 6)) {
+            const lat = Number(item.geometry?.location?.lat);
+            const lng = Number(item.geometry?.location?.lng);
+            if (!isValidGpsCoordinates(lat, lng)) continue;
+            const formatted = item.formatted_address?.trim() || item.name?.trim() || q;
+            const shortName = item.name?.trim() || formatted.split(',')[0].trim();
+            if (seenNames.has(shortName.toLowerCase())) continue;
+            seenNames.add(shortName.toLowerCase());
+            const parts = formatted
+              .split(',')
+              .map((p) => p.trim())
+              .filter(Boolean);
+            const city =
+              parts.length >= 2 ? parts[parts.length - 2].replace(/\d+/g, '').trim() || 'Sri Lanka' : 'Sri Lanka';
+            const area = parts.length >= 3 ? parts[parts.length - 3] : city;
+            results.push({
+              id: `gplace-${item.place_id ?? `${lat.toFixed(4)}-${lng.toFixed(4)}`}`,
+              name: shortName,
+              area: area || city,
+              city: city || 'Sri Lanka',
+              address: formatted,
+              lat,
+              lng,
+              source: 'google',
+            });
+          }
         }
       }
     } catch {
-      // Nominatim optional enrichment; local catalog results still returned
+      // Google Places optional enrichment; local catalog results still returned
     }
   }
 
@@ -471,7 +526,7 @@ export async function searchSriLankaLocations(rawQuery: string): Promise<PlaceSu
 }
 
 /**
- * Reverse-geocodes coordinates in Sri Lanka to a formatted street/area address.
+ * Reverse-geocodes coordinates in Sri Lanka using Google Maps Geocoding API + catalog fallback.
  */
 export async function reverseGeocodeSriLanka(
   lat: number,
@@ -499,7 +554,7 @@ export async function reverseGeocodeSriLanka(
   );
 
   const nearest = nearestRes.rows[0];
-  if (nearest && Number(nearest.dist_m) <= 350) {
+  if (nearest && Number(nearest.dist_m) <= 250) {
     return {
       id: nearest.id,
       name: nearest.name,
@@ -512,57 +567,66 @@ export async function reverseGeocodeSriLanka(
     };
   }
 
-  try {
-    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&addressdetails=1`;
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2500);
-    const resp = await fetch(url, {
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'GoDude-SriLanka-Platform/1.0 (https://api.godude.rodeo)',
-        Accept: 'application/json',
-      },
-    });
-    clearTimeout(timeout);
-    if (resp.ok) {
-      const data = (await resp.json()) as {
-        name?: string;
-        display_name?: string;
-        address?: {
-          road?: string;
-          suburb?: string;
-          city?: string;
-          town?: string;
-          village?: string;
-          state_district?: string;
+  if (env.googleMapsApiKey) {
+    try {
+      const url = `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&key=${encodeURIComponent(
+        env.googleMapsApiKey
+      )}`;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 3500);
+      const resp = await fetch(url, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      clearTimeout(timeout);
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          status?: string;
+          results?: Array<{
+            formatted_address?: string;
+            address_components?: Array<{
+              long_name?: string;
+              types?: string[];
+            }>;
+          }>;
         };
-      };
-      if (data.display_name) {
-        const city =
-          data.address?.city ||
-          data.address?.town ||
-          data.address?.state_district ||
-          nearest?.city ||
-          'Colombo';
-        const area = data.address?.suburb || data.address?.road || nearest?.area || city;
-        const name =
-          data.name?.trim() ||
-          data.address?.road ||
-          data.display_name.split(',')[0].trim();
-        return {
-          id: `pin-${lat.toFixed(5)}-${lng.toFixed(5)}`,
-          name,
-          area,
-          city,
-          address: data.display_name,
-          lat,
-          lng,
-          source: 'osm',
-        };
+        const first = data.results?.[0];
+        if (data.status === 'OK' && first?.formatted_address) {
+          const comps = first.address_components ?? [];
+          const findComp = (type: string) =>
+            comps.find((c) => c.types?.includes(type))?.long_name?.trim();
+          const city =
+            findComp('locality') ||
+            findComp('administrative_area_level_2') ||
+            nearest?.city ||
+            'Colombo';
+          const area =
+            findComp('sublocality_level_1') ||
+            findComp('sublocality') ||
+            findComp('neighborhood') ||
+            findComp('route') ||
+            nearest?.area ||
+            city;
+          const shortName =
+            findComp('premise') ||
+            findComp('point_of_interest') ||
+            findComp('route') ||
+            first.formatted_address.split(',')[0].trim();
+          return {
+            id: `gpin-${lat.toFixed(5)}-${lng.toFixed(5)}`,
+            name: shortName,
+            area,
+            city,
+            address: first.formatted_address,
+            lat,
+            lng,
+            source: 'google',
+          };
+        }
       }
+    } catch {
+      // Fall back to nearest hub description below
     }
-  } catch {
-    // Fall back to nearest hub description below
   }
 
   const fallbackCity = nearest?.city ?? 'Colombo';

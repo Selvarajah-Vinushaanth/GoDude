@@ -42,7 +42,7 @@ export const env = {
   textLkTimeoutMs: Math.max(2000, Number(process.env.TEXTLK_SMS_TIMEOUT_MS ?? 8000)),
   otpResendCooldownSeconds: Math.max(0, Number(process.env.OTP_RESEND_COOLDOWN_SECONDS ?? 30)),
   otpMaxPerHour: Math.max(1, Number(process.env.OTP_MAX_PER_HOUR ?? 10)),
-  osrmBaseUrl: (process.env.OSRM_BASE_URL ?? 'https://router.project-osrm.org').replace(/\/$/, ''),
+  googleMapsApiKey: (process.env.GOOGLE_MAPS_API_KEY ?? '').trim(),
   corsOrigins: process.env.CORS_ORIGINS ?? '*',
   payhereMerchantId: process.env.PAYHERE_MERCHANT_ID ?? '',
   payhereMerchantSecret: process.env.PAYHERE_MERCHANT_SECRET ?? '',

@@ -83,6 +83,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
   List<CharityOrganization> _charities = [];
   List<PromotionalOffer> _offers = [];
   List<BusinessMembershipPlan> _membershipPlans = [];
+  double _savingsPct = 10.0;
 
   // User State loaded from PostgreSQL
   CustomerProfile? _profile;
@@ -154,6 +155,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
           _charities = boot.charities;
           _offers = boot.offers;
           _membershipPlans = boot.membershipPlans;
+          _savingsPct = boot.savingsPct;
         });
       }
     } catch (e) {
@@ -193,6 +195,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
         _charities = boot.charities;
         _offers = boot.offers;
         _membershipPlans = boot.membershipPlans;
+        _savingsPct = boot.savingsPct;
         if (_appliedOffer != null &&
             !_offers.any((o) => o.id == _appliedOffer!.id)) {
           _appliedOffer = null;
@@ -339,8 +342,11 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
           unawaited(_syncBookingsFromServer());
         }
       },
-      onCatalogUpdated: (_) {
-        unawaited(_refreshCatalog());
+      onCatalogUpdated: (event) {
+        _handleRealtimeCatalogEvent(event);
+      },
+      onRestaurantAvailabilityUpdated: (event) {
+        _handleRealtimeCatalogEvent(event);
       },
       onBookingDriverRequested: (requested) {
         final bookingId = requested['bookingId'] as String?;
@@ -483,6 +489,63 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
     } catch (_) {}
   }
 
+  void _handleRealtimeCatalogEvent(Map<String, dynamic> event) {
+    if (mounted && event.isNotEmpty) {
+      final restRaw = event['restaurant'];
+      if (restRaw is Map) {
+        try {
+          final updated = Restaurant.fromJson(
+            Map<String, dynamic>.from(restRaw),
+          );
+          setState(() {
+            final idx = _restaurants.indexWhere((r) => r.id == updated.id);
+            if (idx >= 0) {
+              _restaurants[idx] = updated;
+            } else {
+              _restaurants = [updated, ..._restaurants];
+            }
+          });
+        } catch (_) {}
+      } else if (event['restaurantId'] is String && event['isOpen'] is bool) {
+        final targetId = event['restaurantId'] as String;
+        final nextOpen = event['isOpen'] as bool;
+        setState(() {
+          _restaurants = _restaurants.map((r) {
+            if (r.id != targetId) return r;
+            return Restaurant(
+              id: r.id,
+              name: r.name,
+              tagline: r.tagline,
+              city: r.city,
+              address: r.address,
+              lat: r.lat,
+              lng: r.lng,
+              rating: r.rating,
+              reviewCount: r.reviewCount,
+              deliveryTimeMins: r.deliveryTimeMins,
+              deliveryFeeLKR: r.deliveryFeeLKR,
+              distanceKm: r.distanceKm,
+              isOpen: nextOpen,
+              storeStatus:
+                  event['storeStatus'] as String? ?? (nextOpen ? 'OPEN' : 'CLOSED'),
+              approvalStatus:
+                  event['approvalStatus'] as String? ?? r.approvalStatus,
+              deliveryRadiusKm: r.deliveryRadiusKm,
+              minOrderLKR: r.minOrderLKR,
+              prepTimeMins: r.prepTimeMins,
+              contactPhone: r.contactPhone,
+              featuredPromo: r.featuredPromo,
+              cuisineTags: r.cuisineTags,
+              bannerColor: r.bannerColor,
+              illustrationType: r.illustrationType,
+            );
+          }).toList();
+        });
+      }
+    }
+    unawaited(_refreshCatalog());
+  }
+
   Future<void> _refreshCatalog() async {
     try {
       final boot = await _apiClient.fetchBootstrap();
@@ -495,6 +558,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
         _charities = boot.charities;
         _offers = boot.offers;
         _membershipPlans = boot.membershipPlans;
+        _savingsPct = boot.savingsPct;
       });
     } catch (_) {}
   }
@@ -1144,6 +1208,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
         onBackHome: () =>
             setState(() => _activeService = ActiveServiceView.none),
         onGoToActivity: () => _handleNavigateMainTab(MainTab.activity),
+        savingsPct: _savingsPct,
       );
     }
 
@@ -1163,6 +1228,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
         activeRide: activeRide,
         profile: profile,
         initialRebookParcel: _rebookParcelSeed,
+        savingsPct: _savingsPct,
         onBookingCreated: (booking) {
           setState(() {
             _rebookParcelSeed = null;
@@ -1208,6 +1274,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
         },
         onBackHome: () =>
             setState(() => _activeService = ActiveServiceView.none),
+        savingsPct: _savingsPct,
       );
     }
 
@@ -1288,6 +1355,12 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
             });
           },
           onRefreshBookings: _syncBookingsFromServer,
+          onOrderCreated: (created) {
+            setState(() => _upsertBooking(created));
+            _socketService.subscribeToBooking(created.id);
+            _refreshSavingsAndProfile();
+            _showToast('${created.serviceType} ${created.id} placed!');
+          },
           onBookNewService: (srv) => _handleOpenService(srv),
         );
       case MainTab.offers:

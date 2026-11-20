@@ -38,6 +38,7 @@ class FoodsView extends StatefulWidget {
   }) onPlaceFoodOrder;
   final VoidCallback onBackHome;
   final VoidCallback onGoToActivity;
+  final double savingsPct;
 
   const FoodsView({
     super.key,
@@ -61,6 +62,7 @@ class FoodsView extends StatefulWidget {
     required this.onPlaceFoodOrder,
     required this.onBackHome,
     required this.onGoToActivity,
+    this.savingsPct = 10.0,
   });
 
   @override
@@ -135,6 +137,45 @@ class _FoodsViewState extends State<FoodsView> {
     }
   }
 
+  @override
+  void didUpdateWidget(covariant FoodsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.restaurants != oldWidget.restaurants &&
+        _discoveredRestaurants != null) {
+      final latestById = {for (final r in widget.restaurants) r.id: r};
+      final merged = _discoveredRestaurants!.map((d) {
+        final fresh = latestById[d.id];
+        if (fresh == null) return d;
+        return Restaurant(
+          id: d.id,
+          name: fresh.name,
+          tagline: fresh.tagline,
+          city: fresh.city,
+          address: fresh.address,
+          lat: fresh.lat,
+          lng: fresh.lng,
+          rating: fresh.rating,
+          reviewCount: fresh.reviewCount,
+          deliveryTimeMins: d.deliveryTimeMins,
+          deliveryFeeLKR: d.deliveryFeeLKR,
+          distanceKm: d.distanceKm,
+          isOpen: fresh.isOpen,
+          storeStatus: fresh.storeStatus,
+          approvalStatus: fresh.approvalStatus,
+          deliveryRadiusKm: fresh.deliveryRadiusKm,
+          minOrderLKR: fresh.minOrderLKR,
+          prepTimeMins: fresh.prepTimeMins,
+          contactPhone: fresh.contactPhone,
+          featuredPromo: fresh.featuredPromo,
+          cuisineTags: fresh.cuisineTags,
+          bannerColor: fresh.bannerColor,
+          illustrationType: fresh.illustrationType,
+        );
+      }).toList();
+      _discoveredRestaurants = merged;
+    }
+  }
+
   String _sortKeyForApi(RestaurantSortOption sort) {
     switch (sort) {
       case RestaurantSortOption.rating:
@@ -179,6 +220,7 @@ class _FoodsViewState extends State<FoodsView> {
         lat: _activeDeliveryLat,
         lng: _activeDeliveryLng,
         sortBy: _sortKeyForApi(_sortBy),
+        includeClosed: true,
       );
       if (!mounted) return;
       setState(() {
@@ -271,6 +313,7 @@ class _FoodsViewState extends State<FoodsView> {
         widget.cart,
         _deliveryFeeLKR,
         widget.appliedOffer,
+        widget.savingsPct,
       );
 
   int get _effectiveSubtotalLKR =>
@@ -672,10 +715,10 @@ class _FoodsViewState extends State<FoodsView> {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          const Column(
+                          Column(
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
-                              Text(
+                              const Text(
                                 'GO DUDE Foods',
                                 style: TextStyle(
                                   color: AppTheme.foodYellow,
@@ -684,8 +727,8 @@ class _FoodsViewState extends State<FoodsView> {
                                 ),
                               ),
                               Text(
-                                'Fresh · +10% Auto Savings',
-                                style: TextStyle(
+                                'Fresh · +${widget.savingsPct.round()}% Delivery Savings',
+                                style: const TextStyle(
                                   color: Color(0xFFD1FAE5),
                                   fontSize: 10,
                                   fontWeight: FontWeight.bold,
@@ -1727,7 +1770,7 @@ class _FoodsViewState extends State<FoodsView> {
                             ),
                           ),
                           Text(
-                            'Earns +LKR ${_cartTotals.savingsAllocationLKR} 10% Savings Credit',
+                            'Earns +LKR $_effectiveSavingsLKR ${widget.savingsPct.round()}% Savings Credit',
                             style: const TextStyle(
                               color: Color(0xFFA7F3D0),
                               fontSize: 10,
@@ -2686,7 +2729,7 @@ class _FoodsViewState extends State<FoodsView> {
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              '+10% Savings Credit (10% of Delivery Fee): LKR $_effectiveSavingsLKR will be credited to your Savings Wallet.',
+                              '+${widget.savingsPct.round()}% Savings Credit (${widget.savingsPct.round()}% of Delivery Fee): LKR $_effectiveSavingsLKR will be credited to your Savings Wallet.',
                               style: const TextStyle(
                                 fontSize: 10,
                                 color: Color(0xFF7C2D12),
@@ -2913,7 +2956,7 @@ class _FoodsViewState extends State<FoodsView> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      '+LKR ${r.savingsEarnedLKR} Credited to 10% Savings Wallet',
+                      '+LKR ${r.savingsEarnedLKR} Credited to Savings Wallet (${widget.savingsPct.round()}% of Delivery Fee)',
                       style: const TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,

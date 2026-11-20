@@ -44,6 +44,7 @@ export interface ParcelConfigRow {
   otp_ttl_minutes: number;
   max_otp_attempts: number;
   enforce_service_zones: boolean;
+  savings_pct?: string | number;
 }
 
 export interface ExtendedVehicleTierRow extends VehicleTierRow {
@@ -394,7 +395,8 @@ export function calculateVehicleParcelPricing(params: {
   const commissionPct = Math.max(0, Math.min(40, Number(cfg.platform_commission_pct)));
   const platformCommissionLKR = Math.round((totalFareLKR * commissionPct) / 100);
   const riderEarningsLKR = Math.max(0, totalFareLKR - platformCommissionLKR);
-  const savings = calculateSavingsAllocation(totalFareLKR);
+  const savingsPct = Math.max(0, Math.min(100, Number(cfg.savings_pct ?? 10)));
+  const savings = calculateSavingsAllocation(totalFareLKR, savingsPct);
 
   return {
     baseFareLKR,
@@ -435,7 +437,7 @@ async function resolvePromoOffer(
 export async function estimateParcelDelivery(input: ParcelEstimateInput): Promise<{
   distanceKm: number;
   estimatedMinutes: number;
-  routeSource: 'osrm' | 'haversine';
+  routeSource: 'google' | 'haversine';
   polyline: Array<{ lat: number; lng: number }>;
   estimates: ParcelVehicleEstimate[];
   selectedEstimate: ParcelVehicleEstimate | null;
@@ -696,9 +698,9 @@ export async function createParcelBooking(params: {
         JSON.stringify(route.polyline),
         pricing.baseFareLKR + pricing.distanceChargeLKR,
         pricing.parcelHandlingFeeLKR +
-          pricing.weightSurchargeLKR +
-          pricing.fragileSurchargeLKR +
-          pricing.extraParcelFeeLKR,
+        pricing.weightSurchargeLKR +
+        pricing.fragileSurchargeLKR +
+        pricing.extraParcelFeeLKR,
         pricing.weightSurchargeLKR + pricing.fragileSurchargeLKR + pricing.extraParcelFeeLKR,
         pricing.discountLKR,
         pricing.totalFareLKR,
@@ -977,7 +979,7 @@ export async function confirmParcelPickup(params: {
     throw new Error(result.otpError);
   }
   const updated = result.row;
-  await releaseDriversToPool([updated.driver_id]).catch(() => {});
+  await releaseDriversToPool([updated.driver_id]).catch(() => { });
 
   const apiBooking = (await getBookingByIdForApi(updated.id))!;
   const io = getSocketIo();
@@ -1197,12 +1199,20 @@ async function completeParcelDeliveryInner(params: {
 
     if (b.savings_earned_lkr > 0) {
       const savId = `SAV-${crypto.randomInt(100000, 999999)}`;
+      const savingsPct = Math.max(0, Math.min(100, Number(cfg.savings_pct ?? 10)));
       await client.query(
         `INSERT INTO savings_transactions (
           id, user_id, type, title, reference_id, eligible_base_amount_lkr, amount_lkr, status
         ) VALUES ($1, $2, 'credit_ride', $3, $4, $5, $6, 'Completed')
         ON CONFLICT (reference_id, type, user_id) DO NOTHING`,
-        [savId, b.customer_id, '10% Savings · Parcel Delivery', b.id, b.total_paid_lkr, b.savings_earned_lkr]
+        [
+          savId,
+          b.customer_id,
+          `${savingsPct}% Savings · Parcel Delivery`,
+          b.id,
+          b.total_paid_lkr,
+          b.savings_earned_lkr,
+        ]
       );
     }
 
@@ -1235,7 +1245,7 @@ export async function completeParcelDelivery(params: {
   }
   const completed = result.completed;
 
-  await releaseDriversToPool([completed.driver_id]).catch(() => {});
+  await releaseDriversToPool([completed.driver_id]).catch(() => { });
 
   const apiBooking = (await getBookingByIdForApi(completed.id))!;
   const io = getSocketIo();
@@ -1324,7 +1334,7 @@ export async function markParcelDeliveryFailed(params: {
   });
 
   if (!params.initiateReturn) {
-    await releaseDriversToPool([row.driver_id]).catch(() => {});
+    await releaseDriversToPool([row.driver_id]).catch(() => { });
   }
 
   const apiBooking = (await getBookingByIdForApi(row.id))!;
@@ -1396,7 +1406,7 @@ export async function completeParcelReturn(params: {
     return b;
   });
 
-  await releaseDriversToPool([row.driver_id]).catch(() => {});
+  await releaseDriversToPool([row.driver_id]).catch(() => { });
   const apiBooking = (await getBookingByIdForApi(row.id))!;
   getSocketIo()?.to(`booking:${row.id}`).emit('booking:status:updated', apiBooking);
   getSocketIo()?.to(`user:${row.customer_id}`).emit('booking:status:updated', apiBooking);

@@ -21,13 +21,17 @@ export interface PromoOfferRow {
   valid_until: string;
 }
 
-export function calculateSavingsAllocation(eligibleAmountLKR: number): {
+export function calculateSavingsAllocation(
+  eligibleAmountLKR: number,
+  savingsPct = 10
+): {
   eligibleAmountLKR: number;
   savingsCreditLKR: number;
   remainingSettlementLKR: number;
 } {
   const cleanEligible = Math.max(0, Math.round(eligibleAmountLKR));
-  const savingsCreditLKR = Math.round(cleanEligible * 0.1);
+  const cleanPct = Math.max(0, Math.min(100, Number.isFinite(savingsPct) ? savingsPct : 10));
+  const savingsCreditLKR = Math.round(cleanEligible * (cleanPct / 100));
   return {
     eligibleAmountLKR: cleanEligible,
     savingsCreditLKR,
@@ -61,19 +65,23 @@ export function calculateReturnTripFare(
   vehicle: VehicleTierRow,
   outboundDistanceKm: number,
   returnDistanceKm: number,
-  promoOffer?: PromoOfferRow | null
+  promoOffer?: PromoOfferRow | null,
+  waitMinutes = 0,
+  savingsPct = 10
 ) {
-  const outboundLeg = calculatePointToPointFare(vehicle, outboundDistanceKm, false, null);
-  const returnLeg = calculatePointToPointFare(vehicle, returnDistanceKm, false, null);
+  const outboundLeg = calculatePointToPointFare(vehicle, outboundDistanceKm, false, null, savingsPct);
+  const returnLeg = calculatePointToPointFare(vehicle, returnDistanceKm, false, null, savingsPct);
   const totalDistanceKm = Number(
     (Math.max(0.5, outboundDistanceKm) + Math.max(0.5, returnDistanceKm)).toFixed(2)
   );
+  const cleanWaitMinutes = Math.max(0, Math.round(waitMinutes));
+  const waitFeeLKR = cleanWaitMinutes * Math.max(0, Number(vehicle.per_min_wait_lkr ?? 0));
   const baseFareLKR = outboundLeg.baseFareLKR + returnLeg.baseFareLKR;
   const distanceChargeLKR = outboundLeg.distanceChargeLKR + returnLeg.distanceChargeLKR;
-  const subtotalLKR = outboundLeg.subtotalLKR + returnLeg.subtotalLKR;
+  const subtotalLKR = outboundLeg.subtotalLKR + returnLeg.subtotalLKR + waitFeeLKR;
   const discountLKR = calculatePromoDiscount(subtotalLKR, promoOffer);
   const totalFareLKR = Math.max(0, subtotalLKR - discountLKR);
-  const savings = calculateSavingsAllocation(totalFareLKR);
+  const savings = calculateSavingsAllocation(totalFareLKR, savingsPct);
 
   return {
     outboundDistanceKm: Number(Math.max(0.5, outboundDistanceKm).toFixed(2)),
@@ -81,6 +89,8 @@ export function calculateReturnTripFare(
     totalDistanceKm,
     outboundFareLKR: outboundLeg.subtotalLKR,
     returnFareLKR: returnLeg.subtotalLKR,
+    waitMinutes: cleanWaitMinutes,
+    waitFeeLKR,
     baseFareLKR,
     distanceChargeLKR,
     parcelHandlingFeeLKR: 0,
@@ -95,7 +105,8 @@ export function calculatePointToPointFare(
   vehicle: VehicleTierRow,
   distanceKm: number,
   isParcelDelivery: boolean,
-  promoOffer?: PromoOfferRow | null
+  promoOffer?: PromoOfferRow | null,
+  savingsPct = 10
 ) {
   const surge = Number(vehicle.surge_multiplier ?? 1);
   const baseFareLKR = Math.round(vehicle.base_fare_lkr * surge);
@@ -107,7 +118,7 @@ export function calculatePointToPointFare(
   const discountLKR = calculatePromoDiscount(grossRideFare, promoOffer);
   const netRideFare = Math.max(0, grossRideFare - discountLKR);
   const totalFareLKR = netRideFare + parcelHandlingFeeLKR;
-  const savings = calculateSavingsAllocation(netRideFare);
+  const savings = calculateSavingsAllocation(netRideFare, savingsPct);
 
   return {
     baseFareLKR,
@@ -123,7 +134,8 @@ export function calculatePointToPointFare(
 export function calculateFlexibleRideFare(
   vehicle: VehicleTierRow,
   travelledKm: number,
-  elapsedSeconds: number
+  elapsedSeconds: number,
+  savingsPct = 10
 ) {
   const surge = Number(vehicle.surge_multiplier ?? 1);
   const baseFareLKR = Math.round(vehicle.base_fare_lkr * surge);
@@ -131,7 +143,7 @@ export function calculateFlexibleRideFare(
   const elapsedMinutes = Math.floor(Math.max(0, elapsedSeconds) / 60);
   const timeChargeLKR = elapsedMinutes * vehicle.per_min_wait_lkr;
   const runningTotalLKR = baseFareLKR + distanceFareLKR + timeChargeLKR;
-  const savings = calculateSavingsAllocation(runningTotalLKR);
+  const savings = calculateSavingsAllocation(runningTotalLKR, savingsPct);
 
   return {
     baseFareLKR,

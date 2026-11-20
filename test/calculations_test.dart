@@ -237,4 +237,34 @@ void main() {
     expect(promoFood.effectivePriceLKR, 1200);
     expect(calculateCustomizedFoodUnitPrice(promoFood, 'Large', [150]), 1650);
   });
+
+  test('Configurable savingsPct calculates food savings strictly from delivery fee without altering fees', () {
+    final s10 = calculateSavingsAllocation(300, savingsPct: 10);
+    expect(s10.savingsCreditLKR, 30);
+
+    final s15 = calculateSavingsAllocation(300, savingsPct: 15);
+    expect(s15.savingsCreditLKR, 45);
+
+    final cart = [
+      CartItem(
+        cartItemId: 'c-sav-1',
+        foodItem: sampleFoods[0],
+        restaurantId: 'r1',
+        restaurantName: 'Colombo Spice House',
+        quantity: 2,
+        portion: 'Regular',
+        spiceLevel: 'Medium Spicy',
+        selectedAddons: const [],
+        specialInstructions: '',
+        unitTotalLKR: 1000,
+      ),
+    ];
+
+    final totals = calculateCartTotals(cart, 300, null, 15.0);
+    expect(totals.foodSubtotalLKR, 2000);
+    expect(totals.deliveryFeeLKR, 300);
+    expect(totals.serviceFeeLKR, 0);
+    expect(totals.finalPayableLKR, 2300);
+    expect(totals.savingsAllocationLKR, 45);
+  });
 }

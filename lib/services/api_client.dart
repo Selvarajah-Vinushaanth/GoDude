@@ -144,6 +144,7 @@ class RideEstimateResponse {
 class SavingsSummaryResponse {
   final String currentYearMonth;
   final int totalBalanceLKR;
+  final int pendingBalanceLKR;
   final int currentMonthSavedLKR;
   final int totalWithdrawnLKR;
   final int totalDonatedLKR;
@@ -153,6 +154,7 @@ class SavingsSummaryResponse {
   const SavingsSummaryResponse({
     required this.currentYearMonth,
     required this.totalBalanceLKR,
+    this.pendingBalanceLKR = 0,
     required this.currentMonthSavedLKR,
     required this.totalWithdrawnLKR,
     required this.totalDonatedLKR,
@@ -165,6 +167,7 @@ class SavingsSummaryResponse {
     return SavingsSummaryResponse(
       currentYearMonth: json['currentYearMonth'] as String,
       totalBalanceLKR: (summary['totalBalanceLKR'] as num).toInt(),
+      pendingBalanceLKR: (summary['pendingBalanceLKR'] as num?)?.toInt() ?? 0,
       currentMonthSavedLKR: (summary['currentMonthSavedLKR'] as num).toInt(),
       totalWithdrawnLKR: (summary['totalWithdrawnLKR'] as num).toInt(),
       totalDonatedLKR: (summary['totalDonatedLKR'] as num).toInt(),
@@ -963,12 +966,24 @@ class ApiClient {
     return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
   }
 
+  Future<ActivityBooking> startReturnWaitTimer(String bookingId) async {
+    final res = await _request(
+      'POST',
+      '/api/driver/rides/$bookingId/start-wait',
+    );
+    return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
+  }
+
   Future<ActivityBooking> startReturnRide(String bookingId) async {
     final res = await _request(
       'POST',
       '/api/driver/rides/$bookingId/start-return',
     );
     return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
+  }
+
+  Future<Map<String, dynamic>> fetchDriverWallet() {
+    return _request('GET', '/api/driver/wallet');
   }
 
   Future<ActivityBooking> completeRide(

@@ -537,7 +537,7 @@ class _ActivityViewState extends State<ActivityView> {
                                                 ),
                                               ),
                                               Text(
-                                                '${b.returnMode == 'scheduled_return' ? 'Scheduled Return' : 'Wait & Return'} · Active Leg: ${b.currentLeg.toUpperCase()}${b.waitMinutes > 0 ? " · Wait ${b.waitMinutes}m (LKR ${formatLKR(b.waitFeeLKR)})" : ""}',
+                                                '${b.returnMode == 'scheduled_return' ? 'Scheduled Return' : 'Wait & Return'} · Active Leg: ${b.currentLeg.toUpperCase()}${b.waitSeconds > 0 ? " · Waited ${(b.waitSeconds ~/ 60)}m ${b.waitSeconds % 60}s (LKR ${formatLKR(b.waitFeeLKR)})" : b.status == 'Waiting for Return' && b.waitStartedAt != null ? " · Driver Waiting Timer Active (LKR ${b.perMinWaitLKR}/min)" : ""}',
                                                 style: const TextStyle(
                                                   fontSize: 10,
                                                   fontWeight: FontWeight.bold,

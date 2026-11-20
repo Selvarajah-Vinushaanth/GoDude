@@ -1265,6 +1265,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
         locationService: _locationService,
         activeRide: activeRide,
         profile: profile,
+        recentBookings: _bookings,
         initialRebookParcel: _rebookParcelSeed,
         savingsPct: _savingsPct,
         onBookingCreated: (booking) {
@@ -1442,6 +1443,8 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
           profile: profile,
           bookings: _bookings,
           transactions: _savingsTransactions,
+          onOpenSavings: () => _handleOpenService(ActiveServiceView.savings),
+          onOpenOffers: () => _handleNavigateMainTab(MainTab.offers),
           onUpdateProfile: (fullName, email) async {
             final updated = await _apiClient.updateProfile(
               fullName: fullName,

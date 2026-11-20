@@ -113,13 +113,250 @@ export async function recordBookingAuthorization(
   return state;
 }
 
+export async function settlePendingDriverSavingsDebt(
+  client: PoolClient,
+  driverId: string
+): Promise<{ recoveredLkr: number; settledBookings: string[] }> {
+  const dRes = await client.query<{
+    id: string;
+    wallet_balance_lkr: number;
+    pending_savings_debt_lkr: number;
+  }>(
+    `SELECT id, wallet_balance_lkr, pending_savings_debt_lkr
+     FROM drivers
+     WHERE id = $1
+     FOR UPDATE`,
+    [driverId]
+  );
+  const drv = dRes.rows[0];
+  if (!drv) return { recoveredLkr: 0, settledBookings: [] };
+
+  let available = Math.max(0, Number(drv.wallet_balance_lkr ?? 0));
+  let totalDebt = Math.max(0, Number(drv.pending_savings_debt_lkr ?? 0));
+  if (available <= 0 || totalDebt <= 0) {
+    return { recoveredLkr: 0, settledBookings: [] };
+  }
+
+  const pendingRes = await client.query<{
+    id: string;
+    booking_id: string | null;
+    shortfall_lkr: number;
+    requested_amount_lkr: number;
+  }>(
+    `SELECT id, booking_id, shortfall_lkr, requested_amount_lkr
+     FROM driver_wallet_transactions
+     WHERE driver_id = $1
+       AND tx_type = 'cash_savings_deduction'
+       AND status IN ('Pending Recovery', 'Partial')
+       AND shortfall_lkr > 0
+     ORDER BY created_at ASC
+     FOR UPDATE`,
+    [driverId]
+  );
+
+  let recoveredTotal = 0;
+  const settledBookings: string[] = [];
+
+  for (const row of pendingRes.rows) {
+    if (available <= 0) break;
+    const due = Math.max(0, Number(row.shortfall_lkr));
+    if (due <= 0) continue;
+
+    const recoverNow = Math.min(available, due);
+    const remainingShortfall = due - recoverNow;
+    const balBefore = available;
+    const balAfter = available - recoverNow;
+    available = balAfter;
+    totalDebt = Math.max(0, totalDebt - recoverNow);
+    recoveredTotal += recoverNow;
+
+    const nextRowStatus = remainingShortfall === 0 ? 'Completed' : 'Partial';
+    await client.query(
+      `UPDATE driver_wallet_transactions
+       SET shortfall_lkr = $2,
+           status = $3,
+           updated_at = NOW(),
+           note = COALESCE(note, '') || $4
+       WHERE id = $1`,
+      [
+        row.id,
+        remainingShortfall,
+        nextRowStatus,
+        ` | Recovered LKR ${recoverNow}`,
+      ]
+    );
+
+    const recTxId = `DW-REC-${crypto.randomInt(100000, 999999)}-${Date.now().toString().slice(-4)}`;
+    await client.query(
+      `INSERT INTO driver_wallet_transactions (
+         id, driver_id, booking_id, tx_type, amount_lkr,
+         requested_amount_lkr, shortfall_lkr, balance_before_lkr, balance_after_lkr,
+         payment_method, status, note
+       ) VALUES ($1, $2, $3, 'debt_recovery_deduction', $4, $5, $6, $7, $8, 'Wallet Recovery', 'Completed', $9)`,
+      [
+        recTxId,
+        driverId,
+        row.booking_id,
+        -recoverNow,
+        due,
+        remainingShortfall,
+        balBefore,
+        balAfter,
+        `Recovered cash savings shortfall for booking ${row.booking_id ?? row.id}`,
+      ]
+    );
+
+    if (remainingShortfall === 0 && row.booking_id) {
+      await client.query(
+        `UPDATE savings_transactions
+         SET status = 'Completed',
+             recipient_details = 'Cash savings contribution settled from rider wallet recovery'
+         WHERE reference_id = $1
+           AND type IN ('credit_order', 'credit_ride')
+           AND status = 'Pending'`,
+        [row.booking_id]
+      );
+      settledBookings.push(row.booking_id);
+    }
+  }
+
+  if (recoveredTotal > 0) {
+    await client.query(
+      `UPDATE drivers
+       SET wallet_balance_lkr = $2,
+           pending_savings_debt_lkr = $3,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [driverId, available, totalDebt]
+    );
+  }
+
+  return { recoveredLkr: recoveredTotal, settledBookings };
+}
+
+export async function adjustDriverWalletBalance(
+  client: PoolClient,
+  params: {
+    driverId: string;
+    bookingId?: string | null;
+    txType: 'earning_credit' | 'wallet_topup' | 'payout_withdrawal';
+    amountLkr: number;
+    paymentMethod: string;
+    note?: string;
+  }
+): Promise<{
+  applied: boolean;
+  walletBalanceLkr: number;
+  pendingSavingsDebtLkr: number;
+  recoveredDebtLkr: number;
+}> {
+  const delta = Math.round(params.amountLkr);
+  const dRes = await client.query<{
+    id: string;
+    wallet_balance_lkr: number;
+    pending_savings_debt_lkr: number;
+  }>(
+    `SELECT id, wallet_balance_lkr, pending_savings_debt_lkr
+     FROM drivers
+     WHERE id = $1
+     FOR UPDATE`,
+    [params.driverId]
+  );
+  const drv = dRes.rows[0];
+  if (!drv) {
+    throw new Error('Driver wallet not found.');
+  }
+
+  if (params.bookingId) {
+    const dupRes = await client.query<{ id: string }>(
+      `SELECT id
+       FROM driver_wallet_transactions
+       WHERE booking_id = $1 AND tx_type = $2 AND status != 'Reversed'
+       LIMIT 1`,
+      [params.bookingId, params.txType]
+    );
+    if (dupRes.rows[0]) {
+      return {
+        applied: false,
+        walletBalanceLkr: Number(drv.wallet_balance_lkr),
+        pendingSavingsDebtLkr: Number(drv.pending_savings_debt_lkr),
+        recoveredDebtLkr: 0,
+      };
+    }
+  }
+
+  const balBefore = Number(drv.wallet_balance_lkr ?? 0);
+  if (delta < 0 && balBefore + delta < 0) {
+    throw new Error(
+      `Insufficient rider wallet balance (available LKR ${balBefore}, requested LKR ${Math.abs(delta)}).`
+    );
+  }
+  const balAfter = balBefore + delta;
+
+  const txId = `DW-${crypto.randomInt(100000, 999999)}-${Date.now().toString().slice(-4)}`;
+  await client.query(
+    `INSERT INTO driver_wallet_transactions (
+       id, driver_id, booking_id, tx_type, amount_lkr,
+       requested_amount_lkr, shortfall_lkr, balance_before_lkr, balance_after_lkr,
+       payment_method, status, note
+     ) VALUES ($1, $2, $3, $4, $5, $6, 0, $7, $8, $9, 'Completed', $10)`,
+    [
+      txId,
+      params.driverId,
+      params.bookingId ?? null,
+      params.txType,
+      delta,
+      Math.abs(delta),
+      balBefore,
+      balAfter,
+      params.paymentMethod,
+      params.note ?? '',
+    ]
+  );
+
+  await client.query(
+    `UPDATE drivers
+     SET wallet_balance_lkr = $2, updated_at = NOW()
+     WHERE id = $1`,
+    [params.driverId, balAfter]
+  );
+
+  let recoveredDebtLkr = 0;
+  let finalBalance = balAfter;
+  let finalDebt = Number(drv.pending_savings_debt_lkr ?? 0);
+  if (delta > 0 && finalDebt > 0) {
+    const recovery = await settlePendingDriverSavingsDebt(client, params.driverId);
+    recoveredDebtLkr = recovery.recoveredLkr;
+    const latest = await client.query<{
+      wallet_balance_lkr: number;
+      pending_savings_debt_lkr: number;
+    }>(
+      `SELECT wallet_balance_lkr, pending_savings_debt_lkr FROM drivers WHERE id = $1`,
+      [params.driverId]
+    );
+    if (latest.rows[0]) {
+      finalBalance = Number(latest.rows[0].wallet_balance_lkr);
+      finalDebt = Number(latest.rows[0].pending_savings_debt_lkr);
+    }
+  }
+
+  return {
+    applied: true,
+    walletBalanceLkr: finalBalance,
+    pendingSavingsDebtLkr: finalDebt,
+    recoveredDebtLkr,
+  };
+}
+
 export async function captureBookingPayment(
   client: PoolClient,
   params: {
     bookingId: string;
     userId: string;
+    driverId?: string | null;
     paymentMethod: string;
     totalAmountLkr: number;
+    riderEarningsLkr?: number;
     serviceType: string;
     bookingTitle?: string;
     savingsEligibleAmountLkr?: number;
@@ -127,7 +364,49 @@ export async function captureBookingPayment(
     savingsPct?: number;
   }
 ): Promise<void> {
+  // Lock booking and inspect existing payment transaction to enforce strict idempotency
+  const bCheckRes = await client.query<{
+    status: string;
+    driver_id: string | null;
+    delivery_or_service_fee_lkr: number;
+    rider_earnings_lkr: number;
+    savings_earned_lkr: number;
+  }>(
+    `SELECT status, driver_id, delivery_or_service_fee_lkr, rider_earnings_lkr, savings_earned_lkr
+     FROM bookings
+     WHERE id = $1
+     FOR UPDATE`,
+    [params.bookingId]
+  );
+  const bRow = bCheckRes.rows[0];
+  if (bRow?.status === 'Cancelled' || bRow?.status === 'Returned to Sender') {
+    return;
+  }
+
+  const existingTxRes = await client.query<{
+    status: string;
+    captured_at: Date | null;
+  }>(
+    `SELECT status, captured_at
+     FROM payment_transactions
+     WHERE booking_id = $1
+     ORDER BY created_at DESC
+     LIMIT 1
+     FOR UPDATE`,
+    [params.bookingId]
+  );
+  const existingTx = existingTxRes.rows[0];
+  if (existingTx && (existingTx.status === 'refunded' || existingTx.status === 'voided')) {
+    return;
+  }
+
   const capturedAmount = Math.max(0, Math.round(params.totalAmountLkr));
+  const resolvedDriverId = params.driverId ?? bRow?.driver_id ?? null;
+  const resolvedRiderEarnings = Math.max(
+    0,
+    Math.round(params.riderEarningsLkr ?? bRow?.rider_earnings_lkr ?? 0)
+  );
+  const isCash = params.paymentMethod.toLowerCase().includes('cash');
 
   await client.query(
     `UPDATE bookings
@@ -143,7 +422,7 @@ export async function captureBookingPayment(
     `INSERT INTO payment_transactions (
        booking_id, user_id, method, amount_lkr, status, idempotency_key,
        captured_amount_lkr, captured_at, lifecycle_note
-     ) VALUES ($1, $2, $3, $4, 'verified', $5, $4, NOW(), 'Captured upon successful completion')
+     ) VALUES ($1, $2, $3, $4, 'verified', $5, $4, NOW(), $6)
      ON CONFLICT (idempotency_key)
      DO UPDATE SET
        method = EXCLUDED.method,
@@ -151,28 +430,171 @@ export async function captureBookingPayment(
        status = 'verified',
        captured_amount_lkr = EXCLUDED.amount_lkr,
        captured_at = COALESCE(payment_transactions.captured_at, NOW()),
-       lifecycle_note = 'Captured upon successful completion'`,
-    [params.bookingId, params.userId, params.paymentMethod, capturedAmount, `pay-${params.bookingId}`]
+       lifecycle_note = EXCLUDED.lifecycle_note`,
+    [
+      params.bookingId,
+      params.userId,
+      params.paymentMethod,
+      capturedAmount,
+      `pay-${params.bookingId}`,
+      isCash
+        ? 'Cash collected by rider; 10% savings deducted from rider balance'
+        : 'Card/QR payment captured upon successful completion',
+    ]
   );
 
-  const savingsEarned = Math.max(0, Math.round(params.savingsEarnedLkr ?? 0));
-  if (savingsEarned > 0) {
-    const isFood = params.serviceType === 'Food Delivery';
-    const txType = isFood ? 'credit_order' : 'credit_ride';
-    const pct = Math.max(0, Math.min(100, Number(params.savingsPct ?? 10)));
-    const title = isFood
-      ? `${pct}% Savings · ${params.bookingTitle || 'Food Order'}`
-      : `${pct}% Savings · ${params.serviceType}`;
-    const eligibleBase = Math.max(0, Math.round(params.savingsEligibleAmountLkr ?? capturedAmount));
-    const savId = `SAV-${crypto.randomInt(100000, 999999)}`;
+  // Delivery fee is strictly the savings base on Food Delivery (never total order value)
+  const deliveryFeeBase = Math.max(
+    0,
+    Math.round(
+      params.serviceType === 'Food Delivery'
+        ? Number(bRow?.delivery_or_service_fee_lkr ?? params.savingsEligibleAmountLkr ?? 0)
+        : (params.savingsEligibleAmountLkr ?? capturedAmount)
+    )
+  );
+  const pct = Math.max(0, Math.min(100, Number(params.savingsPct ?? 10)));
+  const rawExpectedSavings = Math.round(deliveryFeeBase * (pct / 100));
+  const savingsEarned =
+    params.serviceType === 'Food Delivery'
+      ? Math.max(0, Math.min(rawExpectedSavings, Math.round(params.savingsEarnedLkr ?? rawExpectedSavings)))
+      : Math.max(0, Math.round(params.savingsEarnedLkr ?? rawExpectedSavings));
 
-    await client.query(
-      `INSERT INTO savings_transactions (
-        id, user_id, type, title, reference_id, eligible_base_amount_lkr, amount_lkr, status
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'Completed')
-      ON CONFLICT (reference_id, type, user_id) DO NOTHING`,
-      [savId, params.userId, txType, title, params.bookingId, eligibleBase, savingsEarned]
-    );
+  const isFood = params.serviceType === 'Food Delivery';
+  const txType = isFood ? 'credit_order' : 'credit_ride';
+  const title = isFood
+    ? `${pct}% Savings · ${params.bookingTitle || 'Food Order'}`
+    : `${pct}% Savings · ${params.serviceType}`;
+
+  if (!isCash) {
+    // CARD / LANKAPAY QR: platform collected customer funds -> credit customer savings & rider earnings
+    if (savingsEarned > 0) {
+      const savId = `SAV-${crypto.randomInt(100000, 999999)}`;
+      await client.query(
+        `INSERT INTO savings_transactions (
+          id, user_id, type, title, reference_id, eligible_base_amount_lkr, amount_lkr, status
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'Completed')
+        ON CONFLICT (reference_id, type, user_id) DO NOTHING`,
+        [savId, params.userId, txType, title, params.bookingId, deliveryFeeBase, savingsEarned]
+      );
+    }
+
+    if (resolvedDriverId && resolvedRiderEarnings > 0) {
+      await adjustDriverWalletBalance(client, {
+        driverId: resolvedDriverId,
+        bookingId: params.bookingId,
+        txType: 'earning_credit',
+        amountLkr: resolvedRiderEarnings,
+        paymentMethod: params.paymentMethod,
+        note: `Net rider earnings credited for ${params.serviceType} (${params.paymentMethod})`,
+      });
+    }
+    return;
+  }
+
+  // CASH PAYMENT: customer paid rider directly in cash -> deduct 10% savings from rider's account balance
+  if (savingsEarned > 0) {
+    if (resolvedDriverId) {
+      const existingDeduction = await client.query<{ id: string }>(
+        `SELECT id
+         FROM driver_wallet_transactions
+         WHERE booking_id = $1 AND tx_type = 'cash_savings_deduction' AND status != 'Reversed'
+         LIMIT 1`,
+        [params.bookingId]
+      );
+      if (existingDeduction.rows[0]) {
+        // Already deducted & handled once for this booking
+        return;
+      }
+
+      const dRes = await client.query<{
+        id: string;
+        wallet_balance_lkr: number;
+        pending_savings_debt_lkr: number;
+      }>(
+        `SELECT id, wallet_balance_lkr, pending_savings_debt_lkr
+         FROM drivers
+         WHERE id = $1
+         FOR UPDATE`,
+        [resolvedDriverId]
+      );
+      const drv = dRes.rows[0];
+      if (!drv) {
+        throw new Error('Assigned rider wallet record not found for cash savings deduction.');
+      }
+
+      const balBefore = Number(drv.wallet_balance_lkr ?? 0);
+      const coveredLkr = Math.max(0, Math.min(balBefore, savingsEarned));
+      const shortfallLkr = savingsEarned - coveredLkr;
+      const balAfter = balBefore - coveredLkr;
+      const newDebt = Number(drv.pending_savings_debt_lkr ?? 0) + shortfallLkr;
+
+      await client.query(
+        `UPDATE drivers
+         SET wallet_balance_lkr = $2,
+             pending_savings_debt_lkr = $3,
+             updated_at = NOW()
+         WHERE id = $1`,
+        [resolvedDriverId, balAfter, newDebt]
+      );
+
+      const dwId = `DW-SAV-${crypto.randomInt(100000, 999999)}-${Date.now().toString().slice(-4)}`;
+      const dwStatus =
+        shortfallLkr === 0
+          ? 'Completed'
+          : coveredLkr > 0
+            ? 'Partial'
+            : 'Pending Recovery';
+      const dwNote =
+        shortfallLkr === 0
+          ? `10% Cash savings contribution (LKR ${savingsEarned}) deducted from rider wallet.`
+          : `Insufficient rider balance (LKR ${balBefore}): deducted LKR ${coveredLkr}, shortfall LKR ${shortfallLkr} queued for auto-recovery.`;
+
+      await client.query(
+        `INSERT INTO driver_wallet_transactions (
+           id, driver_id, booking_id, tx_type, amount_lkr,
+           requested_amount_lkr, shortfall_lkr, balance_before_lkr, balance_after_lkr,
+           payment_method, status, note
+         ) VALUES ($1, $2, $3, 'cash_savings_deduction', $4, $5, $6, $7, $8, $9, $10, $11)`,
+        [
+          dwId,
+          resolvedDriverId,
+          params.bookingId,
+          -coveredLkr,
+          savingsEarned,
+          shortfallLkr,
+          balBefore,
+          balAfter,
+          params.paymentMethod,
+          dwStatus,
+          dwNote,
+        ]
+      );
+
+      const savId = `SAV-${crypto.randomInt(100000, 999999)}`;
+      const savStatus = shortfallLkr === 0 ? 'Completed' : 'Pending';
+      const savNote =
+        shortfallLkr === 0
+          ? 'Funded by rider cash savings deduction'
+          : `Pending rider balance recovery (LKR ${shortfallLkr} remaining)`;
+
+      await client.query(
+        `INSERT INTO savings_transactions (
+          id, user_id, type, title, reference_id, eligible_base_amount_lkr, amount_lkr, status, recipient_details
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        ON CONFLICT (reference_id, type, user_id) DO NOTHING`,
+        [
+          savId,
+          params.userId,
+          txType,
+          title,
+          params.bookingId,
+          deliveryFeeBase,
+          savingsEarned,
+          savStatus,
+          savNote,
+        ]
+      );
+    }
   }
 }
 
@@ -217,6 +639,40 @@ export async function settleCancelledOrFailedPayment(
     `DELETE FROM savings_transactions WHERE reference_id = $1 AND type IN ('credit_order', 'credit_ride')`,
     [params.bookingId]
   );
+
+  // Reverse any non-reversed driver wallet entries associated with this booking idempotently
+  const dwRows = await client.query<{
+    id: string;
+    driver_id: string;
+    tx_type: string;
+    amount_lkr: number;
+    shortfall_lkr: number;
+  }>(
+    `SELECT id, driver_id, tx_type, amount_lkr, shortfall_lkr
+     FROM driver_wallet_transactions
+     WHERE booking_id = $1 AND status != 'Reversed'
+     FOR UPDATE`,
+    [params.bookingId]
+  );
+  for (const dw of dwRows.rows) {
+    await client.query(
+      `UPDATE driver_wallet_transactions
+       SET status = 'Reversed',
+           shortfall_lkr = 0,
+           updated_at = NOW(),
+           note = COALESCE(note, '') || ' | Reversed due to cancellation/refund'
+       WHERE id = $1`,
+      [dw.id]
+    );
+    await client.query(
+      `UPDATE drivers
+       SET wallet_balance_lkr = wallet_balance_lkr - $2,
+           pending_savings_debt_lkr = GREATEST(0, pending_savings_debt_lkr - $3),
+           updated_at = NOW()
+       WHERE id = $1`,
+      [dw.driver_id, Number(dw.amount_lkr), Math.max(0, Number(dw.shortfall_lkr))]
+    );
+  }
 
   // If payment had already been captured earlier -> issue real refund
   if (tx && (tx.status === 'verified' || tx.status === 'captured')) {

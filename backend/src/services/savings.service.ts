@@ -35,19 +35,25 @@ export async function getSavingsLedgerForUser(userId: string) {
   );
 
   let totalBalanceLKR = 0;
+  let pendingBalanceLKR = 0;
   let currentMonthSavedLKR = 0;
   let totalWithdrawnLKR = 0;
   let totalDonatedLKR = 0;
 
   const transactions = txRes.rows.map((r) => {
     const amt = Number(r.amount_lkr);
-    totalBalanceLKR += amt;
-    if ((r.type === 'credit_order' || r.type === 'credit_ride') && r.tx_date.startsWith(currentMonth)) {
-      currentMonthSavedLKR += amt;
-    } else if (r.type === 'withdrawal_bank') {
-      totalWithdrawnLKR += Math.abs(amt);
-    } else if (r.type === 'donation_charity') {
-      totalDonatedLKR += Math.abs(amt);
+    const isCompleted = r.status === 'Completed';
+    if (isCompleted) {
+      totalBalanceLKR += amt;
+      if ((r.type === 'credit_order' || r.type === 'credit_ride') && r.tx_date.startsWith(currentMonth)) {
+        currentMonthSavedLKR += amt;
+      } else if (r.type === 'withdrawal_bank') {
+        totalWithdrawnLKR += Math.abs(amt);
+      } else if (r.type === 'donation_charity') {
+        totalDonatedLKR += Math.abs(amt);
+      }
+    } else if (r.status === 'Pending' && (r.type === 'credit_order' || r.type === 'credit_ride')) {
+      pendingBalanceLKR += Math.max(0, amt);
     }
 
     return {
@@ -67,6 +73,7 @@ export async function getSavingsLedgerForUser(userId: string) {
     currentYearMonth: currentMonth,
     summary: {
       totalBalanceLKR: Math.max(0, totalBalanceLKR),
+      pendingBalanceLKR: Math.max(0, pendingBalanceLKR),
       currentMonthSavedLKR,
       totalWithdrawnLKR,
       totalDonatedLKR,
@@ -115,7 +122,9 @@ export async function withdrawSavingsToBank(params: {
     }
 
     const balRes = await client.query<{ balance: string }>(
-      'SELECT COALESCE(SUM(amount_lkr), 0) AS balance FROM savings_transactions WHERE user_id = $1',
+      `SELECT COALESCE(SUM(amount_lkr), 0) AS balance
+       FROM savings_transactions
+       WHERE user_id = $1 AND status = 'Completed'`,
       [params.userId]
     );
     const balance = Number(balRes.rows[0]?.balance ?? 0);
@@ -183,7 +192,9 @@ export async function donateSavingsToCharity(params: {
     if (!charity) throw new Error('Verified Sri Lankan charity not found.');
 
     const balRes = await client.query<{ balance: string }>(
-      'SELECT COALESCE(SUM(amount_lkr), 0) AS balance FROM savings_transactions WHERE user_id = $1',
+      `SELECT COALESCE(SUM(amount_lkr), 0) AS balance
+       FROM savings_transactions
+       WHERE user_id = $1 AND status = 'Completed'`,
       [params.userId]
     );
     const balance = Number(balRes.rows[0]?.balance ?? 0);

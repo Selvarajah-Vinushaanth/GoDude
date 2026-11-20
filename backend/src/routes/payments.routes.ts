@@ -66,7 +66,9 @@ paymentsRouter.post('/payhere/notify', async (req, res) => {
       const bRes = await client.query<{
         id: string;
         customer_id: string;
+        driver_id: string | null;
         total_paid_lkr: number;
+        rider_earnings_lkr: number;
         savings_earned_lkr: number;
         subtotal_lkr: number;
         delivery_or_service_fee_lkr: number;
@@ -74,7 +76,7 @@ paymentsRouter.post('/payhere/notify', async (req, res) => {
         service_type: string;
         status: string;
       }>(
-        `SELECT id, customer_id, total_paid_lkr, savings_earned_lkr, subtotal_lkr, delivery_or_service_fee_lkr, title, service_type, status
+        `SELECT id, customer_id, driver_id, total_paid_lkr, rider_earnings_lkr, savings_earned_lkr, subtotal_lkr, delivery_or_service_fee_lkr, title, service_type, status
          FROM bookings WHERE id = $1 FOR UPDATE`,
         [order_id]
       );
@@ -126,8 +128,10 @@ paymentsRouter.post('/payhere/notify', async (req, res) => {
           await captureBookingPayment(client, {
             bookingId: booking.id,
             userId: booking.customer_id,
+            driverId: booking.driver_id,
             paymentMethod: 'PayHere Online Payment',
             totalAmountLkr: booking.total_paid_lkr,
+            riderEarningsLkr: booking.rider_earnings_lkr,
             serviceType: booking.service_type,
             bookingTitle: booking.title,
             savingsEligibleAmountLkr: booking.delivery_or_service_fee_lkr,
@@ -209,7 +213,7 @@ paymentsRouter.post('/payhere/notify', async (req, res) => {
     res.json({
       ok: true,
       deduplicated: outcome.deduplicated,
-      verified: outcome.status === 'verified',
+      verified: outcome.status === 'verified' || outcome.status === 'authorized',
       status: outcome.status,
     });
   } catch (err) {

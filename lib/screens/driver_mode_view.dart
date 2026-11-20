@@ -53,6 +53,10 @@ class _DriverModeViewState extends State<DriverModeView> {
   ActivityBooking? _activeTrip;
   List<Map<String, dynamic>> _pendingOffers = [];
   Timer? _pollTimer;
+  Timer? _waitTickTimer;
+  int _liveWaitSeconds = 0;
+  int _walletBalanceLKR = 0;
+  int _pendingSavingsDebtLKR = 0;
 
   @override
   void initState() {
@@ -65,10 +69,13 @@ class _DriverModeViewState extends State<DriverModeView> {
       _licenseController.text = d.licenseNumber;
       _isOnline = d.isOnline;
       _operatingCity = d.operatingCity;
+      _walletBalanceLKR = d.walletBalanceLKR;
+      _pendingSavingsDebtLKR = d.pendingSavingsDebtLKR;
       unawaited(_acquireAndSyncGps());
       if (_isOnline) {
         unawaited(_startLiveGpsStream());
       }
+      unawaited(_refreshDriverWallet());
     }
     _refreshDriverRequests();
     int tick = 0;
@@ -87,6 +94,53 @@ class _DriverModeViewState extends State<DriverModeView> {
         widget.onProfileUpdated();
       }
     });
+  }
+
+  Future<void> _refreshDriverWallet() async {
+    try {
+      final w = await widget.apiClient.fetchDriverWallet();
+      if (!mounted) return;
+      setState(() {
+        _walletBalanceLKR =
+            (w['walletBalanceLKR'] as num?)?.toInt() ?? _walletBalanceLKR;
+        _pendingSavingsDebtLKR =
+            (w['pendingSavingsDebtLKR'] as num?)?.toInt() ??
+                _pendingSavingsDebtLKR;
+      });
+    } catch (_) {}
+  }
+
+  void _syncWaitTimerTicker() {
+    final trip = _activeTrip;
+    if (trip != null &&
+        trip.isReturnTrip &&
+        trip.status == 'Waiting for Return' &&
+        trip.waitStartedAt != null) {
+      final started = DateTime.tryParse(trip.waitStartedAt!);
+      if (started != null) {
+        _liveWaitSeconds =
+            DateTime.now().difference(started).inSeconds.clamp(0, 86400);
+      }
+      if (_waitTickTimer == null || !_waitTickTimer!.isActive) {
+        _waitTickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+          if (!mounted) return;
+          final s = DateTime.tryParse(_activeTrip?.waitStartedAt ?? '');
+          if (s == null || _activeTrip?.status != 'Waiting for Return') {
+            _waitTickTimer?.cancel();
+            _waitTickTimer = null;
+            return;
+          }
+          setState(() {
+            _liveWaitSeconds =
+                DateTime.now().difference(s).inSeconds.clamp(0, 86400);
+          });
+        });
+      }
+    } else {
+      _waitTickTimer?.cancel();
+      _waitTickTimer = null;
+      _liveWaitSeconds = trip?.waitSeconds ?? 0;
+    }
   }
 
   Future<void> _acquireAndSyncGps({bool showErrors = false}) async {
@@ -252,6 +306,7 @@ class _DriverModeViewState extends State<DriverModeView> {
   @override
   void dispose() {
     _pollTimer?.cancel();
+    _waitTickTimer?.cancel();
     widget.locationService.stopLiveStream();
     _vehicleNameController.dispose();
     _plateController.dispose();
@@ -373,6 +428,7 @@ class _DriverModeViewState extends State<DriverModeView> {
                 Map<String, dynamic>.from(res['activeTrip'] as Map))
             : null;
       });
+      _syncWaitTimerTicker();
     } catch (_) {}
   }
 
@@ -463,6 +519,8 @@ class _DriverModeViewState extends State<DriverModeView> {
         updated = await widget.apiClient.startRide(trip.id);
       } else if (action == 'complete_outbound') {
         updated = await widget.apiClient.completeOutboundRide(trip.id);
+      } else if (action == 'start_wait') {
+        updated = await widget.apiClient.startReturnWaitTimer(trip.id);
       } else if (action == 'start_return') {
         updated = await widget.apiClient.startReturnRide(trip.id);
       } else {
@@ -479,6 +537,10 @@ class _DriverModeViewState extends State<DriverModeView> {
             ? '${updated.serviceType} ${updated.id} updated: ${updated.status} · Fare: LKR ${formatLKR(updated.totalPaidLKR)}'
             : 'Status updated: ${updated.status}';
       });
+      _syncWaitTimerTicker();
+      if (isDone) {
+        unawaited(_refreshDriverWallet());
+      }
     } catch (e) {
       setState(() => _statusMessage = e.toString().replaceFirst('Exception: ', ''));
     } finally {
@@ -1376,6 +1438,47 @@ class _DriverModeViewState extends State<DriverModeView> {
                           ),
                         ),
                         const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: AppTheme.primaryBlue.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: AppTheme.primaryBlue.withValues(alpha: 0.2),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(Icons.account_balance_wallet,
+                                      size: 15, color: AppTheme.primaryBlue),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Rider Wallet: LKR ${formatLKR(_walletBalanceLKR)}',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppTheme.primaryText(context),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (_pendingSavingsDebtLKR > 0)
+                                Text(
+                                  'Pending Recovery: LKR ${formatLKR(_pendingSavingsDebtLKR)}',
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFFD97706),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 8),
                         if (_lastFix != null && _gpsIssue == null)
                           Row(
                             children: [
@@ -1671,12 +1774,21 @@ class _DriverModeViewState extends State<DriverModeView> {
                                     fontSize: 11,
                                   ),
                                 ),
-                                if (_activeTrip!.waitMinutes > 0)
+                                if (_activeTrip!.waitSeconds > 0 || _activeTrip!.waitFeeLKR > 0)
                                   Text(
-                                    'Included Wait Allowance: ${_activeTrip!.waitMinutes} mins (LKR ${formatLKR(_activeTrip!.waitFeeLKR)})',
+                                    'Wait Charged: ${_activeTrip!.waitSeconds ~/ 60}m ${_activeTrip!.waitSeconds % 60}s (LKR ${formatLKR(_activeTrip!.waitFeeLKR)}) · Rate: LKR ${_activeTrip!.perMinWaitLKR}/min',
                                     style: const TextStyle(
                                       color: AppTheme.foodYellow,
                                       fontSize: 10.5,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  )
+                                else
+                                  Text(
+                                    'Waiting rate at Stop: LKR ${_activeTrip!.perMinWaitLKR}/min (manual driver timer)',
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 10,
                                     ),
                                   ),
                               ],
@@ -1776,14 +1888,126 @@ class _DriverModeViewState extends State<DriverModeView> {
                             ),
                           ],
                         ] else if (_activeTrip!.status == 'Waiting for Return') ...[
-                          ElevatedButton(
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: _activeTrip!.waitStartedAt != null
+                                    ? AppTheme.foodYellow
+                                    : AppTheme.skyBlue.withValues(alpha: 0.4),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        _activeTrip!.waitStartedAt == null
+                                            ? 'Arrived at Stop Location'
+                                            : 'WAIT TIMER RUNNING',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w900,
+                                          color: _activeTrip!.waitStartedAt != null
+                                              ? AppTheme.foodYellow
+                                              : AppTheme.skyBlue,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      'LKR ${_activeTrip!.perMinWaitLKR}/min',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.white70,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                if (_activeTrip!.waitStartedAt == null)
+                                  const Text(
+                                    'Tap "Start Waiting Timer" while waiting for the passenger at the Stop location. Charges calculate automatically on Start Return.',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.white70,
+                                    ),
+                                  )
+                                else ...[
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        '${(_liveWaitSeconds ~/ 60).toString().padLeft(2, '0')}:${(_liveWaitSeconds % 60).toString().padLeft(2, '0')}',
+                                        style: const TextStyle(
+                                          fontSize: 24,
+                                          fontWeight: FontWeight.w900,
+                                          color: AppTheme.foodYellow,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Flexible(
+                                        child: Text(
+                                          'Est. Wait Fee: LKR ${formatLKR(((_liveWaitSeconds / 60.0) * _activeTrip!.perMinWaitLKR).round())}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          textAlign: TextAlign.right,
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w900,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          if (_activeTrip!.waitStartedAt == null) ...[
+                            ElevatedButton.icon(
+                              onPressed: _isBusy
+                                  ? null
+                                  : () => _advanceTrip('start_wait'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.foodYellow,
+                                foregroundColor: AppTheme.slate950,
+                              ),
+                              icon: const Icon(Icons.timer_rounded, size: 18),
+                              label: const Text(
+                                'Start Waiting Timer',
+                                style: TextStyle(fontWeight: FontWeight.w900),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                          ],
+                          ElevatedButton.icon(
                             onPressed: _isBusy
                                 ? null
                                 : () => _advanceTrip('start_return'),
                             style: ElevatedButton.styleFrom(
                                 backgroundColor: AppTheme.foodGreen,
                                 foregroundColor: Colors.white),
-                            child: const Text('Start Return Trip (Leg 2)'),
+                            icon: const Icon(Icons.u_turn_left_rounded, size: 18),
+                            label: Text(
+                              _activeTrip!.waitStartedAt != null
+                                  ? 'Stop Waiting & Start Return Trip'
+                                  : 'Start Return Trip (Leg 2)',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w900),
+                            ),
                           ),
                         ] else if (_activeTrip!.status == 'Return Initiated' ||
                             _activeTrip!.status == 'Delivery Failed')

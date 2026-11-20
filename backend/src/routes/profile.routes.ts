@@ -59,6 +59,8 @@ async function buildFullProfile(userId: string) {
       is_verified: boolean;
       vehicle_approved: boolean;
       operating_city: string | null;
+      wallet_balance_lkr?: number;
+      pending_savings_debt_lkr?: number;
       rating: string;
       total_trips: number;
     }>('SELECT * FROM drivers WHERE user_id = $1', [userId]),
@@ -130,6 +132,8 @@ async function buildFullProfile(userId: string) {
           isVerified: Boolean(d.is_verified),
           vehicleApproved: Boolean(d.vehicle_approved),
           operatingCity: d.operating_city,
+          walletBalanceLKR: Number(d.wallet_balance_lkr ?? 0),
+          pendingSavingsDebtLKR: Number(d.pending_savings_debt_lkr ?? 0),
           rating: Number(d.rating),
           totalTrips: Number(d.total_trips),
         }

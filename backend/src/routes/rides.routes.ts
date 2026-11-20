@@ -79,7 +79,7 @@ ridesRouter.post('/rides/estimate', async (req, res) => {
     );
     const waitMins =
       isReturnTrip && data.returnMode === 'wait_and_return'
-        ? data.waitMinutes ?? 15
+        ? data.waitMinutes ?? 0
         : 0;
 
     const vehicleEstimates = vehiclesRes.rows.map((v) => {

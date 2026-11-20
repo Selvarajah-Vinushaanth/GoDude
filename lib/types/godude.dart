@@ -108,6 +108,8 @@ class DriverProfileInfo {
   final bool isVerified;
   final bool vehicleApproved;
   final String? operatingCity;
+  final int walletBalanceLKR;
+  final int pendingSavingsDebtLKR;
   final double rating;
   final int totalTrips;
 
@@ -127,6 +129,8 @@ class DriverProfileInfo {
     this.isVerified = false,
     this.vehicleApproved = false,
     this.operatingCity,
+    this.walletBalanceLKR = 0,
+    this.pendingSavingsDebtLKR = 0,
     required this.rating,
     required this.totalTrips,
   });
@@ -153,6 +157,8 @@ class DriverProfileInfo {
         isVerified: isVerified ?? this.isVerified,
         vehicleApproved: vehicleApproved ?? this.vehicleApproved,
         operatingCity: operatingCity ?? this.operatingCity,
+        walletBalanceLKR: walletBalanceLKR,
+        pendingSavingsDebtLKR: pendingSavingsDebtLKR,
         rating: rating,
         totalTrips: totalTrips,
       );
@@ -172,6 +178,8 @@ class DriverProfileInfo {
         isVerified: json['isVerified'] as bool? ?? (json['vehicleApproved'] as bool? ?? false),
         vehicleApproved: json['vehicleApproved'] as bool? ?? false,
         operatingCity: json['operatingCity'] as String?,
+        walletBalanceLKR: (json['walletBalanceLKR'] as num?)?.toInt() ?? 0,
+        pendingSavingsDebtLKR: (json['pendingSavingsDebtLKR'] as num?)?.toInt() ?? 0,
         rating: (json['rating'] as num?)?.toDouble() ?? 4.9,
         totalTrips: (json['totalTrips'] as num?)?.toInt() ?? 0,
       );
@@ -610,7 +618,11 @@ class ActivityBooking {
   final String returnMode;
   String currentLeg;
   final int waitMinutes;
+  final int waitSeconds;
   final int waitFeeLKR;
+  final int perMinWaitLKR;
+  final String? waitStartedAt;
+  final String? waitEndedAt;
   final String? outboundCompletedAt;
   final String? returnStartedAt;
   final String? returnCompletedAt;
@@ -675,7 +687,11 @@ class ActivityBooking {
     this.returnMode = 'wait_and_return',
     this.currentLeg = 'outbound',
     this.waitMinutes = 0,
+    this.waitSeconds = 0,
     this.waitFeeLKR = 0,
+    this.perMinWaitLKR = 12,
+    this.waitStartedAt,
+    this.waitEndedAt,
     this.outboundCompletedAt,
     this.returnStartedAt,
     this.returnCompletedAt,
@@ -739,7 +755,11 @@ class ActivityBooking {
         'returnMode': returnMode,
         'currentLeg': currentLeg,
         'waitMinutes': waitMinutes,
+        'waitSeconds': waitSeconds,
         'waitFeeLKR': waitFeeLKR,
+        'perMinWaitLKR': perMinWaitLKR,
+        'waitStartedAt': waitStartedAt,
+        'waitEndedAt': waitEndedAt,
         'outboundCompletedAt': outboundCompletedAt,
         'returnStartedAt': returnStartedAt,
         'returnCompletedAt': returnCompletedAt,
@@ -801,7 +821,11 @@ class ActivityBooking {
         returnMode: json['returnMode'] as String? ?? 'wait_and_return',
         currentLeg: json['currentLeg'] as String? ?? 'outbound',
         waitMinutes: (json['waitMinutes'] as num?)?.toInt() ?? 0,
+        waitSeconds: (json['waitSeconds'] as num?)?.toInt() ?? 0,
         waitFeeLKR: (json['waitFeeLKR'] as num?)?.toInt() ?? 0,
+        perMinWaitLKR: (json['perMinWaitLKR'] as num?)?.toInt() ?? 12,
+        waitStartedAt: json['waitStartedAt'] as String?,
+        waitEndedAt: json['waitEndedAt'] as String?,
         outboundCompletedAt: json['outboundCompletedAt'] as String?,
         returnStartedAt: json['returnStartedAt'] as String?,
         returnCompletedAt: json['returnCompletedAt'] as String?,

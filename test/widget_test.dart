@@ -11,6 +11,7 @@ import 'package:godude_app/screens/driver_mode_view.dart';
 import 'package:godude_app/screens/foods_view.dart';
 import 'package:godude_app/screens/home_view.dart';
 import 'package:godude_app/screens/pick_drop_view.dart';
+import 'package:godude_app/screens/profile_view.dart';
 import 'package:godude_app/screens/restaurant_mode_view.dart';
 import 'package:godude_app/services/api_client.dart';
 import 'package:godude_app/services/app_config.dart';
@@ -280,6 +281,12 @@ void main() {
     final rideBookingCard = find.text('Ride\nBooking');
     expect(rideBookingCard, findsWidgets);
     await tester.tap(rideBookingCard.first);
+    await tester.pumpAndSettle();
+
+    // PickMe-style Stage 1 Location Picker opens first; Skip moves to Stage 2 Map & Vehicles
+    expect(find.text('One way'), findsOneWidget);
+    expect(find.text('Return trip*'), findsOneWidget);
+    await tester.tap(find.text('Skip'));
     await tester.pumpAndSettle();
 
     expect(find.byType(LiveRouteMap), findsWidgets);
@@ -1099,13 +1106,20 @@ void main() {
     await tester.tap(find.text('Profile'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Glass Appearance'), findsOneWidget);
-    expect(find.text('Light Frost Mode active'), findsOneWidget);
+    final appearanceFinder = find.text('Glass Appearance');
+    await tester.scrollUntilVisible(
+      appearanceFinder,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    expect(appearanceFinder, findsOneWidget);
+    expect(ThemeController.instance.isDarkMode, isFalse);
 
     await tester.tap(find.byType(Switch).first);
     await tester.pumpAndSettle();
 
-    expect(find.text('Dark Frost Mode active'), findsOneWidget);
     expect(ThemeController.instance.isDarkMode, isTrue);
 
     // Navigate back Home, open Pick & Drop -> Courier/Parcel, and enter Profile Edit Mode in Dark Frost Mode
@@ -1122,7 +1136,7 @@ void main() {
 
     await tester.tap(find.text('Profile'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.edit));
+    await tester.tap(find.byIcon(Icons.edit_outlined));
     await tester.pumpAndSettle();
     expect(find.text('Save Profile Changes'), findsOneWidget);
 
@@ -1330,18 +1344,42 @@ void main() {
     expect(find.byType(DropdownButton<String>), findsNothing);
     // Search icons are rendered instead of "Search / Type" text
     expect(find.text('Search / Type'), findsNothing);
-    expect(find.text('One-way Trip'), findsOneWidget);
-    expect(find.text('Return Trip'), findsOneWidget);
+    // Stage 1: One way (PICKUP + DROP) and Return trip* (PICKUP + STOP + DROP auto-populated)
+    expect(find.text('One way'), findsOneWidget);
+    expect(find.text('Return trip*'), findsOneWidget);
+    expect(find.text('PICKUP'), findsOneWidget);
+    expect(find.text('DROP'), findsOneWidget);
+    expect(find.text('STOP'), findsNothing);
 
-    // Tap Return Trip to reveal Return Journey Details & outbound/return leg breakdown
-    await tester.tap(find.text('Return Trip'));
+    // Switch to Return trip* in Stage 1 -> reveals STOP field and auto-fills DROP with Pickup
+    await tester.tap(find.text('Return trip*'));
+    await tester.pumpAndSettle();
+    expect(find.text('PICKUP'), findsOneWidget);
+    expect(find.text('STOP'), findsOneWidget);
+    expect(find.text('DROP'), findsOneWidget);
+    // Original Pickup name appears in both PICKUP and auto-populated DROP
+    expect(find.text(_testLocations.first.name), findsNWidgets(2));
+    // Customer-facing wait timer chips are removed
+    expect(find.text('0m'), findsNothing);
+    expect(find.text('15m'), findsNothing);
+
+    // Proceed to Stage 2 -> displays map, Return trip toggle, and outbound/return leg breakdown
+    await tester.tap(find.text('Skip'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LiveRouteMap), findsWidgets);
+    expect(find.text('Return trip'), findsOneWidget);
+
+    final scroll = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(
+      find.textContaining('Outbound:'),
+      200,
+      scrollable: scroll,
+    );
     await tester.pumpAndSettle();
 
-    expect(find.text('Return Journey Details'), findsOneWidget);
-    expect(find.textContaining('Return Pickup:'), findsOneWidget);
-    expect(find.textContaining('Return Drop-off:'), findsOneWidget);
     expect(find.textContaining('Outbound:'), findsOneWidget);
-    expect(find.textContaining('Total Return Trip Fare'), findsOneWidget);
+    expect(find.textContaining('Return:'), findsOneWidget);
+    expect(find.textContaining('Estimated Return Trip Fare'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -1847,4 +1885,219 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+      'Home search bar navigates directly to PickMe Ride Booking Stage 1 & Set location on map works',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 920);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(GoDudeApp(apiClient: _FakeApiClient()));
+    await tester.pumpAndSettle();
+
+    final searchBar = find.byKey(const ValueKey('home_ride_search_bar'));
+    expect(searchBar, findsOneWidget);
+    await tester.tap(searchBar);
+    await tester.pumpAndSettle();
+
+    // Lands directly in PickMe Ride Booking Stage 1
+    expect(find.text('One way'), findsOneWidget);
+    expect(find.text('Return trip*'), findsOneWidget);
+    expect(find.text('Saved Addresses'), findsOneWidget);
+    expect(find.text('Set location on map'), findsOneWidget);
+
+    // Open interactive Set location on map picker (defaults to DROP field, can switch to PICKUP)
+    await tester.tap(find.text('Set location on map'));
+    await tester.pumpAndSettle();
+    expect(find.text('Set Drop location here'), findsOneWidget);
+    expect(find.text('Confirm Drop Location'), findsOneWidget);
+
+    await tester.tap(find.text('Pickup').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Meet your driver here'), findsOneWidget);
+    expect(find.text('Confirm Pickup Location'), findsOneWidget);
+
+    await tester.tap(find.text('Confirm Pickup Location'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'ProfileView renders PickMe Account layout with GoDude branding and hides Driver Partner',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final profile = CustomerProfile(
+      id: 'usr-cust-1',
+      accountId: 'GD-CUST-01',
+      fullName: 'Nimali Silva',
+      phone: '+94771112233',
+      email: 'nimali@godude.lk',
+      role: 'customer',
+      memberSince: 'Nov 2026',
+      monthsActive: 1,
+      rating: 4.9,
+      selectedLocationId: 'loc-kollupitiya',
+      savedAddresses: const [],
+      bankAccounts: const [],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: ProfileView(
+            profile: profile,
+            bookings: const [],
+            transactions: const [],
+            onUpdateProfile: (fullName, email) async {},
+            onAddAddress: (label, addressLine, city, landmark) async {},
+            onAddBankAccount:
+                (bankName, branchName, accountHolder, accountNumber) async {},
+            onOpenSavings: () {},
+            onOpenOffers: () {},
+            onSignOut: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Start saving'), findsOneWidget);
+    expect(find.text('Membership'), findsOneWidget);
+    expect(find.text('Help and Support'), findsOneWidget);
+    expect(find.text('Saved Addresses'), findsOneWidget);
+    expect(find.text('Payments'), findsOneWidget);
+    expect(find.text('Redeem Vouchers'), findsOneWidget);
+    expect(find.text('About Us'), findsOneWidget);
+    expect(find.text('Driver Partner'), findsNothing);
+    expect(find.text('Restaurant Partner'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'DriverModeView Waiting for Return displays manual Start Waiting Timer and Stop Waiting CTA',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final driverProfile = CustomerProfile(
+      id: 'usr-drv-wait',
+      accountId: 'GD-DRV-09',
+      fullName: 'Saman Fernando',
+      phone: '+94779998877',
+      email: 'saman@godude.lk',
+      role: 'driver',
+      memberSince: 'Nov 2026',
+      monthsActive: 1,
+      rating: 4.95,
+      selectedLocationId: 'loc-kollupitiya',
+      savedAddresses: const [],
+      bankAccounts: const [],
+      driverProfile: DriverProfileInfo(
+        id: 'drv-wait-1',
+        vehicleType: VehicleTypeId.tuktuk,
+        vehicleName: 'Bajaj RE',
+        plateNumber: 'WP ABC-9090',
+        licenseNumber: 'B-1122334',
+        isOnline: true,
+        isAvailable: false,
+        isVerified: true,
+        vehicleApproved: true,
+        rating: 4.95,
+        totalTrips: 120,
+        walletBalanceLKR: 1200,
+        pendingSavingsDebtLKR: 0,
+      ),
+    );
+
+    final fakeDriverApi = _WaitingTripFakeApiClient();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: DriverModeView(
+            apiClient: fakeDriverApi,
+            socketService: SocketService(),
+            locationService: LocationService(),
+            profile: driverProfile,
+            locations: _testLocations,
+            onProfileUpdated: () {},
+            onBackHome: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Start Waiting Timer'), findsOneWidget);
+    expect(find.text('Start Return Trip (Leg 2)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+class _WaitingTripFakeApiClient extends _FakeApiClient {
+  @override
+  Future<Map<String, dynamic>> fetchDriverRequests() async => {
+        'offers': const [],
+        'activeTrip': {
+          'id': 'ride-wait-1',
+          'serviceType': 'Passenger Ride',
+          'bookingMode': 'p2p',
+          'title': 'Return Trip to Pettah',
+          'subtitle': 'Kollupitiya -> Pettah -> Kollupitiya',
+          'createdAt': 'Nov 20, 2:00 PM',
+          'status': 'Waiting for Return',
+          'paymentMethod': 'Cash',
+          'paymentStatus': 'Cash on Completion (Pending)',
+          'pickupAddress': 'Kollupitiya Junction',
+          'pickupLat': 6.9147,
+          'pickupLng': 79.8501,
+          'destinationAddress': 'Pettah, Colombo',
+          'destLat': 6.9355,
+          'destLng': 79.8495,
+          'tripType': 'return',
+          'returnMode': 'wait_and_return',
+          'currentLeg': 'outbound',
+          'waitMinutes': 0,
+          'waitSeconds': 0,
+          'waitFeeLKR': 0,
+          'perMinWaitLKR': 15,
+          'returnPickupAddress': 'Pettah, Colombo',
+          'returnDestinationAddress': 'Kollupitiya Junction',
+          'outboundDistanceKm': 4.0,
+          'returnDistanceKm': 4.0,
+          'outboundFareLKR': 400,
+          'returnFareLKR': 350,
+          'distanceKm': 8.0,
+          'subtotalLKR': 750,
+          'deliveryOrServiceFeeLKR': 0,
+          'discountLKR': 0,
+          'totalPaidLKR': 750,
+          'savingsEarnedLKR': 75,
+          'etaMins': 15,
+          'progressStep': 4,
+        },
+      };
+
+  @override
+  Future<Map<String, dynamic>> fetchDriverWallet() async => {
+        'walletBalanceLKR': 1200,
+        'pendingSavingsDebtLKR': 0,
+        'transactions': const [],
+      };
 }

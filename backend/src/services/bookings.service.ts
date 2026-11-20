@@ -11,7 +11,11 @@ export interface BookingApiRecord {
   returnMode: 'wait_and_return' | 'scheduled_return';
   currentLeg: 'outbound' | 'waiting_return' | 'return' | 'completed';
   waitMinutes: number;
+  waitSeconds: number;
   waitFeeLKR: number;
+  perMinWaitLKR: number;
+  waitStartedAt: string | null;
+  waitEndedAt: string | null;
   outboundCompletedAt: string | null;
   returnStartedAt: string | null;
   returnCompletedAt: string | null;
@@ -149,7 +153,11 @@ export async function getBookingByIdForApi(
     return_mode?: string | null;
     current_leg?: string | null;
     wait_minutes?: number | null;
+    wait_seconds?: number | null;
     wait_fee_lkr?: number | null;
+    per_min_wait_lkr?: number | null;
+    wait_started_at?: Date | string | null;
+    wait_ended_at?: Date | string | null;
     outbound_completed_at?: Date | string | null;
     return_started_at?: Date | string | null;
     return_completed_at?: Date | string | null;
@@ -205,10 +213,12 @@ export async function getBookingByIdForApi(
             d.rating AS driver_rating,
             d.current_lat AS driver_lat,
             d.current_lng AS driver_lng,
-            d.current_heading AS driver_heading
+            d.current_heading AS driver_heading,
+            vt.per_min_wait_lkr AS per_min_wait_lkr
      FROM bookings b
      LEFT JOIN drivers d ON d.id = b.driver_id
      LEFT JOIN users du ON du.id = d.user_id
+     LEFT JOIN vehicle_types vt ON vt.id = b.vehicle_type
      WHERE b.id = $1`,
     [bookingId]
   );
@@ -339,7 +349,15 @@ export async function getBookingByIdForApi(
         ? row.current_leg
         : 'outbound',
     waitMinutes: Number(row.wait_minutes ?? 0),
+    waitSeconds: Number(row.wait_seconds ?? 0),
     waitFeeLKR: Number(row.wait_fee_lkr ?? 0),
+    perMinWaitLKR: Number(row.per_min_wait_lkr ?? 12),
+    waitStartedAt: row.wait_started_at
+      ? new Date(row.wait_started_at).toISOString()
+      : null,
+    waitEndedAt: row.wait_ended_at
+      ? new Date(row.wait_ended_at).toISOString()
+      : null,
     outboundCompletedAt: row.outbound_completed_at
       ? new Date(row.outbound_completed_at).toISOString()
       : null,

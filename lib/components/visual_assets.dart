@@ -436,6 +436,8 @@ class _VehiclePainter extends CustomPainter {
 class LiveRouteMap extends StatefulWidget {
   final SriLankaLocation origin;
   final SriLankaLocation? destination;
+  final SriLankaLocation? returnDestination;
+  final bool isReturnTrip;
   final VehicleTypeId vehicleType;
   final double distanceKm;
   final int etaMins;
@@ -454,6 +456,8 @@ class LiveRouteMap extends StatefulWidget {
     super.key,
     required this.origin,
     this.destination,
+    this.returnDestination,
+    this.isReturnTrip = false,
     required this.vehicleType,
     required this.distanceKm,
     required this.etaMins,
@@ -964,6 +968,11 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
       gmap.LatLng(widget.origin.lat, widget.origin.lng),
       if (dest != null && !widget.isFlexibleMode)
         gmap.LatLng(dest.lat, dest.lng),
+      if (widget.isReturnTrip && widget.returnDestination != null)
+        gmap.LatLng(
+          widget.returnDestination!.lat,
+          widget.returnDestination!.lng,
+        ),
       if (widget.liveDriverPosition != null)
         gmap.LatLng(
           widget.liveDriverPosition!.lat,
@@ -1121,7 +1130,24 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
             gmap.BitmapDescriptor.hueOrange,
           ),
           infoWindow: gmap.InfoWindow(
-            title: 'Destination · ${destination?.name ?? ""}',
+            title: '${widget.isReturnTrip ? 'Stop' : 'Destination'} · ${destination?.name ?? ""}',
+          ),
+        ),
+      if (widget.isReturnTrip &&
+          widget.returnDestination != null &&
+          (widget.returnDestination!.lat != origin.lat ||
+              widget.returnDestination!.lng != origin.lng))
+        gmap.Marker(
+          markerId: const gmap.MarkerId('return_dropoff'),
+          position: gmap.LatLng(
+            widget.returnDestination!.lat,
+            widget.returnDestination!.lng,
+          ),
+          icon: gmap.BitmapDescriptor.defaultMarkerWithHue(
+            gmap.BitmapDescriptor.hueGreen,
+          ),
+          infoWindow: gmap.InfoWindow(
+            title: 'Final Drop · ${widget.returnDestination!.name}',
           ),
         ),
       for (final d in nearbyDrivers)
@@ -1312,7 +1338,9 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
                 children: [
                   Expanded(
                     child: Text(
-                      '${origin.name.split('·')[0].trim()} → ${isFlexibleMode ? (isTripActive ? "GPS Metered Trip" : "Flexible Open Destination") : (destination?.name.split('·')[0].trim() ?? "Destination")}',
+                      widget.isReturnTrip && !isFlexibleMode
+                          ? '${origin.name.split('·')[0].trim()} → ${destination?.name.split('·')[0].trim() ?? "Stop"} → ${(widget.returnDestination ?? origin).name.split('·')[0].trim()}'
+                          : '${origin.name.split('·')[0].trim()} → ${isFlexibleMode ? (isTripActive ? "GPS Metered Trip" : "Flexible Open Destination") : (destination?.name.split('·')[0].trim() ?? "Destination")}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(

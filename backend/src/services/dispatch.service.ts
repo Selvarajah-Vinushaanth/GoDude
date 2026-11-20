@@ -550,7 +550,7 @@ export async function createRideBooking(params: {
       : 'wait_and_return';
   const resolvedWaitMinutes =
     isReturnTrip && resolvedReturnMode === 'wait_and_return'
-      ? Math.max(0, Math.min(240, Math.round(params.waitMinutes ?? 15)))
+      ? Math.max(0, Math.min(240, Math.round(params.waitMinutes ?? 0)))
       : 0;
 
   const savCfgRes = await query<{ savings_pct?: string | number }>(
@@ -1831,6 +1831,11 @@ export async function completeOutboundLeg(params: {
            current_leg = 'waiting_return',
            progress_step = 4,
            outbound_completed_at = NOW(),
+           wait_started_at = NULL,
+           wait_ended_at = NULL,
+           wait_minutes = 0,
+           wait_seconds = 0,
+           wait_fee_lkr = 0,
            return_driver_id = $3,
            driver_id = CASE WHEN $4 THEN NULL ELSE driver_id END,
            eta_mins = 0,
@@ -1882,6 +1887,69 @@ export async function completeOutboundLeg(params: {
   return apiBooking;
 }
 
+export async function startReturnWaitingTimer(params: {
+  bookingId: string;
+  driverUserId: string;
+}): Promise<BookingApiRecord> {
+  const started = await withTransaction(async (client) => {
+    const res = await client.query<{
+      id: string;
+      customer_id: string;
+      driver_id: string;
+      trip_type: string;
+      status: string;
+      wait_started_at: Date | null;
+    }>(
+      `SELECT b.id, b.customer_id, b.driver_id, b.trip_type, b.status, b.wait_started_at
+       FROM bookings b
+       JOIN drivers d ON d.id = b.driver_id
+       WHERE b.id = $1 AND d.user_id = $2
+       FOR UPDATE OF b`,
+      [params.bookingId, params.driverUserId]
+    );
+    const b = res.rows[0];
+    if (!b) throw new Error('Booking not found for this driver.');
+    if (b.trip_type !== 'return') {
+      throw new Error('Waiting timer is only applicable to Return Trips.');
+    }
+    if (b.status !== 'Waiting for Return') {
+      throw new Error(
+        `Waiting timer can only be started after arriving at the Stop location (current status: "${b.status}").`
+      );
+    }
+
+    if (!b.wait_started_at) {
+      await client.query(
+        `UPDATE bookings
+         SET wait_started_at = NOW(),
+             updated_at = NOW()
+         WHERE id = $1`,
+        [b.id]
+      );
+    }
+    return b;
+  });
+
+  const apiBooking = (await getBookingByIdForApi(started.id))!;
+  ioInstance?.to(`booking:${started.id}`).emit('booking:status:updated', apiBooking);
+  ioInstance?.to(`user:${started.customer_id}`).emit('booking:status:updated', apiBooking);
+  ioInstance?.to(`user:${params.driverUserId}`).emit('booking:status:updated', apiBooking);
+  ioInstance?.to(`driver:${started.driver_id}`).emit('booking:status:updated', apiBooking);
+
+  if (!started.wait_started_at) {
+    void notifyUser({
+      userId: started.customer_id,
+      bookingId: started.id,
+      roleTarget: 'customer',
+      eventType: 'return_wait_timer_started',
+      title: 'Waiting Timer Started',
+      body: `Your driver has started the waiting timer at the Stop location (LKR ${apiBooking.perMinWaitLKR}/min).`,
+    });
+  }
+
+  return apiBooking;
+}
+
 export async function startReturnLeg(params: {
   bookingId: string;
   driverUserId: string;
@@ -1894,14 +1962,28 @@ export async function startReturnLeg(params: {
       trip_type: string;
       current_leg: string | null;
       status: string;
+      vehicle_type: string | null;
       return_distance_km: string | number | null;
+      outbound_fare_lkr: number | null;
+      return_fare_lkr: number | null;
+      discount_lkr: number | null;
+      subtotal_lkr: number;
+      total_paid_lkr: number;
+      wait_started_at: Date | null;
+      wait_ended_at: Date | null;
+      wait_minutes: number | null;
+      wait_seconds: number | null;
+      wait_fee_lkr: number | null;
     }>(
       `SELECT b.id, b.customer_id, b.driver_id, b.trip_type, b.current_leg,
-              b.status, b.return_distance_km
+              b.status, b.vehicle_type, b.return_distance_km,
+              b.outbound_fare_lkr, b.return_fare_lkr, b.discount_lkr,
+              b.subtotal_lkr, b.total_paid_lkr,
+              b.wait_started_at, b.wait_ended_at, b.wait_minutes, b.wait_seconds, b.wait_fee_lkr
        FROM bookings b
        JOIN drivers d ON d.id = b.driver_id
        WHERE b.id = $1 AND d.user_id = $2
-       FOR UPDATE`,
+       FOR UPDATE OF b`,
       [params.bookingId, params.driverUserId]
     );
     const b = res.rows[0];
@@ -1923,17 +2005,103 @@ export async function startReturnLeg(params: {
       Math.round((Math.max(1, Number(b.return_distance_km ?? 2.5)) / 24.0) * 60)
     );
 
-    await client.query(
-      `UPDATE bookings
-       SET status = 'On the Way',
-           current_leg = 'return',
-           progress_step = 4,
-           return_started_at = NOW(),
-           eta_mins = $2,
-           updated_at = NOW()
-       WHERE id = $1`,
-      [b.id, estMins]
-    );
+    let waitSeconds = Number(b.wait_seconds ?? 0);
+    let waitMinutes = Number(b.wait_minutes ?? 0);
+    let waitFeeLKR = Number(b.wait_fee_lkr ?? 0);
+    let nextSubtotal = Number(b.subtotal_lkr);
+    let nextTotal = Number(b.total_paid_lkr);
+
+    if (b.wait_started_at && !b.wait_ended_at) {
+      const vRes = b.vehicle_type
+        ? await client.query<{ per_min_wait_lkr: number }>(
+            'SELECT per_min_wait_lkr FROM vehicle_types WHERE id = $1 LIMIT 1',
+            [b.vehicle_type]
+          )
+        : { rows: [] as Array<{ per_min_wait_lkr: number }> };
+      const savCfg = await client.query<{ savings_pct?: string | number }>(
+        `SELECT savings_pct FROM delivery_config WHERE id = 'default' LIMIT 1`
+      );
+      const commCfg = await client.query<{ platform_commission_pct?: string | number }>(
+        `SELECT platform_commission_pct FROM parcel_config WHERE id = 'default' LIMIT 1`
+      );
+
+      const perMinWaitLkr = Math.max(0, Number(vRes.rows[0]?.per_min_wait_lkr ?? 12));
+      const elapsedSec = Math.max(
+        0,
+        Math.floor((Date.now() - new Date(b.wait_started_at).getTime()) / 1000)
+      );
+      waitSeconds = elapsedSec;
+      waitMinutes = elapsedSec > 0 ? Math.max(1, Math.round(elapsedSec / 60)) : 0;
+      waitFeeLKR = elapsedSec > 0 ? Math.round((elapsedSec / 60) * perMinWaitLkr) : 0;
+
+      const outFare = Number(b.outbound_fare_lkr ?? 0);
+      const retFare = Number(b.return_fare_lkr ?? 0);
+      const baseLegSum = outFare + retFare > 0 ? outFare + retFare : Number(b.subtotal_lkr);
+      nextSubtotal = baseLegSum + waitFeeLKR;
+      const discount = Math.max(0, Number(b.discount_lkr ?? 0));
+      nextTotal = Math.max(0, nextSubtotal - discount);
+
+      const savingsPct = Math.max(0, Math.min(100, Number(savCfg.rows[0]?.savings_pct ?? 10)));
+      const nextSavings = Math.round(nextTotal * (savingsPct / 100));
+      const commissionPct = Math.max(
+        0,
+        Math.min(40, Number(commCfg.rows[0]?.platform_commission_pct ?? 15))
+      );
+      const nextCommission = Math.round((nextTotal * commissionPct) / 100);
+      const nextRiderEarnings = Math.max(0, nextTotal - nextCommission);
+
+      await client.query(
+        `UPDATE bookings
+         SET status = 'On the Way',
+             current_leg = 'return',
+             progress_step = 4,
+             return_started_at = NOW(),
+             wait_ended_at = NOW(),
+             wait_seconds = $2,
+             wait_minutes = $3,
+             wait_fee_lkr = $4,
+             subtotal_lkr = $5,
+             total_paid_lkr = $6,
+             savings_earned_lkr = $7,
+             platform_commission_lkr = $8,
+             rider_earnings_lkr = $9,
+             eta_mins = $10,
+             updated_at = NOW()
+         WHERE id = $1`,
+        [
+          b.id,
+          waitSeconds,
+          waitMinutes,
+          waitFeeLKR,
+          nextSubtotal,
+          nextTotal,
+          nextSavings,
+          nextCommission,
+          nextRiderEarnings,
+          estMins,
+        ]
+      );
+
+      await client.query(
+        `UPDATE payment_transactions
+         SET amount_lkr = $2::integer,
+             authorized_amount_lkr = CASE WHEN authorized_amount_lkr IS NOT NULL THEN $2::integer ELSE NULL END
+         WHERE booking_id = $1 AND status IN ('pending', 'authorized')`,
+        [b.id, nextTotal]
+      );
+    } else {
+      await client.query(
+        `UPDATE bookings
+         SET status = 'On the Way',
+             current_leg = 'return',
+             progress_step = 4,
+             return_started_at = NOW(),
+             eta_mins = $2,
+             updated_at = NOW()
+         WHERE id = $1`,
+        [b.id, estMins]
+      );
+    }
 
     await recalculateDriverAvailability(b.driver_id, client);
     return b;
@@ -2247,8 +2415,10 @@ export async function completeRideTrip(params: {
     await captureBookingPayment(client, {
       bookingId: b.id,
       userId: b.customer_id,
+      driverId: b.driver_id,
       paymentMethod: payMethod,
       totalAmountLkr: finalTotalLKR,
+      riderEarningsLkr: finalRiderEarningsLKR,
       serviceType: b.service_type,
       bookingTitle: b.title,
       savingsEligibleAmountLkr:

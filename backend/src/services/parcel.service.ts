@@ -1197,8 +1197,10 @@ async function completeParcelDeliveryInner(params: {
     await captureBookingPayment(client, {
       bookingId: b.id,
       userId: b.customer_id,
+      driverId: b.driver_id,
       paymentMethod: payMethod,
       totalAmountLkr: b.total_paid_lkr,
+      riderEarningsLkr: riderEarnings,
       serviceType: 'Parcel Delivery',
       bookingTitle: 'Parcel Delivery',
       savingsEligibleAmountLkr: b.total_paid_lkr,

@@ -195,233 +195,260 @@ test('Full end-to-end ride hailing + GPS tracking + Eats + 10% Savings flow', as
   const drvSocket = ioClient(baseUrl, { auth: { token: drvToken } });
   const custSocket = ioClient(baseUrl, { auth: { token: custToken } });
 
-  await Promise.all([
-    new Promise<void>((resolve) => drvSocket.on('connect', () => resolve())),
-    new Promise<void>((resolve) => custSocket.on('connect', () => resolve())),
-  ]);
+  try {
+    await Promise.all([
+      new Promise<void>((resolve) => drvSocket.on('connect', () => resolve())),
+      new Promise<void>((resolve) => custSocket.on('connect', () => resolve())),
+    ]);
 
-  // 6. Nearby drivers query returns the online Tuk-Tuk
-  const nearby = await api('/api/drivers/nearby?lat=6.9147&lng=79.8501&radiusKm=5&vehicleType=tuktuk', {
-    token: custToken,
-  });
-  assert.equal(nearby.status, 200);
-  assert.ok((nearby.json.drivers as unknown[]).length >= 1);
-
-  // 7. Ride estimate
-  const est = await api('/api/rides/estimate', {
-    method: 'POST',
-    token: custToken,
-    body: {
-      originLat: 6.9147,
-      originLng: 79.8501,
-      destLat: 6.9328,
-      destLng: 79.8438,
-      isParcel: false,
-    },
-  });
-  assert.equal(est.status, 200);
-  assert.ok((est.json.distanceKm as number) > 1.5);
-  assert.ok((est.json.polyline as unknown[]).length >= 2);
-
-  // 8. Customer books Flexible Ride -> Driver receives offer via Socket.IO
-  const offerPromise = new Promise<Record<string, unknown>>((resolve) => {
-    drvSocket.once('driver:ride:offer', (payload) => resolve(payload));
-  });
-
-  const bookRes = await api('/api/rides', {
-    method: 'POST',
-    token: custToken,
-    body: {
-      bookingMode: 'flexible',
-      isParcel: false,
-      vehicleType: 'tuktuk',
-      pickupAddress: '42 Galle Road, Kollupitiya, Colombo 03',
-      pickupLat: 6.9147,
-      pickupLng: 79.8501,
-      paymentMethod: 'LankaPay QR',
-    },
-  });
-  assert.equal(bookRes.status, 201);
-  const bookingId = (bookRes.json.booking as { id: string }).id;
-
-  const offer = await offerPromise;
-  assert.equal(offer.bookingId, bookingId);
-
-  // Customer subscribes to live booking updates and waits for room join ack
-  await new Promise<void>((resolve) => {
-    custSocket.once('booking:subscribed', () => resolve());
-    custSocket.emit('booking:subscribe', { bookingId });
-  });
-
-  // 9. Driver accepts, arrives, starts trip
-  const acceptRes = await api(`/api/driver/rides/${bookingId}/accept`, {
-    method: 'POST',
-    token: drvToken,
-  });
-  assert.equal(acceptRes.status, 200);
-  assert.equal((acceptRes.json.booking as { status: string }).status, 'Rider Assigned');
-
-  const arriveRes = await api(`/api/driver/rides/${bookingId}/arrive`, {
-    method: 'POST',
-    token: drvToken,
-  });
-  assert.equal(arriveRes.status, 200);
-
-  const startRes = await api(`/api/driver/rides/${bookingId}/start`, {
-    method: 'POST',
-    token: drvToken,
-  });
-  assert.equal(startRes.status, 200);
-  assert.equal((startRes.json.booking as { status: string }).status, 'On the Way');
-
-  // 10. Driver emits real GPS breadcrumbs via WebSocket; Customer receives live distance + fare!
-  const locUpdatePromise = new Promise<Record<string, unknown>>((resolve) => {
-    custSocket.on('booking:location:updated', (p) => {
-      if ((p.actualDistanceKm as number) > 0.02) resolve(p);
+    // 6. Nearby drivers query returns the online Tuk-Tuk
+    const nearby = await api('/api/drivers/nearby?lat=6.9147&lng=79.8501&radiusKm=5&vehicleType=tuktuk', {
+      token: custToken,
     });
-  });
+    assert.equal(nearby.status, 200);
+    assert.ok((nearby.json.drivers as unknown[]).length >= 1);
 
-  await new Promise<void>((resolve) => setTimeout(resolve, 1200));
+    // 7. Ride estimate
+    const est = await api('/api/rides/estimate', {
+      method: 'POST',
+      token: custToken,
+      body: {
+        originLat: 6.9147,
+        originLng: 79.8501,
+        destLat: 6.9328,
+        destLng: 79.8438,
+        isParcel: false,
+      },
+    });
+    assert.equal(est.status, 200);
+    assert.ok((est.json.distanceKm as number) > 1.5);
+    assert.ok((est.json.polyline as unknown[]).length >= 2);
 
-  await new Promise<void>((resolve) => {
-    drvSocket.emit(
-      'driver:location:update',
-      { lat: 6.9153, lng: 79.8505, speedKmh: 32, heading: 0, accuracyM: 6, bookingId },
-      () => resolve()
-    );
-  });
+    // 8. Customer books Flexible Ride -> Driver receives offer via Socket.IO
+    const offerPromise = new Promise<Record<string, unknown>>((resolve) => {
+      drvSocket.once('driver:ride:offer', (payload) => resolve(payload));
+    });
 
-  const liveTelemetry = await locUpdatePromise;
-  assert.ok((liveTelemetry.actualDistanceKm as number) > 0.02);
-  assert.ok((liveTelemetry.runningTotalLKR as number) >= 160);
+    const bookRes = await api('/api/rides', {
+      method: 'POST',
+      token: custToken,
+      body: {
+        bookingMode: 'flexible',
+        isParcel: false,
+        vehicleType: 'tuktuk',
+        pickupAddress: '42 Galle Road, Kollupitiya, Colombo 03',
+        pickupLat: 6.9147,
+        pickupLng: 79.8501,
+        paymentMethod: 'LankaPay QR',
+      },
+    });
+    assert.equal(bookRes.status, 201);
+    const bookingId = (bookRes.json.booking as { id: string }).id;
 
-  // 11. Complete trip -> 10% Savings Wallet credited
-  const completeRes = await api(`/api/driver/rides/${bookingId}/complete`, {
-    method: 'POST',
-    token: drvToken,
-  });
-  assert.equal(completeRes.status, 200);
-  const completedBooking = completeRes.json.booking as {
-    status: string;
-    savingsEarnedLKR: number;
-  };
-  assert.equal(completedBooking.status, 'Completed');
-  assert.ok(completedBooking.savingsEarnedLKR > 0);
+    const offer = await offerPromise;
+    assert.equal(offer.bookingId, bookingId);
 
-  // 12. Register a real restaurant + menu item and place GoDude Eats order -> credits another 10% Savings
-  const eatsMerchPhone = `+9475${Math.floor(1000000 + Math.random() * 8999999)}`;
-  const eatsMerchOtp = await api('/api/auth/request-otp', {
-    method: 'POST',
-    body: { phone: eatsMerchPhone },
-  });
-  const eatsMerchAuth = await api('/api/auth/verify-otp', {
-    method: 'POST',
-    body: {
-      phone: eatsMerchPhone,
-      otp: eatsMerchOtp.json.devOtp,
-      fullName: 'Jaffna Partner Kitchen Owner',
-      role: 'merchant',
-    },
-  });
-  const eatsMerchToken = eatsMerchAuth.json.accessToken as string;
+    // Customer subscribes to live booking updates and waits for room join ack
+    await new Promise<void>((resolve) => {
+      custSocket.once('booking:subscribed', () => resolve());
+      custSocket.emit('booking:subscribe', { bookingId });
+    });
 
-  sharedCustomerToken = custToken;
-  sharedDriverToken = drvToken;
-  sharedDriverPhone = drvPhone;
-  sharedMerchantToken = eatsMerchToken;
+    // 9. Driver accepts, arrives, starts trip
+    const acceptRes = await api(`/api/driver/rides/${bookingId}/accept`, {
+      method: 'POST',
+      token: drvToken,
+    });
+    assert.equal(acceptRes.status, 200);
+    assert.equal((acceptRes.json.booking as { status: string }).status, 'Rider Assigned');
 
-  const restCreate = await api('/api/merchant/restaurant', {
-    method: 'POST',
-    token: eatsMerchToken,
-    body: {
-      name: 'E2E Test Sri Lankan Kitchen',
-      city: 'Colombo',
-      address: '42 Galle Road, Colombo 03',
-      deliveryTimeMins: 22,
-      deliveryFeeLKR: 140,
-    },
-  });
-  assert.equal(restCreate.status, 201);
-  const createdRestId = (restCreate.json.restaurant as { id: string }).id;
-  await approveRestaurant(createdRestId);
+    const arriveRes = await api(`/api/driver/rides/${bookingId}/arrive`, {
+      method: 'POST',
+      token: drvToken,
+    });
+    assert.equal(arriveRes.status, 200);
 
-  const dishCreate = await api('/api/merchant/menu', {
-    method: 'POST',
-    token: eatsMerchToken,
-    body: {
-      name: 'E2E Creamy Cheese Kottu',
-      category: 'Kottu & Roti',
-      description: 'Test dish for E2E order',
-      priceLKR: 1580,
-    },
-  });
-  assert.equal(dishCreate.status, 201);
-  const createdFoodId = (dishCreate.json.item as { id: string }).id;
+    const startRes = await api(`/api/driver/rides/${bookingId}/start`, {
+      method: 'POST',
+      token: drvToken,
+    });
+    assert.equal(startRes.status, 200);
+    assert.equal((startRes.json.booking as { status: string }).status, 'On the Way');
 
-  const foodOrderRes = await api('/api/foods/orders', {
-    method: 'POST',
-    token: custToken,
-    body: {
-      restaurantId: createdRestId,
-      deliveryAddress: '42 Galle Road, Kollupitiya, Colombo 03',
-      paymentMethod: 'Card (PayHere)',
-      items: [
-        {
-          foodItemId: createdFoodId,
-          quantity: 2,
-          portion: 'Large',
-          spiceLevel: 'Medium Spicy',
-          addonIds: [],
-        },
-      ],
-    },
-  });
-  assert.equal(foodOrderRes.status, 201);
+    // 10. Driver emits real GPS breadcrumbs via WebSocket; Customer receives live distance + fare!
+    const locUpdatePromise = new Promise<Record<string, unknown>>((resolve) => {
+      custSocket.on('booking:location:updated', (p) => {
+        if ((p.actualDistanceKm as number) > 0.02) resolve(p);
+      });
+    });
 
-  // 13. Verify Savings Wallet balance & monthly withdrawal enforcement
-  const savRes = await api('/api/savings/summary', { token: custToken });
-  assert.equal(savRes.status, 200);
-  const balance = (savRes.json.summary as { totalBalanceLKR: number }).totalBalanceLKR;
-  assert.ok(balance >= 400, `Expected savings balance >= 400, got ${balance}`);
+    await new Promise<void>((resolve) => setTimeout(resolve, 1200));
 
-  const bankRes = await api('/api/me/bank-accounts', {
-    method: 'POST',
-    token: custToken,
-    body: {
-      bankName: 'Commercial Bank of Ceylon PLC',
-      branchName: 'Kollupitiya',
-      accountHolder: 'Kasun Perera',
-      accountNumber: '800412347821',
-    },
-  });
-  assert.equal(bankRes.status, 201);
-  const bankId = bankRes.json.id as string;
+    await new Promise<void>((resolve) => {
+      drvSocket.emit(
+        'driver:location:update',
+        { lat: 6.9153, lng: 79.8505, speedKmh: 32, heading: 0, accuracyM: 6, bookingId },
+        () => resolve()
+      );
+    });
 
-  const w1 = await api('/api/savings/withdraw', {
-    method: 'POST',
-    token: custToken,
-    body: { amountLKR: 200, bankAccountId: bankId },
-  });
-  assert.equal(w1.status, 201);
+    const liveTelemetry = await locUpdatePromise;
+    assert.ok((liveTelemetry.actualDistanceKm as number) > 0.02);
+    assert.ok((liveTelemetry.runningTotalLKR as number) >= 160);
 
-  // Second withdrawal in same month must fail
-  const w2 = await api('/api/savings/withdraw', {
-    method: 'POST',
-    token: custToken,
-    body: { amountLKR: 200, bankAccountId: bankId },
-  });
-  assert.equal(w2.status, 400);
+    // 11. Complete trip -> 10% Savings Wallet credited
+    const completeRes = await api(`/api/driver/rides/${bookingId}/complete`, {
+      method: 'POST',
+      token: drvToken,
+    });
+    assert.equal(completeRes.status, 200);
+    const completedBooking = completeRes.json.booking as {
+      status: string;
+      savingsEarnedLKR: number;
+    };
+    assert.equal(completedBooking.status, 'Completed');
+    assert.ok(completedBooking.savingsEarnedLKR > 0);
 
-  // Donate remaining savings to 1990 Suwa Seriya
-  const don = await api('/api/savings/donate', {
-    method: 'POST',
-    token: custToken,
-    body: { amountLKR: 100, charityId: 'char-suwaseriya' },
-  });
-  assert.equal(don.status, 201);
+    // 12. Register a real restaurant + menu item and place GoDude Eats order (no premature savings before delivery)
+    const eatsMerchPhone = `+9475${Math.floor(1000000 + Math.random() * 8999999)}`;
+    const eatsMerchOtp = await api('/api/auth/request-otp', {
+      method: 'POST',
+      body: { phone: eatsMerchPhone },
+    });
+    const eatsMerchAuth = await api('/api/auth/verify-otp', {
+      method: 'POST',
+      body: {
+        phone: eatsMerchPhone,
+        otp: eatsMerchOtp.json.devOtp,
+        fullName: 'Jaffna Partner Kitchen Owner',
+        role: 'merchant',
+      },
+    });
+    const eatsMerchToken = eatsMerchAuth.json.accessToken as string;
 
-  drvSocket.disconnect();
-  custSocket.disconnect();
+    sharedCustomerToken = custToken;
+    sharedDriverToken = drvToken;
+    sharedDriverPhone = drvPhone;
+    sharedMerchantToken = eatsMerchToken;
+
+    const restCreate = await api('/api/merchant/restaurant', {
+      method: 'POST',
+      token: eatsMerchToken,
+      body: {
+        name: 'E2E Test Sri Lankan Kitchen',
+        city: 'Colombo',
+        address: '42 Galle Road, Colombo 03',
+        deliveryTimeMins: 22,
+        deliveryFeeLKR: 140,
+      },
+    });
+    assert.equal(restCreate.status, 201);
+    const createdRestId = (restCreate.json.restaurant as { id: string }).id;
+    await approveRestaurant(createdRestId);
+
+    const dishCreate = await api('/api/merchant/menu', {
+      method: 'POST',
+      token: eatsMerchToken,
+      body: {
+        name: 'E2E Creamy Cheese Kottu',
+        category: 'Kottu & Roti',
+        description: 'Test dish for E2E order',
+        priceLKR: 1580,
+      },
+    });
+    assert.equal(dishCreate.status, 201);
+    const createdFoodId = (dishCreate.json.item as { id: string }).id;
+
+    const foodOrderRes = await api('/api/foods/orders', {
+      method: 'POST',
+      token: custToken,
+      body: {
+        restaurantId: createdRestId,
+        deliveryAddress: '42 Galle Road, Kollupitiya, Colombo 03',
+        paymentMethod: 'Card (PayHere)',
+        items: [
+          {
+            foodItemId: createdFoodId,
+            quantity: 2,
+            portion: 'Large',
+            spiceLevel: 'Medium Spicy',
+            addonIds: [],
+          },
+        ],
+      },
+    });
+    assert.equal(foodOrderRes.status, 201);
+
+    // Complete a longer inter-city P2P ride (Colombo -> Kalutara ~38 km) so customer has > LKR 400 verified savings
+    const longRideRes = await api('/api/rides', {
+      method: 'POST',
+      token: custToken,
+      body: {
+        bookingMode: 'p2p',
+        isParcel: false,
+        vehicleType: 'tuktuk',
+        pickupAddress: '42 Galle Road, Kollupitiya, Colombo 03',
+        pickupLat: 6.9147,
+        pickupLng: 79.8501,
+        destinationAddress: 'Kalutara Bodhiya, Kalutara',
+        destLat: 6.5854,
+        destLng: 79.9607,
+        paymentMethod: 'Visa •••• 4521',
+      },
+    });
+    assert.equal(longRideRes.status, 201);
+    const longRideId = (longRideRes.json.booking as { id: string }).id;
+    await api(`/api/driver/rides/${longRideId}/accept`, { method: 'POST', token: drvToken });
+    await api(`/api/driver/rides/${longRideId}/arrive`, { method: 'POST', token: drvToken });
+    await api(`/api/driver/rides/${longRideId}/start`, { method: 'POST', token: drvToken });
+    const longDone = await api(`/api/driver/rides/${longRideId}/complete`, { method: 'POST', token: drvToken });
+    assert.equal(longDone.status, 200);
+
+    // 13. Verify Savings Wallet balance & monthly withdrawal enforcement
+    const savRes = await api('/api/savings/summary', { token: custToken });
+    assert.equal(savRes.status, 200);
+    const balance = (savRes.json.summary as { totalBalanceLKR: number }).totalBalanceLKR;
+    assert.ok(balance >= 400, `Expected savings balance >= 400, got ${balance}`);
+
+    const bankRes = await api('/api/me/bank-accounts', {
+      method: 'POST',
+      token: custToken,
+      body: {
+        bankName: 'Commercial Bank of Ceylon PLC',
+        branchName: 'Kollupitiya',
+        accountHolder: 'Kasun Perera',
+        accountNumber: '800412347821',
+      },
+    });
+    assert.equal(bankRes.status, 201);
+    const bankId = bankRes.json.id as string;
+
+    const w1 = await api('/api/savings/withdraw', {
+      method: 'POST',
+      token: custToken,
+      body: { amountLKR: 200, bankAccountId: bankId },
+    });
+    assert.equal(w1.status, 201);
+
+    // Second withdrawal in same month must fail
+    const w2 = await api('/api/savings/withdraw', {
+      method: 'POST',
+      token: custToken,
+      body: { amountLKR: 200, bankAccountId: bankId },
+    });
+    assert.equal(w2.status, 400);
+
+    // Donate remaining savings to 1990 Suwa Seriya
+    const don = await api('/api/savings/donate', {
+      method: 'POST',
+      token: custToken,
+      body: { amountLKR: 100, charityId: 'char-suwaseriya' },
+    });
+    assert.equal(don.status, 201);
+  } finally {
+    drvSocket.disconnect();
+    custSocket.disconnect();
+  }
 });
 
 test('Merchant / Restaurant Partner API: register restaurant, add menu item, receive & advance order', async () => {
@@ -645,20 +672,22 @@ test('Closed restaurants disappear from customer catalog in real time and reject
     assert.equal(catalogEvent.restaurantId, restId);
     assert.equal(catalogEvent.isOpen, false);
 
-    // Closed restaurant + its items must NOT appear in /api/bootstrap or /api/foods/restaurants
+    // Closed restaurant remains browsable in /api/bootstrap & /api/foods/restaurants with isOpen=false and storeStatus=CLOSED
     const bootClosed = await api('/api/bootstrap');
-    assert.ok(
-      !(bootClosed.json.restaurants as Array<{ id: string }>).some((r) => r.id === restId)
-    );
-    assert.ok(
-      !(bootClosed.json.foodItems as Array<{ id: string }>).some((f) => f.id === itemId)
-    );
+    const bootClosedRest = (
+      bootClosed.json.restaurants as Array<{ id: string; isOpen: boolean; storeStatus?: string }>
+    ).find((r) => r.id === restId);
+    assert.ok(bootClosedRest, 'Closed approved restaurant should stay browsable with Closed badge');
+    assert.equal(bootClosedRest.isOpen, false);
+    assert.equal(bootClosedRest.storeStatus, 'CLOSED');
 
     const foodsClosed = await api('/api/foods/restaurants', { token: custToken });
     assert.equal(foodsClosed.status, 200);
-    assert.ok(
-      !(foodsClosed.json.restaurants as Array<{ id: string }>).some((r) => r.id === restId)
-    );
+    const foodsClosedRest = (
+      foodsClosed.json.restaurants as Array<{ id: string; isOpen: boolean; storeStatus?: string }>
+    ).find((r) => r.id === restId);
+    assert.ok(foodsClosedRest);
+    assert.equal(foodsClosedRest.isOpen, false);
 
     // Orders against closed restaurant must fail
     const blockedOrder = await api('/api/foods/orders', {

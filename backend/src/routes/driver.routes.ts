@@ -15,6 +15,7 @@ import {
   recordTripGpsPoint,
   rejectRideDispatch,
   startReturnLeg,
+  startReturnWaitingTimer,
   startRideTrip,
   VehicleMismatchError,
 } from '../services/dispatch.service.js';
@@ -670,6 +671,20 @@ driverRouter.post('/rides/:id/complete-outbound', async (req: AuthenticatedReque
   }
 });
 
+driverRouter.post('/rides/:id/start-wait', async (req: AuthenticatedRequest, res) => {
+  try {
+    const booking = await startReturnWaitingTimer({
+      bookingId: String(req.params.id),
+      driverUserId: req.user!.sub,
+    });
+    res.json({ booking });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to start waiting timer',
+    });
+  }
+});
+
 driverRouter.post('/rides/:id/start-return', async (req: AuthenticatedRequest, res) => {
   try {
     const booking = await startReturnLeg({
@@ -680,6 +695,72 @@ driverRouter.post('/rides/:id/start-return', async (req: AuthenticatedRequest, r
   } catch (err) {
     res.status(400).json({
       error: err instanceof Error ? err.message : 'Failed to start return trip',
+    });
+  }
+});
+
+driverRouter.get('/wallet', async (req: AuthenticatedRequest, res) => {
+  try {
+    const dRes = await query<{
+      id: string;
+      wallet_balance_lkr: number;
+      pending_savings_debt_lkr: number;
+    }>(
+      `SELECT id, wallet_balance_lkr, pending_savings_debt_lkr
+       FROM drivers
+       WHERE user_id = $1
+       LIMIT 1`,
+      [req.user!.sub]
+    );
+    const drv = dRes.rows[0];
+    if (!drv) {
+      res.status(404).json({ error: 'Driver profile not found.' });
+      return;
+    }
+    const txRes = await query<{
+      id: string;
+      booking_id: string | null;
+      tx_type: string;
+      amount_lkr: number;
+      requested_amount_lkr: number;
+      shortfall_lkr: number;
+      balance_before_lkr: number;
+      balance_after_lkr: number;
+      payment_method: string;
+      status: string;
+      note: string;
+      created_at: Date;
+    }>(
+      `SELECT id, booking_id, tx_type, amount_lkr, requested_amount_lkr, shortfall_lkr,
+              balance_before_lkr, balance_after_lkr, payment_method, status, note, created_at
+       FROM driver_wallet_transactions
+       WHERE driver_id = $1
+       ORDER BY created_at DESC
+       LIMIT 50`,
+      [drv.id]
+    );
+    res.json({
+      driverId: drv.id,
+      walletBalanceLKR: Number(drv.wallet_balance_lkr ?? 0),
+      pendingSavingsDebtLKR: Number(drv.pending_savings_debt_lkr ?? 0),
+      transactions: txRes.rows.map((r) => ({
+        id: r.id,
+        bookingId: r.booking_id,
+        txType: r.tx_type,
+        amountLKR: Number(r.amount_lkr),
+        requestedAmountLKR: Number(r.requested_amount_lkr),
+        shortfallLKR: Number(r.shortfall_lkr),
+        balanceBeforeLKR: Number(r.balance_before_lkr),
+        balanceAfterLKR: Number(r.balance_after_lkr),
+        paymentMethod: r.payment_method,
+        status: r.status,
+        note: r.note,
+        createdAt: new Date(r.created_at).toISOString(),
+      })),
+    });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to load driver wallet',
     });
   }
 });

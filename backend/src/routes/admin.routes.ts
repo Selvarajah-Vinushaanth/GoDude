@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { query } from '../db/pool.js';
+import { query, withTransaction } from '../db/pool.js';
 import { AuthenticatedRequest, requireAuth, requireRole } from '../middleware/auth.js';
 import { getBookingByIdForApi } from '../services/bookings.service.js';
 import { recalculateDriverAvailability } from '../services/availability.service.js';
@@ -986,4 +986,55 @@ adminRouter.post('/drivers/:id/recalculate-availability', async (req: Authentica
     return;
   }
   res.json({ driver: synced });
+});
+
+adminRouter.get('/drivers/:id/wallet', async (req: AuthenticatedRequest, res) => {
+  const driverId = String(req.params.id);
+  const [dRes, txRes] = await Promise.all([
+    query<{ id: string; wallet_balance_lkr: number; pending_savings_debt_lkr: number }>(
+      `SELECT id, wallet_balance_lkr, pending_savings_debt_lkr FROM drivers WHERE id = $1 LIMIT 1`,
+      [driverId]
+    ),
+    query(
+      `SELECT * FROM driver_wallet_transactions WHERE driver_id = $1 ORDER BY created_at DESC LIMIT 100`,
+      [driverId]
+    ),
+  ]);
+  if (!dRes.rows[0]) {
+    res.status(404).json({ error: 'Driver not found.' });
+    return;
+  }
+  res.json({
+    driverId,
+    walletBalanceLKR: Number(dRes.rows[0].wallet_balance_lkr ?? 0),
+    pendingSavingsDebtLKR: Number(dRes.rows[0].pending_savings_debt_lkr ?? 0),
+    transactions: txRes.rows,
+  });
+});
+
+adminRouter.post('/drivers/:id/wallet-adjustment', async (req: AuthenticatedRequest, res) => {
+  try {
+    const driverId = String(req.params.id);
+    const body = z
+      .object({
+        amountLKR: z.number().int().refine((v) => v !== 0, 'Amount must be non-zero'),
+        note: z.string().trim().max(200).optional(),
+      })
+      .parse(req.body);
+    const { adjustDriverWalletBalance } = await import('../services/payment_lifecycle.service.js');
+    const result = await withTransaction((client) =>
+      adjustDriverWalletBalance(client, {
+        driverId,
+        txType: body.amountLKR > 0 ? 'wallet_topup' : 'payout_withdrawal',
+        amountLkr: body.amountLKR,
+        paymentMethod: 'Admin Settlement',
+        note: body.note || 'Admin wallet settlement adjustment',
+      })
+    );
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to adjust driver wallet',
+    });
+  }
 });

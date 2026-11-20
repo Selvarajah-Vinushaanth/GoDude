@@ -59,7 +59,6 @@ class HomeView extends StatefulWidget {
 }
 
 class _HomeViewState extends State<HomeView> {
-  final TextEditingController _searchController = TextEditingController();
   final TextEditingController _locationSearchController = TextEditingController();
   bool _showLocationPicker = false;
   bool _isSearchingLocations = false;
@@ -212,42 +211,15 @@ class _HomeViewState extends State<HomeView> {
   void dispose() {
     _locationSearchDebounce?.cancel();
     _locationSearchController.dispose();
-    _searchController.dispose();
     super.dispose();
   }
 
-  void _handleSearchSubmit() {
-    final q = _searchController.text.trim();
-    if (q.isEmpty) {
-      widget.onOpenService(ActiveServiceView.foods);
-      return;
-    }
-    final lower = q.toLowerCase();
-    if (lower.contains('ride') ||
-        lower.contains('tuk') ||
-        lower.contains('car') ||
-        lower.contains('bike') ||
-        lower.contains('drop')) {
-      widget.onOpenService(
-        ActiveServiceView.pickdrop,
-        pickDropMode: 'p2p',
-        isParcel: false,
-      );
-    } else if (lower.contains('parcel') ||
-        lower.contains('package') ||
-        lower.contains('courier')) {
-      widget.onOpenService(
-        ActiveServiceView.pickdrop,
-        pickDropMode: 'p2p',
-        isParcel: true,
-      );
-    } else if (lower.contains('save') ||
-        lower.contains('saving') ||
-        lower.contains('donate')) {
-      widget.onOpenService(ActiveServiceView.savings);
-    } else {
-      widget.onOpenService(ActiveServiceView.foods, foodQuery: q);
-    }
+  void _openRideBookingFromSearch() {
+    widget.onOpenService(
+      ActiveServiceView.pickdrop,
+      pickDropMode: 'p2p',
+      isParcel: false,
+    );
   }
 
   @override
@@ -707,44 +679,48 @@ class _HomeViewState extends State<HomeView> {
 
                   const SizedBox(height: 12),
 
-                  // Search bar
+                  // Search bar -> directly navigates to first screen of Ride Booking (PickMe flow)
                   Row(
                     children: [
                       Expanded(
-                        child: Container(
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: TextField(
-                            controller: _searchController,
-                            onSubmitted: (_) => _handleSearchSubmit(),
-                            style: const TextStyle(
-                              color: AppTheme.slate900,
-                              fontSize: 12,
+                        child: InkWell(
+                          key: const ValueKey('home_ride_search_bar'),
+                          onTap: _openRideBookingFromSearch,
+                          borderRadius: BorderRadius.circular(20),
+                          child: Container(
+                            height: 40,
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(20),
                             ),
-                            decoration: const InputDecoration(
-                              filled: false,
-                              hintText: 'Search for food, rides, packages...',
-                              hintStyle: TextStyle(
-                                color: AppTheme.slate400,
-                                fontSize: 11,
-                              ),
-                              prefixIcon: Icon(Icons.search,
-                                  size: 18, color: AppTheme.slate400),
-                              border: InputBorder.none,
-                              contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 14, vertical: 10),
+                            child: const Row(
+                              children: [
+                                Icon(Icons.search_rounded,
+                                    size: 18, color: AppTheme.slate400),
+                                SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    'Where are you going?',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: AppTheme.slate400,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
                       ),
                       const SizedBox(width: 8),
                       GlassPressScale(
-                        onTap: _handleSearchSubmit,
+                        onTap: _openRideBookingFromSearch,
                         child: Tooltip(
-                          message: 'Search',
+                          message: 'Search Ride Locations',
                           child: Container(
                             width: 42,
                             height: 42,

@@ -66,7 +66,6 @@ class _HomeViewState extends State<HomeView> {
   List<SriLankaLocation> _locationSuggestions = [];
   Timer? _locationSearchDebounce;
   int _activeBannerIdx = 0;
-  List<Restaurant>? _dynamicNearbyRestaurants;
   List<Restaurant>? _dynamicTrendingRestaurants;
 
   @override
@@ -126,7 +125,6 @@ class _HomeViewState extends State<HomeView> {
       }).toList();
     }
 
-    _dynamicNearbyRestaurants = mergeList(_dynamicNearbyRestaurants);
     _dynamicTrendingRestaurants = mergeList(_dynamicTrendingRestaurants);
   }
 
@@ -134,22 +132,15 @@ class _HomeViewState extends State<HomeView> {
     final api = widget.apiClient;
     if (api == null) return;
     try {
-      final results = await Future.wait([
-        api.fetchDiscoverableRestaurants(
-          lat: widget.currentLocation.lat,
-          lng: widget.currentLocation.lng,
-          sortBy: 'distance',
-          includeClosed: true,
-        ),
-        api.fetchDiscoverableRestaurants(
-          sortBy: 'rating',
-          includeClosed: true,
-        ),
-      ]);
+      final trending = await api.fetchDiscoverableRestaurants(
+        lat: widget.currentLocation.lat,
+        lng: widget.currentLocation.lng,
+        sortBy: 'rating',
+        includeClosed: true,
+      );
       if (!mounted) return;
       setState(() {
-        _dynamicNearbyRestaurants = results[0];
-        _dynamicTrendingRestaurants = results[1];
+        _dynamicTrendingRestaurants = trending;
       });
     } catch (_) {}
   }
@@ -280,15 +271,6 @@ class _HomeViewState extends State<HomeView> {
     final favoriteRestaurants = allRestaurants
         .where((r) => widget.bookmarkedIds.contains(r.id))
         .toList();
-    final trendingTopIds = trending.take(4).map((r) => r.id).toSet();
-    final rawNearby = List<Restaurant>.from(
-      _dynamicNearbyRestaurants ?? widget.restaurants,
-    )..sort((a, b) {
-        if (a.isOpen != b.isOpen) return a.isOpen ? -1 : 1;
-        return a.distanceKm.compareTo(b.distanceKm);
-      });
-    final nearbyRestaurants =
-        rawNearby.where((r) => !trendingTopIds.contains(r.id)).toList();
 
     return SingleChildScrollView(
       padding: const EdgeInsets.only(bottom: 120),
@@ -1223,7 +1205,7 @@ class _HomeViewState extends State<HomeView> {
                   const SizedBox(height: 20),
                 ],
 
-                // 1. DEDICATED FAVORITES SECTION (Separate from Trending Near You & Nearby)
+                // 1. DEDICATED FAVORITES SECTION (Separate from Trending Near You)
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -1649,208 +1631,6 @@ class _HomeViewState extends State<HomeView> {
                     );
                   },
                 ),
-
-                // 3. DEDICATED NEARBY RESTAURANTS SECTION (Distance sorted, deduplicated)
-                const SizedBox(height: 20),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Nearby Restaurants',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w900,
-                              color: AppTheme.primaryText(context),
-                            ),
-                          ),
-                          Text(
-                            'Closest kitchens around ${widget.currentLocation.name}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: AppTheme.mutedText(context),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    InkWell(
-                      onTap: () => widget.onOpenService(ActiveServiceView.foods),
-                      child: Text(
-                        'Explore Nearby (${rawNearby.length})',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.foodGreen,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                if (nearbyRestaurants.isEmpty)
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AppTheme.cardSurface(context),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppTheme.subtleBorder(context)),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.near_me_outlined,
-                          size: 18,
-                          color: AppTheme.foodGreen,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'Nearby kitchens in ${widget.currentLocation.city} are highlighted in Trending above.',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: AppTheme.mutedText(context),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  SizedBox(
-                    height: 132,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: nearbyRestaurants.take(6).length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 10),
-                      itemBuilder: (context, idx) {
-                        final rest = nearbyRestaurants[idx];
-                        final isFav = widget.bookmarkedIds.contains(rest.id);
-                        return InkWell(
-                          onTap: () => widget.onOpenService(
-                            ActiveServiceView.foods,
-                            restaurantId: rest.id,
-                          ),
-                          borderRadius: BorderRadius.circular(16),
-                          child: Container(
-                            width: 240,
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: AppTheme.cardSurface(context),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: AppTheme.subtleBorder(context),
-                              ),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Row(
-                                  children: [
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(10),
-                                      child: SizedBox(
-                                        width: 44,
-                                        height: 44,
-                                        child: FoodIllustration(
-                                          type: rest.illustrationType,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            rest.name,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.bold,
-                                              color: AppTheme.primaryText(context),
-                                            ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            '${rest.distanceKm.toStringAsFixed(1)} km away · ${rest.city}',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 10.5,
-                                              color: AppTheme.mutedText(context),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    InkWell(
-                                      onTap: () =>
-                                          widget.onToggleBookmark(rest.id),
-                                      child: Icon(
-                                        isFav
-                                            ? Icons.favorite_rounded
-                                            : Icons.favorite_border_rounded,
-                                        size: 18,
-                                        color: isFav
-                                            ? const Color(0xFFEF4444)
-                                            : AppTheme.slate400,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 7,
-                                        vertical: 3,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: rest.isOpen
-                                            ? const Color(0xFFDCFCE7)
-                                            : const Color(0xFFFEE2E2),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Text(
-                                        rest.isOpen ? 'Open Now' : 'Closed',
-                                        style: TextStyle(
-                                          fontSize: 9.5,
-                                          fontWeight: FontWeight.w900,
-                                          color: rest.isOpen
-                                              ? const Color(0xFF166534)
-                                              : const Color(0xFF991B1B),
-                                        ),
-                                      ),
-                                    ),
-                                    Text(
-                                      '${rest.deliveryTimeMins}m · LKR ${rest.deliveryFeeLKR}',
-                                      style: TextStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.bold,
-                                        color: AppTheme.primaryText(context),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
 
                 const SizedBox(height: 20),
 

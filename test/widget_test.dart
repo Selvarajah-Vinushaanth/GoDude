@@ -9,6 +9,7 @@ import 'package:godude_app/screens/activity_view.dart';
 import 'package:godude_app/screens/auth_view.dart';
 import 'package:godude_app/screens/driver_mode_view.dart';
 import 'package:godude_app/screens/foods_view.dart';
+import 'package:godude_app/screens/home_view.dart';
 import 'package:godude_app/screens/pick_drop_view.dart';
 import 'package:godude_app/services/api_client.dart';
 import 'package:godude_app/services/app_config.dart';
@@ -1557,6 +1558,89 @@ void main() {
     await tester.pumpWidget(buildHarness(gmapLoc));
     await tester.pumpAndSettle();
     expect(find.text('Viharamahadevi Park'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'HomeView renders Favorites and single Trending Near You section without redundant Nearby Restaurants section',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: HomeView(
+            currentLocation: _testLocations.first,
+            locations: _testLocations,
+            onSelectLocation: (_) {},
+            restaurants: const [
+              Restaurant(
+                id: 'rest-1',
+                name: 'Colombo Curry House',
+                tagline: 'Authentic rice and curry',
+                city: 'Colombo',
+                address: '10 Galle Rd, Colombo 03',
+                lat: 6.915,
+                lng: 79.85,
+                rating: 4.8,
+                reviewCount: 40,
+                deliveryTimeMins: 20,
+                deliveryFeeLKR: 250,
+                distanceKm: 1.2,
+                isOpen: true,
+                storeStatus: 'OPEN',
+                cuisineTags: ['Rice & Curry'],
+                bannerColor: '#0F172A',
+                illustrationType: 'kottu',
+              ),
+              Restaurant(
+                id: 'rest-2',
+                name: 'Hopper Stop',
+                tagline: 'Crispy Colombo hoppers',
+                city: 'Colombo',
+                address: '22 Duplication Rd, Colombo 04',
+                lat: 6.90,
+                lng: 79.855,
+                rating: 4.5,
+                reviewCount: 15,
+                deliveryTimeMins: 25,
+                deliveryFeeLKR: 250,
+                distanceKm: 1.8,
+                isOpen: true,
+                storeStatus: 'OPEN',
+                cuisineTags: ['Hoppers'],
+                bannerColor: '#0F172A',
+                illustrationType: 'hoppers',
+              ),
+            ],
+            activeBookings: const [],
+            totalBalanceLKR: 1200,
+            currentMonthSavedLKR: 400,
+            offers: _testOffers,
+            bookmarkedIds: const ['rest-1'],
+            onToggleBookmark: (_) {},
+            onOpenService: (_,
+                {String? foodQuery,
+                String? restaurantId,
+                String? pickDropMode,
+                bool? isParcel}) {},
+            onNavigateTab: (_) {},
+            onApplyOfferCode: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Favorites'), findsOneWidget);
+    expect(find.text('Trending Near You'), findsOneWidget);
+    expect(find.text('Nearby Restaurants'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

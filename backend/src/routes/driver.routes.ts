@@ -248,9 +248,25 @@ driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
     }
 
     const driver = await withTransaction(async (client) => {
+      const colomboToday = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Colombo',
+      }).format(new Date());
+
       await client.query(
         `UPDATE drivers
          SET is_online = $2,
+             online_seconds_today = CASE
+               WHEN $2 = FALSE AND online_session_started_at IS NOT NULL THEN
+                 (CASE WHEN online_stats_date = $7 THEN COALESCE(online_seconds_today, 0) ELSE 0 END)
+                 + GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (NOW() - online_session_started_at)))::int)
+               ELSE
+                 CASE WHEN online_stats_date = $7 THEN COALESCE(online_seconds_today, 0) ELSE 0 END
+             END,
+             online_session_started_at = CASE
+               WHEN $2 = TRUE THEN COALESCE(online_session_started_at, NOW())
+               ELSE NULL
+             END,
+             online_stats_date = $7,
              current_lat = COALESCE($3, current_lat),
              current_lng = COALESCE($4, current_lng),
              last_location_accuracy_m = COALESCE($5, last_location_accuracy_m),
@@ -272,6 +288,7 @@ driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
           resolvedLng,
           data.accuracyM ?? null,
           derivedCity,
+          colomboToday,
         ]
       );
 
@@ -699,14 +716,78 @@ driverRouter.post('/rides/:id/start-return', async (req: AuthenticatedRequest, r
   }
 });
 
+const preferencesSchema = z.object({
+  acceptsRides: z.boolean(),
+  acceptsParcels: z.boolean(),
+  acceptsDeliveries: z.boolean(),
+});
+
+driverRouter.patch('/preferences', async (req: AuthenticatedRequest, res) => {
+  try {
+    const data = preferencesSchema.parse(req.body);
+    if (!data.acceptsRides && !data.acceptsParcels && !data.acceptsDeliveries) {
+      res.status(400).json({
+        error: 'At least one trip service must remain enabled.',
+      });
+      return;
+    }
+    const upd = await query<{
+      accepts_rides: boolean;
+      accepts_parcels: boolean;
+      accepts_deliveries: boolean;
+    }>(
+      `UPDATE drivers
+       SET accepts_rides = $2,
+           accepts_parcels = $3,
+           accepts_deliveries = $4,
+           updated_at = NOW()
+       WHERE user_id = $1
+       RETURNING accepts_rides, accepts_parcels, accepts_deliveries`,
+      [req.user!.sub, data.acceptsRides, data.acceptsParcels, data.acceptsDeliveries]
+    );
+    const row = upd.rows[0];
+    if (!row) {
+      res.status(404).json({ error: 'Driver profile not found.' });
+      return;
+    }
+    res.json({
+      acceptsRides: Boolean(row.accepts_rides),
+      acceptsParcels: Boolean(row.accepts_parcels),
+      acceptsDeliveries: Boolean(row.accepts_deliveries),
+    });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to update driver preferences',
+    });
+  }
+});
+
 driverRouter.get('/wallet', async (req: AuthenticatedRequest, res) => {
   try {
     const dRes = await query<{
       id: string;
       wallet_balance_lkr: number;
       pending_savings_debt_lkr: number;
+      accepts_rides: boolean;
+      accepts_parcels: boolean;
+      accepts_deliveries: boolean;
+      is_online: boolean;
+      online_seconds_today: number;
+      online_session_started_at: Date | null;
+      online_stats_date: string | null;
+      total_trips: number;
+      rating: string;
     }>(
-      `SELECT id, wallet_balance_lkr, pending_savings_debt_lkr
+      `SELECT id, wallet_balance_lkr, pending_savings_debt_lkr,
+              COALESCE(accepts_rides, TRUE) AS accepts_rides,
+              COALESCE(accepts_parcels, TRUE) AS accepts_parcels,
+              COALESCE(accepts_deliveries, TRUE) AS accepts_deliveries,
+              is_online,
+              COALESCE(online_seconds_today, 0) AS online_seconds_today,
+              online_session_started_at,
+              online_stats_date,
+              total_trips,
+              rating
        FROM drivers
        WHERE user_id = $1
        LIMIT 1`,
@@ -717,32 +798,176 @@ driverRouter.get('/wallet', async (req: AuthenticatedRequest, res) => {
       res.status(404).json({ error: 'Driver profile not found.' });
       return;
     }
-    const txRes = await query<{
-      id: string;
-      booking_id: string | null;
-      tx_type: string;
-      amount_lkr: number;
-      requested_amount_lkr: number;
-      shortfall_lkr: number;
-      balance_before_lkr: number;
-      balance_after_lkr: number;
-      payment_method: string;
-      status: string;
-      note: string;
-      created_at: Date;
-    }>(
-      `SELECT id, booking_id, tx_type, amount_lkr, requested_amount_lkr, shortfall_lkr,
-              balance_before_lkr, balance_after_lkr, payment_method, status, note, created_at
-       FROM driver_wallet_transactions
-       WHERE driver_id = $1
-       ORDER BY created_at DESC
-       LIMIT 50`,
-      [drv.id]
+
+    const colomboNow = new Date(
+      new Date().toLocaleString('en-US', { timeZone: 'Asia/Colombo' })
     );
+    const todayKey = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Colombo',
+    }).format(new Date());
+    // Monday-start week in Asia/Colombo
+    const dayOfWeekMon0 = (colomboNow.getDay() + 6) % 7;
+    const weekStartLocal = new Date(
+      colomboNow.getFullYear(),
+      colomboNow.getMonth(),
+      colomboNow.getDate() - dayOfWeekMon0
+    );
+    const weekEndLocal = new Date(
+      weekStartLocal.getFullYear(),
+      weekStartLocal.getMonth(),
+      weekStartLocal.getDate() + 6
+    );
+    const fmtShort = new Intl.DateTimeFormat('en-US', {
+      month: 'short',
+      day: 'numeric',
+    });
+    const weekLabel = `${fmtShort.format(weekStartLocal)} - ${fmtShort.format(weekEndLocal)}`;
+
+    const dayLabels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    const weekDateKeys = Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(
+        weekStartLocal.getFullYear(),
+        weekStartLocal.getMonth(),
+        weekStartLocal.getDate() + i
+      );
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    });
+
+    const [txRes, completedRes] = await Promise.all([
+      query<{
+        id: string;
+        booking_id: string | null;
+        tx_type: string;
+        amount_lkr: number;
+        requested_amount_lkr: number;
+        shortfall_lkr: number;
+        balance_before_lkr: number;
+        balance_after_lkr: number;
+        payment_method: string;
+        status: string;
+        note: string;
+        created_at: Date;
+      }>(
+        `SELECT id, booking_id, tx_type, amount_lkr, requested_amount_lkr, shortfall_lkr,
+                balance_before_lkr, balance_after_lkr, payment_method, status, note, created_at
+         FROM driver_wallet_transactions
+         WHERE driver_id = $1
+         ORDER BY created_at DESC
+         LIMIT 50`,
+        [drv.id]
+      ),
+      query<{
+        id: string;
+        service_type: string;
+        title: string;
+        payment_method: string;
+        total_paid_lkr: number;
+        delivery_or_service_fee_lkr: number;
+        rider_earnings_lkr: number;
+        savings_earned_lkr: number;
+        completed_at: Date | null;
+        updated_at: Date;
+        colombo_date: string;
+      }>(
+        `SELECT id, service_type, title, payment_method, total_paid_lkr,
+                delivery_or_service_fee_lkr, rider_earnings_lkr, savings_earned_lkr,
+                completed_at, updated_at,
+                TO_CHAR(COALESCE(completed_at, updated_at) AT TIME ZONE 'Asia/Colombo', 'YYYY-MM-DD') AS colombo_date
+         FROM bookings
+         WHERE driver_id = $1
+           AND status IN ('Completed', 'Delivered')
+         ORDER BY COALESCE(completed_at, updated_at) DESC
+         LIMIT 60`,
+        [drv.id]
+      ),
+    ]);
+
+    const dailyMap = new Map<string, number>();
+    for (const k of weekDateKeys) dailyMap.set(k, 0);
+
+    let weeklyTotalLKR = 0;
+    let weeklyTripsCount = 0;
+    let todayEarningsLKR = 0;
+    let todayTripsCount = 0;
+
+    const tripBreakdown = completedRes.rows.map((b) => {
+      const explicitEarn = Number(b.rider_earnings_lkr ?? 0);
+      const earned =
+        explicitEarn > 0
+          ? explicitEarn
+          : b.service_type === 'Food Delivery'
+            ? Math.max(0, Number(b.delivery_or_service_fee_lkr ?? 0))
+            : Math.max(
+                0,
+                Number(b.total_paid_lkr ?? 0) - Number(b.savings_earned_lkr ?? 0)
+              );
+
+      if (dailyMap.has(b.colombo_date)) {
+        dailyMap.set(b.colombo_date, (dailyMap.get(b.colombo_date) ?? 0) + earned);
+        weeklyTotalLKR += earned;
+        weeklyTripsCount += 1;
+      }
+      if (b.colombo_date === todayKey) {
+        todayEarningsLKR += earned;
+        todayTripsCount += 1;
+      }
+
+      return {
+        id: b.id,
+        serviceType: b.service_type,
+        title: b.title,
+        paymentMethod: b.payment_method,
+        totalPaidLKR: Number(b.total_paid_lkr ?? 0),
+        driverEarningsLKR: earned,
+        savingsEarnedLKR: Number(b.savings_earned_lkr ?? 0),
+        completedAt: new Date(b.completed_at ?? b.updated_at).toISOString(),
+      };
+    });
+
+    const baseSeconds =
+      drv.online_stats_date === todayKey ? Number(drv.online_seconds_today ?? 0) : 0;
+    const liveSessionSec =
+      drv.is_online && drv.online_session_started_at
+        ? Math.max(
+            0,
+            Math.floor(
+              (Date.now() - new Date(drv.online_session_started_at).getTime()) / 1000
+            )
+          )
+        : 0;
+    const onlineSecondsToday = baseSeconds + liveSessionSec;
+
+    const walletBal = Number(drv.wallet_balance_lkr ?? 0);
+    const pendingDebt = Number(drv.pending_savings_debt_lkr ?? 0);
+
     res.json({
       driverId: drv.id,
-      walletBalanceLKR: Number(drv.wallet_balance_lkr ?? 0),
-      pendingSavingsDebtLKR: Number(drv.pending_savings_debt_lkr ?? 0),
+      walletBalanceLKR: walletBal,
+      pendingSavingsDebtLKR: pendingDebt,
+      netBalanceLKR: walletBal - pendingDebt,
+      acceptsRides: Boolean(drv.accepts_rides),
+      acceptsParcels: Boolean(drv.accepts_parcels),
+      acceptsDeliveries: Boolean(drv.accepts_deliveries),
+      onlineSecondsToday,
+      weeklyEarnings: {
+        weekLabel,
+        totalLKR: weeklyTotalLKR,
+        tripsCount: weeklyTripsCount,
+        todayTripsCount,
+        todayEarningsLKR,
+        onlineSecondsToday,
+        totalTripsAllTime: Number(drv.total_trips ?? 0),
+        rating: Number(drv.rating ?? 5),
+        dailyBars: weekDateKeys.map((dateKey, idx) => ({
+          label: dayLabels[idx],
+          dateKey,
+          amountLKR: dailyMap.get(dateKey) ?? 0,
+        })),
+      },
+      tripBreakdown,
       transactions: txRes.rows.map((r) => ({
         id: r.id,
         bookingId: r.booking_id,

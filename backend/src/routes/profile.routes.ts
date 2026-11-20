@@ -61,6 +61,9 @@ async function buildFullProfile(userId: string) {
       operating_city: string | null;
       wallet_balance_lkr?: number;
       pending_savings_debt_lkr?: number;
+      accepts_rides?: boolean;
+      accepts_parcels?: boolean;
+      accepts_deliveries?: boolean;
       rating: string;
       total_trips: number;
     }>('SELECT * FROM drivers WHERE user_id = $1', [userId]),
@@ -134,6 +137,11 @@ async function buildFullProfile(userId: string) {
           operatingCity: d.operating_city,
           walletBalanceLKR: Number(d.wallet_balance_lkr ?? 0),
           pendingSavingsDebtLKR: Number(d.pending_savings_debt_lkr ?? 0),
+          netWalletBalanceLKR:
+            Number(d.wallet_balance_lkr ?? 0) - Number(d.pending_savings_debt_lkr ?? 0),
+          acceptsRides: d.accepts_rides ?? true,
+          acceptsParcels: d.accepts_parcels ?? true,
+          acceptsDeliveries: d.accepts_deliveries ?? true,
           rating: Number(d.rating),
           totalTrips: Number(d.total_trips),
         }

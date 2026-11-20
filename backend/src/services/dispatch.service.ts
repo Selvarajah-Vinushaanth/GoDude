@@ -228,6 +228,7 @@ export async function dispatchNextDriverForBooking(
       lng: pickupLng,
       radiusKm,
       vehicleType: vehicleCategory,
+      serviceType: b.service_type,
       limit: 12,
       excludeBookingId: options?.excludePreviousRejections === false ? undefined : b.id,
       maxLocationAgeSeconds: maxAgeSec,
@@ -273,6 +274,12 @@ export async function dispatchNextDriverForBooking(
              AND active_booking_id IS NULL
              AND is_verified = TRUE
              AND vehicle_approved = TRUE
+             AND (
+               ($3 = 'Food Delivery' AND COALESCE(accepts_deliveries, TRUE) = TRUE)
+               OR ($3 = 'Parcel Delivery' AND COALESCE(accepts_parcels, TRUE) = TRUE)
+               OR ($3 IN ('Ride Booking', 'Flexible Ride') AND COALESCE(accepts_rides, TRUE) = TRUE)
+               OR ($3 NOT IN ('Food Delivery', 'Parcel Delivery', 'Ride Booking', 'Flexible Ride'))
+             )
              ${vehicleCategory ? 'AND vehicle_type = $4' : ''}
              AND last_location_at IS NOT NULL
              AND last_location_at >= NOW() - ($2 || ' seconds')::interval

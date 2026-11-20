@@ -986,6 +986,18 @@ class ApiClient {
     return _request('GET', '/api/driver/wallet');
   }
 
+  Future<Map<String, dynamic>> updateDriverPreferences({
+    required bool acceptsRides,
+    required bool acceptsParcels,
+    required bool acceptsDeliveries,
+  }) {
+    return _request('PATCH', '/api/driver/preferences', body: {
+      'acceptsRides': acceptsRides,
+      'acceptsParcels': acceptsParcels,
+      'acceptsDeliveries': acceptsDeliveries,
+    });
+  }
+
   Future<ActivityBooking> completeRide(
     String bookingId, {
     String? paymentMethod,

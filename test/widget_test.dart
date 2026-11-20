@@ -1433,8 +1433,8 @@ void main() {
     await tester.pumpAndSettle();
 
     // Main Dashboard shows prominent Online/Offline control without vehicle/licence form inputs
-    expect(find.text('YOU ARE OFFLINE'), findsOneWidget);
-    expect(find.text('GO ONLINE FOR TRIPS'), findsOneWidget);
+    expect(find.text("You're offline"), findsOneWidget);
+    expect(find.text('Go Online'), findsOneWidget);
     expect(find.text('Vehicle Information & Driving Licence'), findsNothing);
 
     // Switch to Driver Profile tab to view personal details, verification documents & vehicle/licence form
@@ -2044,10 +2044,196 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.scrollUntilVisible(
+      find.text('Start Waiting Timer'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
     expect(find.text('Start Waiting Timer'), findsOneWidget);
     expect(find.text('Start Return Trip (Leg 2)'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+      'DriverModeView Earnings & Wallet shows weekly bars, negative Cash balance notice, and Preferences guard',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final driverProfile = CustomerProfile(
+      id: 'usr-drv-uber',
+      accountId: 'GD-DRV-88',
+      fullName: 'Arudselvam Silamparasan',
+      phone: '+94775554433',
+      email: 'arud@godude.lk',
+      role: 'driver',
+      memberSince: 'Nov 2026',
+      monthsActive: 1,
+      rating: 4.98,
+      selectedLocationId: 'loc-kollupitiya',
+      savedAddresses: const [],
+      bankAccounts: const [],
+      driverProfile: DriverProfileInfo(
+        id: 'drv-uber-1',
+        vehicleType: VehicleTypeId.bike,
+        vehicleName: 'Honda Dio',
+        plateNumber: 'WP BGH-4411',
+        licenseNumber: 'B-5544332',
+        isOnline: false,
+        isAvailable: false,
+        isVerified: true,
+        vehicleApproved: true,
+        rating: 4.98,
+        totalTrips: 42,
+        walletBalanceLKR: 0,
+        pendingSavingsDebtLKR: 93,
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: DriverModeView(
+            apiClient: _UberDriverFakeApiClient(),
+            socketService: SocketService(),
+            locationService: LocationService(),
+            profile: driverProfile,
+            locations: _testLocations,
+            onProfileUpdated: () {},
+            onBackHome: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Dashboard shows negative Cash balance summary & Go Online CTA
+    expect(find.text("You're offline"), findsOneWidget);
+    expect(find.text('Ready to go?'), findsOneWidget);
+    expect(find.text('Go Online'), findsOneWidget);
+    expect(find.textContaining('-LKR 93.00'), findsWidgets);
+
+    // Switch to Earnings & Wallet
+    await tester.tap(find.text('Earnings'));
+    await tester.pumpAndSettle();
+    expect(find.text('LKR 930.00'), findsOneWidget);
+    expect(find.text('7 m'), findsOneWidget);
+    expect(find.text('Wallet'), findsOneWidget);
+    expect(find.text('-LKR 93.00'), findsOneWidget);
+    expect(
+      find.text('Your balance is negative because of your recent cash trips'),
+      findsOneWidget,
+    );
+
+    // Open Wallet Ledger via View details
+    await tester.tap(find.text('View details'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rider Wallet Ledger'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    // Switch to Preferences & test service filters + min-one guard + Reset
+    await tester.tap(find.text('Preferences'));
+    await tester.pumpAndSettle();
+    expect(find.text('Open to all trips'), findsOneWidget);
+    expect(find.text('GoDude Rides'), findsOneWidget);
+    expect(find.text('Package'), findsOneWidget);
+    expect(find.text('Deliveries'), findsOneWidget);
+
+    await tester.tap(find.text('Package'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Deliveries'));
+    await tester.pumpAndSettle();
+    expect(find.text('Filtered to selected trip services'), findsOneWidget);
+
+    // Turning off the last enabled service triggers guard notice
+    await tester.tap(find.text('GoDude Rides'));
+    await tester.pumpAndSettle();
+    expect(find.text('This service cannot be turned off'), findsOneWidget);
+
+    // Reset restores all services
+    await tester.tap(find.text('Reset'));
+    await tester.pumpAndSettle();
+    expect(find.text('Open to all trips'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+class _UberDriverFakeApiClient extends _FakeApiClient {
+  bool acceptsRides = true;
+  bool acceptsParcels = true;
+  bool acceptsDeliveries = true;
+
+  @override
+  Future<Map<String, dynamic>> fetchDriverWallet() async => {
+        'walletBalanceLKR': 0,
+        'pendingSavingsDebtLKR': 93,
+        'netBalanceLKR': -93,
+        'acceptsRides': acceptsRides,
+        'acceptsParcels': acceptsParcels,
+        'acceptsDeliveries': acceptsDeliveries,
+        'onlineSecondsToday': 420,
+        'weeklyEarnings': {
+          'weekLabel': 'Nov 16 - Nov 22',
+          'totalLKR': 930,
+          'tripsCount': 2,
+          'todayTripsCount': 1,
+          'todayEarningsLKR': 387,
+          'onlineSecondsToday': 420,
+          'dailyBars': [
+            {'label': 'M', 'amountLKR': 0},
+            {'label': 'T', 'amountLKR': 200},
+            {'label': 'W', 'amountLKR': 0},
+            {'label': 'T', 'amountLKR': 343},
+            {'label': 'F', 'amountLKR': 387},
+            {'label': 'S', 'amountLKR': 0},
+            {'label': 'S', 'amountLKR': 0},
+          ],
+        },
+        'tripBreakdown': [
+          {
+            'id': 'RID-GD-277960',
+            'serviceType': 'Ride Booking',
+            'paymentMethod': 'Cash',
+            'totalPaidLKR': 930,
+            'driverEarningsLKR': 837,
+          },
+        ],
+        'transactions': [
+          {
+            'id': 'DW-1',
+            'bookingId': 'RID-GD-277960',
+            'txType': 'cash_savings_deduction',
+            'amountLKR': 0,
+            'shortfallLKR': 93,
+            'status': 'Pending Recovery',
+            'note': '10% Cash savings deduction queued.',
+          },
+        ],
+      };
+
+  @override
+  Future<Map<String, dynamic>> updateDriverPreferences({
+    required bool acceptsRides,
+    required bool acceptsParcels,
+    required bool acceptsDeliveries,
+  }) async {
+    this.acceptsRides = acceptsRides;
+    this.acceptsParcels = acceptsParcels;
+    this.acceptsDeliveries = acceptsDeliveries;
+    return {
+      'acceptsRides': acceptsRides,
+      'acceptsParcels': acceptsParcels,
+      'acceptsDeliveries': acceptsDeliveries,
+    };
+  }
 }
 
 class _WaitingTripFakeApiClient extends _FakeApiClient {

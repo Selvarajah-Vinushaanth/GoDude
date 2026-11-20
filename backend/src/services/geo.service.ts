@@ -738,6 +738,7 @@ export async function findNearbyDrivers(params: {
   lng: number;
   radiusKm?: number;
   vehicleType?: string;
+  serviceType?: string;
   limit?: number;
   excludeBookingId?: string;
   maxLocationAgeSeconds?: number;
@@ -766,6 +767,16 @@ export async function findNearbyDrivers(params: {
   if (canonicalVehicle) {
     values.push(canonicalVehicle);
     extraSql += ` AND d.vehicle_type = $${values.length}`;
+  }
+  if (params.serviceType === 'Food Delivery') {
+    extraSql += ` AND COALESCE(d.accepts_deliveries, TRUE) = TRUE`;
+  } else if (params.serviceType === 'Parcel Delivery') {
+    extraSql += ` AND COALESCE(d.accepts_parcels, TRUE) = TRUE`;
+  } else if (
+    params.serviceType === 'Ride Booking' ||
+    params.serviceType === 'Flexible Ride'
+  ) {
+    extraSql += ` AND COALESCE(d.accepts_rides, TRUE) = TRUE`;
   }
   if (params.excludeBookingId) {
     values.push(params.excludeBookingId);

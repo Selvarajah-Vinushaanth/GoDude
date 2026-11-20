@@ -6,6 +6,7 @@ import { closeRedis, initRedis } from '../src/config/redis.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { pool, withTransaction } from '../src/db/pool.js';
 import { runCatalogSeed } from '../src/db/seed.js';
+import { findNearbyDrivers } from '../src/services/geo.service.js';
 import { startReturnLeg, startReturnWaitingTimer } from '../src/services/dispatch.service.js';
 import {
   captureBookingPayment,
@@ -543,4 +544,56 @@ test('Return Trip driver startReturnWaitingTimer + startReturnLeg computes wait 
   const expectedWaitFee = Math.round((startedReturn.waitSeconds / 60) * perMinWait);
   assert.equal(startedReturn.waitFeeLKR, expectedWaitFee);
   assert.equal(startedReturn.totalPaidLKR, 750 + expectedWaitFee);
+});
+
+test('Migration 020 & findNearbyDrivers enforce driver service preferences and min-one constraint', async () => {
+  const sql020 = readFileSync(
+    resolve(process.cwd(), 'src/db/migrations/020_driver_service_preferences.sql'),
+    'utf8'
+  );
+  assert.ok(sql020.includes('accepts_rides'));
+  assert.ok(sql020.includes('accepts_parcels'));
+  assert.ok(sql020.includes('accepts_deliveries'));
+
+  const dNoParcel = await createTestDriver(0);
+  const dAcceptsParcel = await createTestDriver(0);
+
+  await pool.query(
+    `UPDATE drivers
+     SET is_online = TRUE, is_available = TRUE, driver_state = 'AVAILABLE',
+         current_lat = 6.9147, current_lng = 79.8501,
+         current_geom = ST_SetSRID(ST_MakePoint(79.8501, 6.9147), 4326)::geography,
+         last_location_at = NOW(),
+         accepts_parcels = FALSE
+     WHERE id = $1`,
+    [dNoParcel.driverId]
+  );
+  await pool.query(
+    `UPDATE drivers
+     SET is_online = TRUE, is_available = TRUE, driver_state = 'AVAILABLE',
+         current_lat = 6.9150, current_lng = 79.8504,
+         current_geom = ST_SetSRID(ST_MakePoint(79.8504, 6.9150), 4326)::geography,
+         last_location_at = NOW(),
+         accepts_parcels = TRUE
+     WHERE id = $1`,
+    [dAcceptsParcel.driverId]
+  );
+
+  const parcelDrivers = await findNearbyDrivers({
+    lat: 6.9147,
+    lng: 79.8501,
+    radiusKm: 5,
+    vehicleType: 'tuktuk',
+    serviceType: 'Parcel Delivery',
+  });
+  assert.ok(!parcelDrivers.some((d) => d.driverId === dNoParcel.driverId));
+  assert.ok(parcelDrivers.some((d) => d.driverId === dAcceptsParcel.driverId));
+
+  // Database CHECK constraint must reject disabling all three services simultaneously
+  await assert.rejects(
+    pool.query(
+      `UPDATE drivers SET accepts_rides = FALSE, accepts_parcels = FALSE, accepts_deliveries = FALSE WHERE id = $1`,
+      [dNoParcel.driverId]
+    )
+  );
 });

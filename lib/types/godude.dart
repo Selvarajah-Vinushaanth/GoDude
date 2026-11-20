@@ -110,9 +110,13 @@ class DriverProfileInfo {
   final String? operatingCity;
   final int walletBalanceLKR;
   final int pendingSavingsDebtLKR;
+  final bool acceptsRides;
+  final bool acceptsParcels;
+  final bool acceptsDeliveries;
   final double rating;
   final int totalTrips;
 
+  int get netWalletBalanceLKR => walletBalanceLKR - pendingSavingsDebtLKR;
   bool get isApprovedForWork => isVerified && vehicleApproved;
 
   DriverProfileInfo({
@@ -131,6 +135,9 @@ class DriverProfileInfo {
     this.operatingCity,
     this.walletBalanceLKR = 0,
     this.pendingSavingsDebtLKR = 0,
+    this.acceptsRides = true,
+    this.acceptsParcels = true,
+    this.acceptsDeliveries = true,
     required this.rating,
     required this.totalTrips,
   });
@@ -142,6 +149,11 @@ class DriverProfileInfo {
     bool? isVerified,
     bool? vehicleApproved,
     String? operatingCity,
+    int? walletBalanceLKR,
+    int? pendingSavingsDebtLKR,
+    bool? acceptsRides,
+    bool? acceptsParcels,
+    bool? acceptsDeliveries,
   }) =>
       DriverProfileInfo(
         id: id,
@@ -157,8 +169,12 @@ class DriverProfileInfo {
         isVerified: isVerified ?? this.isVerified,
         vehicleApproved: vehicleApproved ?? this.vehicleApproved,
         operatingCity: operatingCity ?? this.operatingCity,
-        walletBalanceLKR: walletBalanceLKR,
-        pendingSavingsDebtLKR: pendingSavingsDebtLKR,
+        walletBalanceLKR: walletBalanceLKR ?? this.walletBalanceLKR,
+        pendingSavingsDebtLKR:
+            pendingSavingsDebtLKR ?? this.pendingSavingsDebtLKR,
+        acceptsRides: acceptsRides ?? this.acceptsRides,
+        acceptsParcels: acceptsParcels ?? this.acceptsParcels,
+        acceptsDeliveries: acceptsDeliveries ?? this.acceptsDeliveries,
         rating: rating,
         totalTrips: totalTrips,
       );
@@ -180,6 +196,9 @@ class DriverProfileInfo {
         operatingCity: json['operatingCity'] as String?,
         walletBalanceLKR: (json['walletBalanceLKR'] as num?)?.toInt() ?? 0,
         pendingSavingsDebtLKR: (json['pendingSavingsDebtLKR'] as num?)?.toInt() ?? 0,
+        acceptsRides: json['acceptsRides'] as bool? ?? true,
+        acceptsParcels: json['acceptsParcels'] as bool? ?? true,
+        acceptsDeliveries: json['acceptsDeliveries'] as bool? ?? true,
         rating: (json['rating'] as num?)?.toDouble() ?? 4.9,
         totalTrips: (json['totalTrips'] as num?)?.toInt() ?? 0,
       );

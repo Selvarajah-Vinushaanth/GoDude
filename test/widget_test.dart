@@ -11,6 +11,7 @@ import 'package:godude_app/screens/driver_mode_view.dart';
 import 'package:godude_app/screens/foods_view.dart';
 import 'package:godude_app/screens/home_view.dart';
 import 'package:godude_app/screens/pick_drop_view.dart';
+import 'package:godude_app/screens/restaurant_mode_view.dart';
 import 'package:godude_app/services/api_client.dart';
 import 'package:godude_app/services/app_config.dart';
 import 'package:godude_app/services/location_service.dart';
@@ -1641,6 +1642,209 @@ void main() {
     expect(find.text('Favorites'), findsOneWidget);
     expect(find.text('Trending Near You'), findsOneWidget);
     expect(find.text('Nearby Restaurants'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'DriverModeView updates approval status and online access in real time when profile flips without restart',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 1100);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final pendingProfile = CustomerProfile(
+      id: 'drv-user-1',
+      accountId: 'GD-DRV-SYNC',
+      fullName: 'Kasun Perera',
+      phone: '+94771234567',
+      email: 'kasun@godude.lk',
+      role: 'driver',
+      memberSince: '2026',
+      monthsActive: 1,
+      rating: 5.0,
+      selectedLocationId: 'loc-kollupitiya',
+      savedAddresses: const [],
+      bankAccounts: const [],
+      driverProfile: DriverProfileInfo(
+        id: 'drv-1',
+        vehicleType: VehicleTypeId.tuktuk,
+        vehicleName: 'Bajaj RE',
+        plateNumber: 'WP ABC-1234',
+        isOnline: false,
+        isAvailable: false,
+        driverState: 'OFFLINE',
+        isVerified: false,
+        vehicleApproved: false,
+        rating: 5.0,
+        totalTrips: 0,
+      ),
+    );
+
+    final approvedProfile = CustomerProfile(
+      id: 'drv-user-1',
+      accountId: 'GD-DRV-SYNC',
+      fullName: 'Kasun Perera',
+      phone: '+94771234567',
+      email: 'kasun@godude.lk',
+      role: 'driver',
+      memberSince: '2026',
+      monthsActive: 1,
+      rating: 5.0,
+      selectedLocationId: 'loc-kollupitiya',
+      savedAddresses: const [],
+      bankAccounts: const [],
+      driverProfile: pendingProfile.driverProfile!.copyWith(
+        isVerified: true,
+        vehicleApproved: true,
+        driverState: 'OFFLINE',
+      ),
+    );
+
+    final rejectedProfile = CustomerProfile(
+      id: 'drv-user-1',
+      accountId: 'GD-DRV-SYNC',
+      fullName: 'Kasun Perera',
+      phone: '+94771234567',
+      email: 'kasun@godude.lk',
+      role: 'driver',
+      memberSince: '2026',
+      monthsActive: 1,
+      rating: 5.0,
+      selectedLocationId: 'loc-kollupitiya',
+      savedAddresses: const [],
+      bankAccounts: const [],
+      driverProfile: pendingProfile.driverProfile!.copyWith(
+        isVerified: false,
+        vehicleApproved: false,
+        driverState: 'UNAVAILABLE',
+        isOnline: false,
+      ),
+    );
+
+    Widget wrap(CustomerProfile p) => MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: DriverModeView(
+              apiClient: _FakeApiClient(),
+              socketService: SocketService(),
+              locationService: LocationService(),
+              profile: p,
+              locations: _testLocations,
+              onProfileUpdated: () {},
+              onBackHome: () {},
+            ),
+          ),
+        );
+
+    await tester.pumpWidget(wrap(pendingProfile));
+    await tester.pumpAndSettle();
+    expect(find.text('Pending Approval'), findsOneWidget);
+    expect(
+      find.textContaining('Awaiting GoDude Admin verification'),
+      findsOneWidget,
+    );
+
+    // Real-time approval event updates profile in memory
+    await tester.pumpWidget(wrap(approvedProfile));
+    await tester.pumpAndSettle();
+    expect(find.text('Verified Partner'), findsOneWidget);
+    expect(
+      find.textContaining('Verification approved by GoDude Admin'),
+      findsOneWidget,
+    );
+
+    // Real-time rejection/suspension immediately revokes access
+    await tester.pumpWidget(wrap(rejectedProfile));
+    await tester.pumpAndSettle();
+    expect(find.text('Pending Approval'), findsOneWidget);
+    expect(
+      find.textContaining('Driver verification rejected or suspended by Admin'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'RestaurantModeView updates approval status cleanly in real time on liveRestaurantEvent',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 1100);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final restMap = {
+      'id': 'rest-sync-1',
+      'name': 'Colombo Spice',
+      'tagline': 'Fresh rice & curry',
+      'city': 'Colombo',
+      'address': '10 Galle Rd',
+      'rating': 4.8,
+      'reviewCount': 0,
+      'deliveryTimeMins': 20,
+      'deliveryFeeLKR': 250,
+      'distanceKm': 1.0,
+      'isOpen': false,
+      'storeStatus': 'CLOSED',
+      'approvalStatus': 'pending',
+      'cuisineTags': ['Curry'],
+      'bannerColor': '#0F172A',
+      'illustrationType': 'kottu',
+    };
+
+    Widget wrap(Map<String, dynamic> ev) => MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: RestaurantModeView(
+              apiClient: ApiClient(),
+              liveRestaurantEvent: ev,
+            ),
+          ),
+        );
+
+    await tester.pumpWidget(wrap({'restaurant': restMap}));
+    await tester.pump();
+    // Apply pending event explicitly via update
+    await tester.pumpWidget(wrap({
+      'reason': 'admin_restaurant_approval',
+      'approvalStatus': 'pending',
+      'restaurant': restMap,
+    }));
+    await tester.pump();
+    expect(find.text('Approval: PENDING'), findsOneWidget);
+    expect(find.text('Awaiting Admin Approval'), findsOneWidget);
+
+    // Live approval flips UI immediately without reload
+    await tester.pumpWidget(wrap({
+      'reason': 'admin_restaurant_approval',
+      'approvalStatus': 'approved',
+      'restaurant': {...restMap, 'approvalStatus': 'approved'},
+    }));
+    await tester.pump();
+    expect(find.text('Approval: APPROVED'), findsOneWidget);
+    expect(find.textContaining('APPROVED! You can now open'), findsOneWidget);
+
+    // Live rejection immediately displays Admin reason & locks Open
+    await tester.pumpWidget(wrap({
+      'reason': 'admin_restaurant_approval',
+      'approvalStatus': 'rejected',
+      'restaurant': {
+        ...restMap,
+        'approvalStatus': 'rejected',
+        'rejectionReason': 'Incomplete BR certificate',
+      },
+    }));
+    await tester.pump();
+    expect(find.text('Approval: REJECTED'), findsOneWidget);
+    expect(find.text('Application Rejected by Admin'), findsOneWidget);
+    expect(
+      find.textContaining('Incomplete BR certificate'),
+      findsWidgets,
+    );
     expect(tester.takeException(), isNull);
   });
 }

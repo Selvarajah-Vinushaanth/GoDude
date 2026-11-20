@@ -73,12 +73,18 @@ class _DriverModeViewState extends State<DriverModeView> {
     _refreshDriverRequests();
     int tick = 0;
     _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (_isOnline && mounted) {
+      if (!mounted) return;
+      tick++;
+      if (_isOnline) {
         _refreshDriverRequests();
-        tick++;
         if (tick % 4 == 0) {
           unawaited(_sendPeriodicGpsHeartbeat());
         }
+      } else if (tick % 4 == 0 &&
+          (!(widget.socketService.isConnected) ||
+              !(widget.profile.driverProfile?.isApprovedForWork ?? false))) {
+        // Fallback reconciliation every 20s when offline/unapproved or socket disconnected
+        widget.onProfileUpdated();
       }
     });
   }
@@ -175,10 +181,29 @@ class _DriverModeViewState extends State<DriverModeView> {
   @override
   void didUpdateWidget(covariant DriverModeView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final oldDriver = oldWidget.profile.driverProfile;
     final newDriver = widget.profile.driverProfile;
+    final wasApproved = oldDriver?.isApprovedForWork ?? false;
+    final isNowApproved = newDriver?.isApprovedForWork ?? false;
+
     if (newDriver != null &&
-        oldWidget.profile.driverProfile?.isOnline != newDriver.isOnline) {
+        oldDriver?.isOnline != newDriver.isOnline) {
       _isOnline = newDriver.isOnline;
+      if (!newDriver.isOnline) {
+        widget.locationService.stopLiveStream();
+      }
+    }
+    if (wasApproved != isNowApproved) {
+      if (isNowApproved) {
+        _statusMessage =
+            'Verification approved by GoDude Admin! You can now go online and accept trips.';
+      } else {
+        _isOnline = false;
+        _pendingOffers = [];
+        widget.locationService.stopLiveStream();
+        _statusMessage =
+            'Your driver verification status changed (${newDriver?.driverState == "UNAVAILABLE" ? "Suspended / Rejected" : "Pending Approval"}).';
+      }
     }
     if (newDriver?.operatingCity != null && _operatingCity == null) {
       _operatingCity = newDriver!.operatingCity;
@@ -692,6 +717,7 @@ class _DriverModeViewState extends State<DriverModeView> {
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: const Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(Icons.arrow_back,
                                 size: 16, color: Colors.white),
@@ -766,14 +792,18 @@ class _DriverModeViewState extends State<DriverModeView> {
                                         : Colors.white70,
                                   ),
                                   const SizedBox(width: 6),
-                                  Text(
-                                    'Dashboard',
-                                    style: TextStyle(
-                                      color: _driverSubTab == 'dashboard'
-                                          ? Colors.white
-                                          : Colors.white70,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
+                                  Flexible(
+                                    child: Text(
+                                      'Dashboard',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: _driverSubTab == 'dashboard'
+                                            ? Colors.white
+                                            : Colors.white70,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -806,14 +836,18 @@ class _DriverModeViewState extends State<DriverModeView> {
                                         : Colors.white70,
                                   ),
                                   const SizedBox(width: 6),
-                                  Text(
-                                    'Driver Profile',
-                                    style: TextStyle(
-                                      color: _driverSubTab == 'profile'
-                                          ? Colors.white
-                                          : Colors.white70,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
+                                  Flexible(
+                                    child: Text(
+                                      'Driver Profile',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: _driverSubTab == 'profile'
+                                            ? Colors.white
+                                            : Colors.white70,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -1219,36 +1253,87 @@ class _DriverModeViewState extends State<DriverModeView> {
                         Builder(builder: (ctx) {
                           final drv = widget.profile.driverProfile!;
                           final canToggle = !_isBusy && drv.isApprovedForWork;
-                          return ElevatedButton.icon(
-                            onPressed: canToggle
-                                ? () => _toggleOnline(!_isOnline)
-                                : null,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor:
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (!drv.isApprovedForWork)
+                                Container(
+                                  margin: const EdgeInsets.only(bottom: 10),
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: drv.driverState == 'UNAVAILABLE'
+                                        ? const Color(0xFFFEF2F2)
+                                        : const Color(0xFFFFFBEB),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: drv.driverState == 'UNAVAILABLE'
+                                          ? const Color(0xFFFCA5A5)
+                                          : const Color(0xFFFDE68A),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        drv.driverState == 'UNAVAILABLE'
+                                            ? Icons.gpp_bad_rounded
+                                            : Icons.hourglass_top_rounded,
+                                        size: 16,
+                                        color: drv.driverState == 'UNAVAILABLE'
+                                            ? const Color(0xFFDC2626)
+                                            : const Color(0xFFD97706),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          drv.driverState == 'UNAVAILABLE'
+                                              ? 'Driver verification rejected or suspended by Admin. Review Driver Profile details.'
+                                              : 'Awaiting GoDude Admin verification. This screen unlocks automatically once approved.',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color:
+                                                drv.driverState == 'UNAVAILABLE'
+                                                    ? const Color(0xFF991B1B)
+                                                    : const Color(0xFF92400E),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ElevatedButton.icon(
+                                onPressed: canToggle
+                                    ? () => _toggleOnline(!_isOnline)
+                                    : null,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor:
+                                      _isOnline && drv.isApprovedForWork
+                                          ? const Color(0xFFDC2626)
+                                          : AppTheme.foodGreen,
+                                  foregroundColor: Colors.white,
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 12),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                ),
+                                icon: Icon(
                                   _isOnline && drv.isApprovedForWork
-                                      ? const Color(0xFFDC2626)
-                                      : AppTheme.foodGreen,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
+                                      ? Icons.power_settings_new_rounded
+                                      : Icons.play_circle_fill_rounded,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  _isOnline && drv.isApprovedForWork
+                                      ? 'GO OFFLINE'
+                                      : 'GO ONLINE FOR TRIPS',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
                               ),
-                            ),
-                            icon: Icon(
-                              _isOnline && drv.isApprovedForWork
-                                  ? Icons.power_settings_new_rounded
-                                  : Icons.play_circle_fill_rounded,
-                              size: 18,
-                            ),
-                            label: Text(
-                              _isOnline && drv.isApprovedForWork
-                                  ? 'GO OFFLINE'
-                                  : 'GO ONLINE FOR TRIPS',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
+                            ],
                           );
                         }),
                         const SizedBox(height: 10),
@@ -1290,39 +1375,6 @@ class _DriverModeViewState extends State<DriverModeView> {
                             ),
                           ),
                         ),
-                        if (!(widget.profile.driverProfile?.isApprovedForWork ??
-                            false)) ...[
-                          const SizedBox(height: 10),
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFFFBEB),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: const Color(0xFFF59E0B)
-                                    .withValues(alpha: 0.45),
-                              ),
-                            ),
-                            child: const Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Icon(Icons.verified_user_outlined,
-                                    size: 16, color: Color(0xFFB45309)),
-                                SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Admin approval required: your vehicle & driver profile must be approved in the GoDude Admin Panel before you can go online or accept trips.',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: Color(0xFF92400E),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
                         const SizedBox(height: 8),
                         if (_lastFix != null && _gpsIssue == null)
                           Row(

@@ -12,6 +12,7 @@ class RestaurantModeView extends StatefulWidget {
   final LocationService? locationService;
   final List<ActivityBooking> liveIncomingOrders;
   final int liveRestaurantSignal;
+  final Map<String, dynamic>? liveRestaurantEvent;
   final VoidCallback? onBack;
 
   const RestaurantModeView({
@@ -20,6 +21,7 @@ class RestaurantModeView extends StatefulWidget {
     this.locationService,
     this.liveIncomingOrders = const [],
     this.liveRestaurantSignal = 0,
+    this.liveRestaurantEvent,
     this.onBack,
   });
 
@@ -68,8 +70,16 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
   void initState() {
     super.initState();
     _loadMerchantData();
+    int tick = 0;
     _pollTimer = Timer.periodic(const Duration(seconds: 8), (_) {
-      if (_restaurant != null && mounted) _refreshOrders();
+      if (!mounted) return;
+      tick++;
+      if (_restaurant != null) {
+        _refreshOrders();
+        if (tick % 3 == 0 && _restaurant!.approvalStatus != 'approved') {
+          unawaited(_loadMerchantData(silent: true));
+        }
+      }
     });
   }
 
@@ -80,8 +90,37 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
         _restaurant != null) {
       _refreshOrders();
     }
+    if (widget.liveRestaurantEvent != oldWidget.liveRestaurantEvent &&
+        widget.liveRestaurantEvent != null) {
+      _applyRealtimeRestaurantEvent(widget.liveRestaurantEvent!);
+    }
     if (widget.liveRestaurantSignal != oldWidget.liveRestaurantSignal) {
-      unawaited(_loadMerchantData());
+      unawaited(_loadMerchantData(silent: _restaurant != null));
+    }
+  }
+
+  void _applyRealtimeRestaurantEvent(Map<String, dynamic> event) {
+    final rawRest = event['restaurant'];
+    if (rawRest is Map &&
+        (_restaurant == null || rawRest['id'] == _restaurant!.id)) {
+      final prevStatus = _restaurant?.approvalStatus;
+      final nextRest = Restaurant.fromJson(Map<String, dynamic>.from(rawRest));
+      if (!mounted) return;
+      setState(() {
+        _restaurant = nextRest;
+        _syncSettingsControllers(nextRest);
+        if (prevStatus != null && prevStatus != nextRest.approvalStatus) {
+          if (nextRest.approvalStatus == 'approved') {
+            _statusMessage =
+                'Your restaurant "${nextRest.name}" has been APPROVED! You can now open for orders.';
+          } else {
+            final reason = nextRest.rejectionReason?.trim();
+            _statusMessage = reason != null && reason.isNotEmpty
+                ? 'Restaurant ${nextRest.approvalStatus.toUpperCase()}: $reason'
+                : 'Restaurant status changed to ${nextRest.approvalStatus.toUpperCase()}.';
+          }
+        }
+      });
     }
   }
 
@@ -149,11 +188,14 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
     }
   }
 
-  Future<void> _loadMerchantData() async {
-    setState(() => _loading = true);
+  Future<void> _loadMerchantData({bool silent = false}) async {
+    if (!silent || _restaurant == null) {
+      setState(() => _loading = true);
+    }
     try {
       final res = await widget.apiClient.fetchMerchantRestaurant();
       if (res['restaurant'] != null) {
+        final prevStatus = _restaurant?.approvalStatus;
         final rest = Restaurant.fromJson(
             Map<String, dynamic>.from(res['restaurant'] as Map));
         final results = await Future.wait([
@@ -167,6 +209,17 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
           _orders = results[0] as List<ActivityBooking>;
           _menuItems = results[1] as List<Map<String, dynamic>>;
           _loading = false;
+          if (prevStatus != null && prevStatus != rest.approvalStatus) {
+            if (rest.approvalStatus == 'approved') {
+              _statusMessage =
+                  'Your restaurant "${rest.name}" has been APPROVED! You can now open for orders.';
+            } else {
+              final reason = rest.rejectionReason?.trim();
+              _statusMessage = reason != null && reason.isNotEmpty
+                  ? 'Restaurant ${rest.approvalStatus.toUpperCase()}: $reason'
+                  : 'Restaurant status updated to ${rest.approvalStatus.toUpperCase()}.';
+            }
+          }
         });
       } else {
         if (!mounted) return;
@@ -649,16 +702,20 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                                           : const Color(0xFFF87171),
                                     ),
                                     const SizedBox(width: 6),
-                                    Text(
-                                      _restaurant!.isOpen
-                                          ? 'STORE OPEN · Accepting Orders'
-                                          : 'STORE CLOSED · Menu View Only',
-                                      style: TextStyle(
-                                        color: _restaurant!.isOpen
-                                            ? const Color(0xFF86EFAC)
-                                            : const Color(0xFFFCA5A5),
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w900,
+                                    Expanded(
+                                      child: Text(
+                                        _restaurant!.isOpen
+                                            ? 'STORE OPEN · Accepting Orders'
+                                            : 'STORE CLOSED · Menu View Only',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: _restaurant!.isOpen
+                                              ? const Color(0xFF86EFAC)
+                                              : const Color(0xFFFCA5A5),
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w900,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -705,8 +762,11 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 6,
                       children: [
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -714,7 +774,11 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                           decoration: BoxDecoration(
                             color: _restaurant!.approvalStatus == 'approved'
                                 ? const Color(0xFF166534)
-                                : const Color(0xFFB45309),
+                                : (_restaurant!.approvalStatus == 'rejected' ||
+                                        _restaurant!.approvalStatus ==
+                                            'suspended')
+                                    ? const Color(0xFFDC2626)
+                                    : const Color(0xFFB45309),
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
@@ -730,6 +794,9 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                           children: ['OPEN', 'CLOSED', 'TEMPORARILY_UNAVAILABLE']
                               .map((st) {
                             final active = _restaurant!.storeStatus == st;
+                            final isApproved =
+                                _restaurant!.approvalStatus == 'approved';
+                            final blocked = st == 'OPEN' && !isApproved;
                             final label = st == 'TEMPORARILY_UNAVAILABLE'
                                 ? 'Paused'
                                 : st;
@@ -738,24 +805,32 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                               child: InkWell(
                                 onTap: _isBusy
                                     ? null
-                                    : () => _updateStoreStatus(st),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: active
-                                        ? AppTheme.foodYellow
-                                        : Colors.white12,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    label,
-                                    style: TextStyle(
-                                      fontSize: 9,
-                                      fontWeight: FontWeight.bold,
+                                    : blocked
+                                        ? () => setState(() {
+                                              _statusMessage =
+                                                  'Store cannot open while approval status is ${_restaurant!.approvalStatus.toUpperCase()}.';
+                                            })
+                                        : () => _updateStoreStatus(st),
+                                child: Opacity(
+                                  opacity: blocked ? 0.45 : 1.0,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
                                       color: active
-                                          ? AppTheme.slate950
-                                          : Colors.white70,
+                                          ? AppTheme.foodYellow
+                                          : Colors.white12,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      label,
+                                      style: TextStyle(
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.bold,
+                                        color: active
+                                            ? AppTheme.slate950
+                                            : Colors.white70,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -774,6 +849,59 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (_restaurant != null &&
+                    _restaurant!.approvalStatus != 'approved') ...[
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: (_restaurant!.approvalStatus == 'rejected' ||
+                              _restaurant!.approvalStatus == 'suspended')
+                          ? const Color(0xFFFEF2F2)
+                          : const Color(0xFFFFFBEB),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: (_restaurant!.approvalStatus == 'rejected' ||
+                                _restaurant!.approvalStatus == 'suspended')
+                            ? const Color(0xFFFCA5A5)
+                            : const Color(0xFFFDE68A),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _restaurant!.approvalStatus == 'rejected'
+                              ? 'Application Rejected by Admin'
+                              : _restaurant!.approvalStatus == 'suspended'
+                                  ? 'Restaurant Account Suspended'
+                                  : 'Awaiting Admin Approval',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w900,
+                            color: (_restaurant!.approvalStatus == 'rejected' ||
+                                    _restaurant!.approvalStatus == 'suspended')
+                                ? const Color(0xFF991B1B)
+                                : const Color(0xFF92400E),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _restaurant!.rejectionReason?.trim().isNotEmpty == true
+                              ? 'Admin note: ${_restaurant!.rejectionReason}'
+                              : 'Store opening is locked until approved by GoDude Admin. Updates apply automatically in real time.',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: (_restaurant!.approvalStatus == 'rejected' ||
+                                    _restaurant!.approvalStatus == 'suspended')
+                                ? const Color(0xFF7F1D1D)
+                                : const Color(0xFF78350F),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 if (_statusMessage != null)
                   Container(
                     margin: const EdgeInsets.only(bottom: 12),
@@ -1006,8 +1134,14 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text('Incoming Eats Orders',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
+            const Expanded(
+              child: Text(
+                'Incoming Eats Orders',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900),
+              ),
+            ),
             TextButton.icon(
               onPressed: _refreshOrders,
               icon: const Icon(Icons.refresh, size: 16),

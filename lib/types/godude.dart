@@ -131,6 +131,32 @@ class DriverProfileInfo {
     required this.totalTrips,
   });
 
+  DriverProfileInfo copyWith({
+    bool? isOnline,
+    bool? isAvailable,
+    String? driverState,
+    bool? isVerified,
+    bool? vehicleApproved,
+    String? operatingCity,
+  }) =>
+      DriverProfileInfo(
+        id: id,
+        vehicleType: vehicleType,
+        vehicleName: vehicleName,
+        plateNumber: plateNumber,
+        licenseNumber: licenseNumber,
+        isOnline: isOnline ?? this.isOnline,
+        isAvailable: isAvailable ?? this.isAvailable,
+        driverState: driverState ?? this.driverState,
+        activeBookingId: activeBookingId,
+        activeServiceType: activeServiceType,
+        isVerified: isVerified ?? this.isVerified,
+        vehicleApproved: vehicleApproved ?? this.vehicleApproved,
+        operatingCity: operatingCity ?? this.operatingCity,
+        rating: rating,
+        totalTrips: totalTrips,
+      );
+
   factory DriverProfileInfo.fromJson(Map<String, dynamic> json) =>
       DriverProfileInfo(
         id: json['id'] as String,

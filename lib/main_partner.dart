@@ -61,7 +61,8 @@ class PartnerRootShell extends StatefulWidget {
   State<PartnerRootShell> createState() => _PartnerRootShellState();
 }
 
-class _PartnerRootShellState extends State<PartnerRootShell> {
+class _PartnerRootShellState extends State<PartnerRootShell>
+    with WidgetsBindingObserver {
   late final ApiClient _apiClient;
   final SocketService _socketService = SocketService();
   final LocationService _locationService = LocationService();
@@ -105,11 +106,13 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
   final List<ActivityBooking> _incomingRestaurantOrders = [];
   int _driverOfferSignal = 0;
   int _restaurantSignal = 0;
+  Map<String, dynamic>? _latestRestaurantEvent;
   String? _toastMessage;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _apiClient = widget.apiClient ?? ApiClient(storagePrefix: 'partner_');
     _apiClient.onTokenRefreshed = (_) {
       if (mounted) _connectSocket();
@@ -119,9 +122,22 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _socketService.disconnect();
     _locationService.stopLiveStream();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _authenticated) {
+      if (!_socketService.isConnected) {
+        _connectSocket();
+      } else {
+        _socketService.requestPartnerSync();
+      }
+      unawaited(_syncPartnerStateSilent());
+    }
   }
 
   Future<void> _bootstrap() async {
@@ -191,6 +207,70 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
     }
   }
 
+  Future<void> _syncPartnerStateSilent() async {
+    if (!_apiClient.hasSession) return;
+    try {
+      final results = await Future.wait([
+        _apiClient.fetchProfile(),
+        _apiClient.fetchBookings(),
+      ]);
+      if (!mounted) return;
+      final freshProfile = results[0] as CustomerProfile;
+      final freshBookings = results[1] as List<ActivityBooking>;
+      setState(() {
+        _profile = freshProfile;
+        _bookings = freshBookings;
+        _restaurantSignal++;
+      });
+    } catch (_) {}
+  }
+
+  void _applyDriverSocketUpdate(
+    Map<String, dynamic> event, {
+    required bool isApprovalEvent,
+  }) {
+    if (!mounted) return;
+    final currentProfile = _profile;
+    final currentDriver = currentProfile?.driverProfile;
+    if (currentDriver == null) {
+      unawaited(_syncPartnerStateSilent());
+      return;
+    }
+
+    final wasApproved = currentDriver.isApprovedForWork;
+    final updatedDriver = currentDriver.copyWith(
+      isVerified: event['isVerified'] as bool? ?? currentDriver.isVerified,
+      vehicleApproved:
+          event['vehicleApproved'] as bool? ?? currentDriver.vehicleApproved,
+      isOnline: event['isOnline'] as bool? ?? currentDriver.isOnline,
+      isAvailable: event['isAvailable'] as bool? ?? currentDriver.isAvailable,
+      driverState: event['driverState'] as String? ?? currentDriver.driverState,
+    );
+    final nowApproved = updatedDriver.isApprovedForWork;
+
+    setState(() {
+      currentProfile!.driverProfile = updatedDriver;
+      _driverOfferSignal++;
+    });
+
+    if (isApprovalEvent || wasApproved != nowApproved) {
+      final reason = (event['reason'] as String?)?.trim();
+      final status = event['approvalStatus'] as String?;
+      if (nowApproved) {
+        _showToast(
+          'Driver Account Approved! You can now go online and accept trips.',
+        );
+      } else if (status == 'rejected' || !nowApproved) {
+        _showToast(
+          reason != null && reason.isNotEmpty
+              ? 'Driver Verification Updated: $reason'
+              : 'Driver verification is ${status ?? "pending"} admin review.',
+        );
+      }
+    }
+    unawaited(_syncPartnerStateSilent());
+  }
+
   void _connectSocket() {
     final token = _apiClient.accessToken;
     if (token == null) return;
@@ -198,8 +278,16 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
     _socketService.connect(
       token,
       onConnectionChanged: (c) {
-        if (mounted) setState(() => _socketConnected = c);
+        if (!mounted) return;
+        setState(() => _socketConnected = c);
+        if (c && _authenticated) {
+          unawaited(_syncPartnerStateSilent());
+        }
       },
+      onDriverApprovalUpdated: (event) =>
+          _applyDriverSocketUpdate(event, isApprovalEvent: true),
+      onDriverAvailabilityUpdated: (event) =>
+          _applyDriverSocketUpdate(event, isApprovalEvent: false),
       onDriverRideOffer: (offer) {
         if (mounted) {
           setState(() => _driverOfferSignal++);
@@ -218,9 +306,38 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
           setState(() => _restaurantSignal++);
         }
       },
-      onRestaurantAvailabilityUpdated: (_) {
+      onRestaurantAvailabilityUpdated: (event) {
         if (mounted) {
-          setState(() => _restaurantSignal++);
+          setState(() {
+            _latestRestaurantEvent = event;
+            _restaurantSignal++;
+          });
+        }
+      },
+      onRestaurantApprovalUpdated: (event) {
+        if (!mounted) return;
+        final prevStatus =
+            (_latestRestaurantEvent?['approvalStatus'] as String?);
+        final nextStatus = event['approvalStatus'] as String?;
+        final rejReason = (event['rejectionReason'] as String?)?.trim();
+        setState(() {
+          _latestRestaurantEvent = event;
+          _restaurantSignal++;
+        });
+        if (nextStatus != null &&
+            event['reason'] != 'socket_reconnect_sync' &&
+            nextStatus != prevStatus) {
+          if (nextStatus == 'approved') {
+            _showToast(
+              'Restaurant Approved! You can now set your store OPEN on GoDude Eats.',
+            );
+          } else {
+            _showToast(
+              rejReason != null && rejReason.isNotEmpty
+                  ? 'Restaurant ${nextStatus.toUpperCase()}: $rejReason'
+                  : 'Restaurant status updated: ${nextStatus.toUpperCase()}',
+            );
+          }
         }
       },
       onMerchantOrderNew: (raw) {
@@ -729,6 +846,7 @@ class _PartnerRootShellState extends State<PartnerRootShell> {
                 locationService: _locationService,
                 liveIncomingOrders: _incomingRestaurantOrders,
                 liveRestaurantSignal: _restaurantSignal,
+                liveRestaurantEvent: _latestRestaurantEvent,
               )
             : const SizedBox.shrink(),
         ActivityView(

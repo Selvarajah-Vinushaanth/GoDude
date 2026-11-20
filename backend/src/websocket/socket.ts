@@ -6,6 +6,7 @@ import { getRedis } from '../config/redis.js';
 import { query } from '../db/pool.js';
 import { verifyAccessToken } from '../services/auth.service.js';
 import { getBookingByIdForApi } from '../services/bookings.service.js';
+import { mapRestaurantForApi, RestaurantRow } from '../services/food.service.js';
 import {
   recordTripGpsPoint,
   registerSocketIo,
@@ -119,6 +120,72 @@ export async function createSocketServer(httpServer: HttpServer): Promise<Socket
     if (socket.data.role === 'admin') {
       socket.join('admin:operations');
     }
+
+    // Push latest partner approval/availability snapshots on every connect/reconnect
+    // so updates made while disconnected are reconciled immediately without manual refresh.
+    const emitPartnerSnapshots = async () => {
+      try {
+        const [dSnap, rSnap] = await Promise.all([
+          query<{
+            id: string;
+            is_verified: boolean;
+            vehicle_approved: boolean;
+            is_online: boolean;
+            is_available: boolean;
+            driver_state: string;
+          }>(
+            `SELECT id, is_verified, vehicle_approved, is_online, is_available, driver_state
+             FROM drivers WHERE user_id = $1 LIMIT 1`,
+            [socket.data.userId]
+          ),
+          query<RestaurantRow>(
+            `SELECT * FROM restaurants WHERE owner_user_id = $1 LIMIT 1`,
+            [socket.data.userId]
+          ),
+        ]);
+
+        const drv = dSnap.rows[0];
+        if (drv) {
+          const isApproved = Boolean(drv.is_verified) && Boolean(drv.vehicle_approved);
+          socket.emit('driver:approval:updated', {
+            driverId: drv.id,
+            isVerified: Boolean(drv.is_verified),
+            vehicleApproved: Boolean(drv.vehicle_approved),
+            isOnline: Boolean(drv.is_online),
+            isAvailable: Boolean(drv.is_available),
+            driverState: drv.driver_state,
+            approvalStatus: isApproved
+              ? 'approved'
+              : drv.driver_state === 'UNAVAILABLE'
+                ? 'rejected'
+                : 'pending',
+            reason: null,
+            syncedAt: new Date().toISOString(),
+          });
+        }
+
+        const rest = rSnap.rows[0];
+        if (rest) {
+          const mapped = mapRestaurantForApi(rest);
+          socket.emit('restaurant:approval:updated', {
+            reason: 'socket_reconnect_sync',
+            restaurantId: mapped.id,
+            approvalStatus: mapped.approvalStatus,
+            rejectionReason: mapped.rejectionReason,
+            isOpen: mapped.isOpen,
+            storeStatus: mapped.storeStatus,
+            effectiveStatus: mapped.effectiveStatus,
+            restaurant: mapped,
+          });
+        }
+      } catch {
+        // Non-blocking reconnect reconciliation
+      }
+    };
+    void emitPartnerSnapshots();
+    socket.on('partner:sync', () => {
+      void emitPartnerSnapshots();
+    });
 
     // Automatically subscribe user to all their active booking rooms on connect/reconnect
     query<{ id: string }>(

@@ -21,6 +21,9 @@ class SocketService {
     void Function(Map<String, dynamic> notification)? onNotificationNew,
     void Function(Map<String, dynamic> event)? onCatalogUpdated,
     void Function(Map<String, dynamic> event)? onRestaurantAvailabilityUpdated,
+    void Function(Map<String, dynamic> event)? onRestaurantApprovalUpdated,
+    void Function(Map<String, dynamic> event)? onDriverApprovalUpdated,
+    void Function(Map<String, dynamic> event)? onDriverAvailabilityUpdated,
     void Function(bool connected)? onConnectionChanged,
   }) {
     disconnect(clearSubscriptions: false);
@@ -113,7 +116,29 @@ class SocketService {
       }
     });
 
+    socket.on('restaurant:approval:updated', (data) {
+      if (data is Map) {
+        onRestaurantApprovalUpdated?.call(Map<String, dynamic>.from(data));
+      }
+    });
+
+    socket.on('driver:approval:updated', (data) {
+      if (data is Map) {
+        onDriverApprovalUpdated?.call(Map<String, dynamic>.from(data));
+      }
+    });
+
+    socket.on('driver:availability:updated', (data) {
+      if (data is Map) {
+        onDriverAvailabilityUpdated?.call(Map<String, dynamic>.from(data));
+      }
+    });
+
     _socket = socket;
+  }
+
+  void requestPartnerSync() {
+    _socket?.emit('partner:sync');
   }
 
   void subscribeToBooking(String bookingId) {

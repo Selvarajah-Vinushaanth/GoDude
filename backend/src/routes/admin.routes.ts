@@ -264,10 +264,16 @@ adminRouter.patch('/restaurants/:id/toggle', async (req: AuthenticatedRequest, r
     storeStatus: mapped.storeStatus,
     effectiveStatus: mapped.effectiveStatus,
     approvalStatus: mapped.approvalStatus,
+    rejectionReason: mapped.rejectionReason,
     restaurant: mapped,
   };
-  getSocketIo()?.emit('catalog:updated', availabilityPayload);
-  getSocketIo()?.emit('restaurant:availability:updated', availabilityPayload);
+  const io = getSocketIo();
+  io?.emit('catalog:updated', availabilityPayload);
+  io?.emit('restaurant:availability:updated', availabilityPayload);
+  io?.to(`restaurant:${mapped.id}`).emit('restaurant:approval:updated', availabilityPayload);
+  if (upd.rows[0].owner_user_id) {
+    io?.to(`user:${upd.rows[0].owner_user_id}`).emit('restaurant:approval:updated', availabilityPayload);
+  }
   res.json({ restaurant: mapped });
 });
 
@@ -311,15 +317,37 @@ adminRouter.patch('/restaurants/:id/approval', async (req: AuthenticatedRequest,
       reason: 'admin_restaurant_approval',
       restaurantId: mapped.id,
       approvalStatus: mapped.approvalStatus,
+      rejectionReason: mapped.rejectionReason,
       isOpen: mapped.isOpen,
       storeStatus: mapped.storeStatus,
       effectiveStatus: mapped.effectiveStatus,
       restaurant: mapped,
+      updatedAt: new Date().toISOString(),
     };
-    getSocketIo()?.emit('catalog:updated', availabilityPayload);
-    getSocketIo()?.emit('restaurant:availability:updated', availabilityPayload);
+    const io = getSocketIo();
+    io?.emit('catalog:updated', availabilityPayload);
+    io?.emit('restaurant:availability:updated', availabilityPayload);
+    io?.to(`restaurant:${mapped.id}`).emit('restaurant:approval:updated', availabilityPayload);
+    io?.to('admin:operations').emit('admin:restaurant:updated', availabilityPayload);
     if (raw.owner_user_id) {
-      getSocketIo()?.to(`user:${raw.owner_user_id}`).emit('restaurant:approval:updated', availabilityPayload);
+      io?.to(`user:${raw.owner_user_id}`).emit('restaurant:approval:updated', availabilityPayload);
+      const isApproved = mapped.approvalStatus === 'approved';
+      io?.to(`user:${raw.owner_user_id}`).emit('notification:new', {
+        id: `rest-approval-${mapped.id}-${Date.now()}`,
+        roleTarget: 'merchant',
+        eventType: isApproved
+          ? 'restaurant_application_approved'
+          : `restaurant_${mapped.approvalStatus}`,
+        title: isApproved
+          ? `Restaurant Approved: ${mapped.name}`
+          : `Restaurant ${mapped.approvalStatus.toUpperCase()}: ${mapped.name}`,
+        body: isApproved
+          ? data.rejectionReason || `"${mapped.name}" is approved and ready on GoDude Eats.`
+          : data.rejectionReason || `Restaurant status updated to ${mapped.approvalStatus}.`,
+        data: { restaurantId: mapped.id, approvalStatus: mapped.approvalStatus },
+        isRead: false,
+        createdAt: new Date().toISOString(),
+      });
     }
     res.json({ restaurant: mapped });
   } catch (err) {
@@ -390,9 +418,23 @@ adminRouter.patch('/drivers/:id/approval', async (req: AuthenticatedRequest, res
       updatedAt: new Date().toISOString(),
     };
     const io = getSocketIo();
+    io?.to(`driver:${drv.id}`).emit('driver:approval:updated', socketPayload);
+    io?.to(`user:${drv.user_id}`).emit('driver:approval:updated', socketPayload);
     io?.to(`driver:${drv.id}`).emit('driver:availability:updated', socketPayload);
     io?.to(`user:${drv.user_id}`).emit('driver:availability:updated', socketPayload);
     io?.to('admin:operations').emit('admin:driver:updated', socketPayload);
+    io?.to(`user:${drv.user_id}`).emit('notification:new', {
+      id: `drv-approval-${drv.id}-${Date.now()}`,
+      roleTarget: 'driver',
+      eventType: isApproved ? 'driver_verification_approved' : 'driver_verification_rejected',
+      title: isApproved ? 'Driver Account Approved' : 'Driver Verification Updated',
+      body: isApproved
+        ? data.reason || 'Your driver verification is approved. You can now go online and accept trips.'
+        : data.reason || `Driver verification status updated to ${data.approvalStatus}.`,
+      data: { driverId: drv.id, approvalStatus: data.approvalStatus, approved: isApproved },
+      isRead: false,
+      createdAt: new Date().toISOString(),
+    });
 
     res.json({ driver: socketPayload });
   } catch (err) {
@@ -516,7 +558,7 @@ adminRouter.patch('/drivers/:id/toggle', async (req: AuthenticatedRequest, res) 
   }
 
   const desiredUnavailable = body.driverState === 'UNAVAILABLE' || body.isAvailable === false;
-  const upd = await query<{ id: string }>(
+  const upd = await query<{ id: string; user_id: string }>(
     `UPDATE drivers
      SET is_online = COALESCE($2, is_online),
          is_available = CASE
@@ -534,7 +576,7 @@ adminRouter.patch('/drivers/:id/toggle', async (req: AuthenticatedRequest, res) 
          last_state_changed_at = NOW(),
          updated_at = NOW()
      WHERE id = $1
-     RETURNING id`,
+     RETURNING id, user_id`,
     [driverId, body.isOnline ?? null, desiredUnavailable, body.driverState ?? null, body.isAvailable === true]
   );
   if (!upd.rows[0]) {
@@ -545,6 +587,10 @@ adminRouter.patch('/drivers/:id/toggle', async (req: AuthenticatedRequest, res) 
   const synced = await recalculateDriverAvailability(driverId, undefined, {
     preserveUnavailable: desiredUnavailable,
   });
+  const io = getSocketIo();
+  const payload = { ...synced, updatedAt: new Date().toISOString() };
+  io?.to(`driver:${driverId}`).emit('driver:availability:updated', payload);
+  io?.to(`user:${upd.rows[0].user_id}`).emit('driver:availability:updated', payload);
   res.json({ driver: synced });
 });
 

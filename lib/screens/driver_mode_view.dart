@@ -445,6 +445,7 @@ class _DriverModeViewState extends State<DriverModeView> {
       }
       final isDone = updated.status == 'Completed' ||
           updated.status == 'Delivered' ||
+          updated.status == 'Return Scheduled' ||
           updated.status == 'Returned to Sender' ||
           updated.status == 'Delivery Failed';
       setState(() {

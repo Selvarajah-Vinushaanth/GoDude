@@ -5,6 +5,7 @@ import { withTransaction } from '../db/pool.js';
 import { getBookingByIdForApi } from '../services/bookings.service.js';
 import { dispatchNextDriverForBooking, getSocketIo } from '../services/dispatch.service.js';
 import { notifyUser } from '../services/notification.service.js';
+import { captureBookingPayment } from '../services/payment_lifecycle.service.js';
 
 export const paymentsRouter = Router();
 
@@ -93,44 +94,54 @@ paymentsRouter.post('/payhere/notify', async (req, res) => {
         );
       }
 
+      const isAlreadyCompleted =
+        booking.status === 'Completed' || booking.status === 'Delivered';
+
       await client.query(
         `UPDATE payment_transactions
          SET status = $2,
              gateway_ref = $3,
              webhook_event_id = $4,
-             raw_payload = $5::jsonb
+             raw_payload = $5::jsonb,
+             authorized_amount_lkr = COALESCE(authorized_amount_lkr, amount_lkr),
+             authorized_at = COALESCE(authorized_at, NOW()),
+             lifecycle_note = $6
          WHERE booking_id = $1`,
         [
           order_id,
-          verified ? 'verified' : 'failed',
+          verified ? (isAlreadyCompleted ? 'verified' : 'authorized') : 'failed',
           payment_id ?? null,
           webhookEventId,
           JSON.stringify(body),
+          verified
+            ? isAlreadyCompleted
+              ? 'PayHere payment verified and captured on completed order'
+              : 'PayHere payment authorized; final capture deferred until delivery completion'
+            : 'PayHere gateway authorization failed',
         ]
       );
 
       if (verified) {
-        await client.query(
-          `UPDATE bookings
-           SET payment_status = 'Paid (Verified)', updated_at = NOW()
-           WHERE id = $1`,
-          [order_id]
-        );
-        if (booking.savings_earned_lkr > 0 && booking.service_type === 'Food Delivery') {
-          const savId = `SAV-${crypto.randomInt(100000, 999999)}`;
+        if (isAlreadyCompleted) {
+          await captureBookingPayment(client, {
+            bookingId: booking.id,
+            userId: booking.customer_id,
+            paymentMethod: 'PayHere Online Payment',
+            totalAmountLkr: booking.total_paid_lkr,
+            serviceType: booking.service_type,
+            bookingTitle: booking.title,
+            savingsEligibleAmountLkr: booking.delivery_or_service_fee_lkr,
+            savingsEarnedLkr: booking.savings_earned_lkr,
+            savingsPct: 10,
+          });
+        } else {
           await client.query(
-            `INSERT INTO savings_transactions (
-              id, user_id, type, title, reference_id, eligible_base_amount_lkr, amount_lkr, status
-            ) VALUES ($1, $2, 'credit_order', $3, $4, $5, $6, 'Completed')
-            ON CONFLICT (reference_id, type, user_id) DO NOTHING`,
-            [
-              savId,
-              booking.customer_id,
-              `10% Savings · ${booking.title}`,
-              booking.id,
-              booking.delivery_or_service_fee_lkr,
-              booking.savings_earned_lkr,
-            ]
+            `UPDATE bookings
+             SET payment_status = 'Authorized (Hold)',
+                 payment_authorized_at = COALESCE(payment_authorized_at, NOW()),
+                 updated_at = NOW()
+             WHERE id = $1`,
+            [order_id]
           );
         }
       } else {
@@ -149,16 +160,24 @@ paymentsRouter.post('/payhere/notify', async (req, res) => {
         );
       }
 
+      const settledTxStatus = verified
+        ? isAlreadyCompleted
+          ? 'verified'
+          : 'authorized'
+        : 'failed';
       return {
         deduplicated: false,
         customerId: booking.customer_id,
         serviceType: booking.service_type,
-        status: verified ? 'verified' : 'failed',
+        status: settledTxStatus,
       };
     });
 
     if (!outcome.deduplicated && outcome.customerId) {
-      if (outcome.status === 'verified' && outcome.serviceType === 'Parcel Delivery') {
+      if (
+        (outcome.status === 'authorized' || outcome.status === 'verified') &&
+        outcome.serviceType === 'Parcel Delivery'
+      ) {
         await dispatchNextDriverForBooking(order_id).catch(() => {});
       }
       const apiBooking = await getBookingByIdForApi(order_id);
@@ -166,16 +185,24 @@ paymentsRouter.post('/payhere/notify', async (req, res) => {
         getSocketIo()?.to(`booking:${order_id}`).emit('booking:status:updated', apiBooking);
         getSocketIo()?.to(`user:${outcome.customerId}`).emit('booking:status:updated', apiBooking);
       }
+      const isOk = outcome.status === 'authorized' || outcome.status === 'verified';
       void notifyUser({
         userId: outcome.customerId,
         bookingId: order_id,
         roleTarget: 'customer',
-        eventType: outcome.status === 'verified' ? 'payment_verified' : 'payment_failed',
-        title: outcome.status === 'verified' ? 'Payment Verified' : 'Payment Failed',
+        eventType: isOk ? 'payment_verified' : 'payment_failed',
+        title:
+          outcome.status === 'authorized'
+            ? 'Payment Authorized'
+            : outcome.status === 'verified'
+              ? 'Payment Verified'
+              : 'Payment Failed',
         body:
-          outcome.status === 'verified'
-            ? `Payment confirmed for order ${order_id}.`
-            : `Payment failed for order ${order_id}. Order cancelled.`,
+          outcome.status === 'authorized'
+            ? `Payment authorized for order ${order_id}. Final capture occurs upon delivery.`
+            : outcome.status === 'verified'
+              ? `Payment captured for order ${order_id}.`
+              : `Payment failed for order ${order_id}. Order cancelled.`,
       });
     }
 

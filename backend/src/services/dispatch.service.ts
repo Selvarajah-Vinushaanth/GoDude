@@ -26,6 +26,12 @@ import {
 import { BookingApiRecord, getBookingByIdForApi } from './bookings.service.js';
 import { notifyRestaurantOwner, notifyUser } from './notification.service.js';
 import {
+  captureBookingPayment,
+  recordBookingAuthorization,
+  resolveInitialPaymentState,
+  settleCancelledOrFailedPayment,
+} from './payment_lifecycle.service.js';
+import {
   completeParcelDelivery,
   confirmParcelPickup,
   getParcelConfig,
@@ -734,6 +740,12 @@ export async function createRideBooking(params: {
       totalPaidLKR > 0 ? Math.round((totalPaidLKR * commissionPct) / 100) : 0;
     const riderEarningsLKR = Math.max(0, totalPaidLKR - platformCommissionLKR);
 
+    const initialPayment = resolveInitialPaymentState({
+      paymentMethod: params.paymentMethod,
+      bookingMode: params.bookingMode,
+      isDelivery: Boolean(params.isParcel),
+    });
+
     await client.query(
       `INSERT INTO bookings (
         id, customer_id, service_type, booking_mode, trip_type,
@@ -779,7 +791,7 @@ export async function createRideBooking(params: {
         title,
         subtitle,
         params.paymentMethod,
-        params.bookingMode === 'flexible' ? 'Authorized (Metered)' : 'Paid (Verified)',
+        initialPayment.bookingPaymentStatus,
         params.pickupAddress,
         params.pickupLat,
         params.pickupLng,
@@ -816,13 +828,14 @@ export async function createRideBooking(params: {
       ]
     );
 
-    if (params.bookingMode === 'p2p') {
-      await client.query(
-        `INSERT INTO payment_transactions (booking_id, user_id, method, amount_lkr, status, idempotency_key)
-         VALUES ($1, $2, $3, $4, 'verified', $5)`,
-        [bookingId, params.customerId, params.paymentMethod, totalPaidLKR, `pay-${bookingId}`]
-      );
-    }
+    await recordBookingAuthorization(client, {
+      bookingId,
+      userId: params.customerId,
+      paymentMethod: params.paymentMethod,
+      amountLkr: totalPaidLKR,
+      bookingMode: params.bookingMode,
+      isDelivery: Boolean(params.isParcel),
+    });
   });
 
   const dispatchResult = await dispatchNextDriverForBooking(bookingId);
@@ -2067,6 +2080,7 @@ export async function completeRideTrip(params: {
       customer_id: string;
       driver_id: string;
       restaurant_id: string | null;
+      title: string;
       service_type: string;
       booking_mode: string;
       vehicle_type: string | null;
@@ -2087,7 +2101,7 @@ export async function completeRideTrip(params: {
       driver_lat: number | null;
       driver_lng: number | null;
     }>(
-      `SELECT b.id, b.customer_id, b.driver_id, b.restaurant_id, b.service_type, b.booking_mode, b.vehicle_type,
+      `SELECT b.id, b.customer_id, b.driver_id, b.restaurant_id, b.title, b.service_type, b.booking_mode, b.vehicle_type,
               b.status, b.payment_method, b.subtotal_lkr, b.delivery_or_service_fee_lkr, b.service_fee_lkr,
               b.total_paid_lkr, b.savings_earned_lkr, b.rider_earnings_lkr, b.platform_commission_lkr,
               b.actual_distance_km, b.estimated_distance_km, b.started_at,
@@ -2186,9 +2200,17 @@ export async function completeRideTrip(params: {
         ? 'Delivered'
         : 'Completed';
 
+    const savCfgRes = await client.query<{ savings_pct?: string | number }>(
+      `SELECT savings_pct FROM delivery_config WHERE id = 'default' LIMIT 1`
+    );
+    const activeSavingsPct = Math.max(
+      0,
+      Math.min(100, Number(savCfgRes.rows[0]?.savings_pct ?? 10))
+    );
+
     await client.query(
       `UPDATE bookings
-       SET status = $7,
+       SET status = $6,
            progress_step = 5,
            current_leg = 'completed',
            eta_mins = 0,
@@ -2196,10 +2218,8 @@ export async function completeRideTrip(params: {
            subtotal_lkr = $3,
            total_paid_lkr = $4,
            savings_earned_lkr = $5,
-           payment_method = $6,
-           payment_status = 'Paid (Verified)',
-           rider_earnings_lkr = $8,
-           platform_commission_lkr = $9,
+           rider_earnings_lkr = $7,
+           platform_commission_lkr = $8,
            return_completed_at = CASE WHEN trip_type = 'return' THEN NOW() ELSE return_completed_at END,
            completed_at = NOW(),
            updated_at = NOW()
@@ -2210,7 +2230,6 @@ export async function completeRideTrip(params: {
         finalSubtotalLKR,
         finalTotalLKR,
         finalSavingsLKR,
-        payMethod,
         completedStatus,
         finalRiderEarningsLKR,
         finalCommissionLKR,
@@ -2225,39 +2244,20 @@ export async function completeRideTrip(params: {
     );
     await releaseDriversToPool([b.driver_id], client);
 
-    await client.query(
-      `INSERT INTO payment_transactions (booking_id, user_id, method, amount_lkr, status, idempotency_key)
-       VALUES ($1, $2, $3, $4, 'verified', $5)
-       ON CONFLICT (idempotency_key)
-       DO UPDATE SET method = EXCLUDED.method, amount_lkr = EXCLUDED.amount_lkr, status = 'verified'`,
-      [b.id, b.customer_id, payMethod, finalTotalLKR, `pay-${b.id}`]
-    );
-
-    // Credit configured % Savings Wallet atomically for rides/parcels (food orders credit 'credit_order' at order creation)
-    if (finalSavingsLKR > 0 && b.service_type !== 'Food Delivery') {
-      const savCfg = await client.query<{ savings_pct?: string | number }>(
-        `SELECT savings_pct FROM delivery_config WHERE id = 'default' LIMIT 1`
-      );
-      const savingsPct = Math.max(
-        0,
-        Math.min(100, Number(savCfg.rows[0]?.savings_pct ?? 10))
-      );
-      const savId = `SAV-${crypto.randomInt(100000, 999999)}`;
-      await client.query(
-        `INSERT INTO savings_transactions (
-          id, user_id, type, title, reference_id, eligible_base_amount_lkr, amount_lkr, status
-        ) VALUES ($1, $2, 'credit_ride', $3, $4, $5, $6, 'Completed')
-        ON CONFLICT (reference_id, type, user_id) DO NOTHING`,
-        [
-          savId,
-          b.customer_id,
-          `${savingsPct}% Savings · ${b.service_type}`,
-          b.id,
-          finalSubtotalLKR,
-          finalSavingsLKR,
-        ]
-      );
-    }
+    await captureBookingPayment(client, {
+      bookingId: b.id,
+      userId: b.customer_id,
+      paymentMethod: payMethod,
+      totalAmountLkr: finalTotalLKR,
+      serviceType: b.service_type,
+      bookingTitle: b.title,
+      savingsEligibleAmountLkr:
+        b.service_type === 'Food Delivery'
+          ? Number(b.delivery_or_service_fee_lkr ?? 0)
+          : finalSubtotalLKR,
+      savingsEarnedLkr: finalSavingsLKR,
+      savingsPct: activeSavingsPct,
+    });
 
     return b;
   });
@@ -2321,6 +2321,7 @@ export async function cancelBooking(params: {
       dest_lng: number | null;
       estimated_distance_km: string;
       total_paid_lkr: number;
+      payment_method: string;
       parcel_note: string | null;
       status: string;
     }>(
@@ -2332,7 +2333,7 @@ export async function cancelBooking(params: {
               b.service_type, b.booking_mode, b.vehicle_type,
               b.pickup_address, b.pickup_lat, b.pickup_lng,
               b.destination_address, b.dest_lat, b.dest_lng,
-              b.estimated_distance_km, b.total_paid_lkr, b.parcel_note, b.status
+              b.estimated_distance_km, b.total_paid_lkr, b.payment_method, b.parcel_note, b.status
        FROM bookings b
        LEFT JOIN drivers d ON d.id = b.driver_id
        LEFT JOIN restaurants r ON r.id = b.restaurant_id
@@ -2348,7 +2349,14 @@ export async function cancelBooking(params: {
       throw new Error('Completed bookings cannot be cancelled.');
     }
     if (b.status === 'Cancelled') {
-      return { ...b, wasRequeued: false, expiredDriverIds: [] as string[] };
+      return {
+        ...b,
+        wasRequeued: false,
+        expiredDriverIds: [] as string[],
+        settlementAction: 'voided' as const,
+        capturedFeeLkr: 0,
+        refundedLkr: 0,
+      };
     }
     if (
       b.service_type === 'Food Delivery' &&
@@ -2413,10 +2421,19 @@ export async function cancelBooking(params: {
         [b.id, b.driver_id]
       );
       await releaseDriversToPool([b.driver_id], client);
-      return { ...b, status: nextStatus, wasRequeued: true, expiredDriverIds: [] as string[] };
+      return {
+        ...b,
+        status: nextStatus,
+        wasRequeued: true,
+        expiredDriverIds: [] as string[],
+        settlementAction: 'voided' as const,
+        capturedFeeLkr: 0,
+        refundedLkr: 0,
+      };
     }
 
     let cancelFeeLkr = 0;
+    const isCashPayment = b.payment_method.toLowerCase().includes('cash');
     if (
       b.service_type === 'Parcel Delivery' &&
       (b.status === 'Rider Assigned' || b.status === 'Arrived') &&
@@ -2428,21 +2445,45 @@ export async function cancelBooking(params: {
       );
       if (hasStructuredParcel.rows[0]) {
         const cfg = await getParcelConfig(client);
-        cancelFeeLkr = Math.min(b.total_paid_lkr, Math.max(0, cfg.cancel_fee_after_assign_lkr));
+        cancelFeeLkr = isCashPayment
+          ? 0
+          : Math.min(b.total_paid_lkr, Math.max(0, cfg.cancel_fee_after_assign_lkr));
       }
+    } else if (
+      (b.service_type === 'Ride Booking' || b.service_type === 'Flexible Ride') &&
+      b.status === 'Arrived' &&
+      b.driver_id &&
+      b.customer_id === params.userId &&
+      !isCashPayment
+    ) {
+      // Industry standard: free cancel before arrival; arrival compensation fee only after driver arrives at pickup
+      cancelFeeLkr = b.total_paid_lkr > 0 ? Math.min(b.total_paid_lkr, 100) : 100;
     }
-    const netRefundLkr = Math.max(0, b.total_paid_lkr - cancelFeeLkr);
+
+    const settlement = await settleCancelledOrFailedPayment(client, {
+      bookingId: b.id,
+      totalAmountLkr: b.total_paid_lkr,
+      cancellationFeeLkr: cancelFeeLkr,
+      paymentMethod: b.payment_method,
+      reasonNote: params.reason?.trim() || 'Cancelled by user',
+    });
+
+    const feeRiderShare =
+      settlement.capturedFeeLkr > 0 && b.driver_id
+        ? Math.round(settlement.capturedFeeLkr * 0.85)
+        : 0;
+    const feeCommission = Math.max(0, settlement.capturedFeeLkr - feeRiderShare);
 
     await client.query(
       `UPDATE bookings
        SET status = 'Cancelled',
-           payment_status = CASE WHEN $3 > 0 THEN 'Partial Refund' ELSE 'Refunded' END,
-           cancellation_fee_lkr = $3,
+           rider_earnings_lkr = $3,
+           platform_commission_lkr = $4,
            eta_mins = 0,
            cancelled_reason = $2,
            updated_at = NOW()
        WHERE id = $1`,
-      [b.id, params.reason?.trim() || 'Cancelled by user', cancelFeeLkr]
+      [b.id, params.reason?.trim() || 'Cancelled by user', feeRiderShare, feeCommission]
     );
 
     if (b.service_type === 'Parcel Delivery') {
@@ -2459,20 +2500,14 @@ export async function cancelBooking(params: {
         toStage: 'CUSTOMER_CANCELLED',
         actorUserId: params.userId,
         actorRole: 'customer',
-        notes: cancelFeeLkr > 0
-          ? `Cancelled after rider assignment (cancellation fee LKR ${cancelFeeLkr}, refund LKR ${netRefundLkr}).`
-          : (params.reason?.trim() || 'Cancelled by sender'),
+        notes:
+          settlement.action === 'fee_captured'
+            ? `Cancelled after rider assignment (cancellation fee LKR ${settlement.capturedFeeLkr} captured; remaining hold released).`
+            : settlement.action === 'refunded'
+              ? `Cancelled after rider assignment (fee LKR ${settlement.capturedFeeLkr}, refund LKR ${settlement.refundedLkr}).`
+              : (params.reason?.trim() || 'Cancelled by sender; payment authorization released.'),
       });
     }
-
-    await client.query(
-      `UPDATE payment_transactions
-       SET status = 'refunded',
-           refund_amount_lkr = CASE WHEN amount_lkr IS NOT NULL THEN GREATEST(0, amount_lkr - $2) ELSE $3 END,
-           refunded_at = NOW()
-       WHERE booking_id = $1`,
-      [b.id, cancelFeeLkr, netRefundLkr]
-    );
 
     const expRes = await client.query<{ driver_id: string }>(
       `UPDATE ride_dispatches
@@ -2483,19 +2518,21 @@ export async function cancelBooking(params: {
     );
     const expiredDriverIds = expRes.rows.map((r) => r.driver_id);
 
-    // Reverse any pre-credited food order savings when order is cancelled
-    await client.query(
-      `DELETE FROM savings_transactions WHERE reference_id = $1 AND type IN ('credit_order', 'credit_ride')`,
-      [b.id]
-    );
-
     const driversToRelease = [
       ...expiredDriverIds,
       ...(b.driver_id ? [b.driver_id] : []),
     ];
     await releaseDriversToPool(driversToRelease, client);
 
-    return { ...b, status: 'Cancelled', wasRequeued: false, expiredDriverIds };
+    return {
+      ...b,
+      status: 'Cancelled',
+      wasRequeued: false,
+      expiredDriverIds,
+      settlementAction: settlement.action,
+      capturedFeeLkr: settlement.capturedFeeLkr,
+      refundedLkr: settlement.refundedLkr,
+    };
   });
 
   const allReleasedDrivers = [
@@ -2537,13 +2574,19 @@ export async function cancelBooking(params: {
     });
   }
   if (cancelled.status === 'Cancelled') {
+    const cancelBody =
+      cancelled.settlementAction === 'fee_captured'
+        ? `Booking ${cancelled.id} was cancelled. Arrival fee of LKR ${cancelled.capturedFeeLkr} captured; remaining hold released.`
+        : cancelled.settlementAction === 'refunded'
+          ? `Booking ${cancelled.id} has been cancelled and LKR ${cancelled.refundedLkr} refunded.`
+          : `Booking ${cancelled.id} was cancelled. Any authorized payment hold was released with no charge.`;
     void notifyUser({
       userId: cancelled.customer_id,
       bookingId: cancelled.id,
       roleTarget: 'customer',
       eventType: 'booking_cancelled',
-      title: 'Order Cancelled & Refunded',
-      body: `Order ${cancelled.id} has been cancelled and refunded.`,
+      title: cancelled.settlementAction === 'refunded' ? 'Booking Cancelled & Refunded' : 'Booking Cancelled',
+      body: cancelBody,
     });
   }
   return apiBooking;
@@ -2568,10 +2611,11 @@ export async function expireUnacceptedRestaurantOrders(params?: {
       id: string;
       customer_id: string;
       restaurant_id: string | null;
+      total_paid_lkr: number;
+      payment_method: string;
     }>(
       `UPDATE bookings
        SET status = 'Cancelled',
-           payment_status = 'Refunded',
            cancelled_reason = 'Restaurant did not accept order within configured timeout',
            eta_mins = 0,
            updated_at = NOW()
@@ -2580,24 +2624,32 @@ export async function expireUnacceptedRestaurantOrders(params?: {
          AND driver_id IS NULL
          AND created_at <= NOW() - ($1 || ' seconds')::interval
          ${extraFilter}
-       RETURNING id, customer_id, restaurant_id`,
+       RETURNING id, customer_id, restaurant_id, total_paid_lkr, payment_method`,
       values
     );
 
+    const enriched: Array<{
+      id: string;
+      customer_id: string;
+      restaurant_id: string | null;
+      action: 'voided' | 'fee_captured' | 'refunded';
+    }> = [];
     for (const row of res.rows) {
-      await client.query(
-        `UPDATE payment_transactions
-         SET status = 'refunded', refund_amount_lkr = COALESCE(amount_lkr, 0), refunded_at = NOW()
-         WHERE booking_id = $1`,
-        [row.id]
-      );
-      await client.query(
-        `DELETE FROM savings_transactions
-         WHERE reference_id = $1 AND type = 'credit_order'`,
-        [row.id]
-      );
+      const settlement = await settleCancelledOrFailedPayment(client, {
+        bookingId: row.id,
+        totalAmountLkr: row.total_paid_lkr,
+        cancellationFeeLkr: 0,
+        paymentMethod: row.payment_method,
+        reasonNote: 'Restaurant did not accept order within configured timeout',
+      });
+      enriched.push({
+        id: row.id,
+        customer_id: row.customer_id,
+        restaurant_id: row.restaurant_id,
+        action: settlement.action,
+      });
     }
-    return res.rows;
+    return enriched;
   });
 
   for (const row of timedOutRows) {
@@ -2615,7 +2667,10 @@ export async function expireUnacceptedRestaurantOrders(params?: {
       roleTarget: 'customer',
       eventType: 'restaurant_accept_timeout',
       title: 'Order Auto-Cancelled',
-      body: `Restaurant did not respond in time for ${row.id}. Full refund issued.`,
+      body:
+        row.action === 'refunded'
+          ? `Restaurant did not respond in time for ${row.id}. Full refund issued.`
+          : `Restaurant did not respond in time for ${row.id}. Your payment hold was released with no charge.`,
     });
     if (row.restaurant_id) {
       void notifyRestaurantOwner({

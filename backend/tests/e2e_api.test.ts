@@ -1257,7 +1257,11 @@ test('Passenger Ride Scenarios B, C, D, E, F: rejection & reassignment, timeout 
   });
   assert.equal(cancelAfterAssign.status, 200);
   assert.equal((cancelAfterAssign.json.booking as { status: string }).status, 'Cancelled');
-  assert.equal((cancelAfterAssign.json.booking as { paymentStatus: string }).paymentStatus, 'Refunded');
+  const postAssignCancelPayStatus = (cancelAfterAssign.json.booking as { paymentStatus: string }).paymentStatus;
+  assert.ok(
+    postAssignCancelPayStatus === 'Authorization Voided' || postAssignCancelPayStatus === 'Cancelled (Unpaid)',
+    `Expected released pre-capture payment status, got ${postAssignCancelPayStatus}`
+  );
 
   // Put both drivers at the same spot & same vehicle type ('tuktuk'), then test concurrent acceptance
   const r1Tuk = await api('/api/driver/register', {

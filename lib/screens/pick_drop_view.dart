@@ -93,6 +93,7 @@ class _PickDropViewState extends State<PickDropView> {
   LatLngCoord? _customDestPin;
   SriLankaLocation? _customOriginLocation;
   SriLankaLocation? _customDestLocation;
+  bool _hasManualOriginOverride = false;
   String _tripType = 'one_way'; // 'one_way' | 'return'
   String _returnMode = 'wait_and_return'; // 'wait_and_return' | 'scheduled_return'
   int _waitMinutes = 15;
@@ -159,15 +160,39 @@ class _PickDropViewState extends State<PickDropView> {
     super.dispose();
   }
 
+  @override
+  void didUpdateWidget(covariant PickDropView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldLoc = oldWidget.currentLocation;
+    final newLoc = widget.currentLocation;
+    final locationChanged = oldLoc.id != newLoc.id ||
+        (oldLoc.lat - newLoc.lat).abs() > 0.0001 ||
+        (oldLoc.lng - newLoc.lng).abs() > 0.0001;
+    if (locationChanged && !_hasManualOriginOverride) {
+      setState(() {
+        _originId = newLoc.id;
+        if (_destinationId == _originId && widget.locations.length > 1) {
+          _destinationId = widget.locations
+              .firstWhere((l) => l.id != _originId,
+                  orElse: () => widget.locations.last)
+              .id;
+        }
+      });
+      unawaited(_refreshEstimateAndNearby());
+    }
+  }
+
   SriLankaLocation get _originLoc {
     if (_customOriginLocation != null) {
       return _customOriginLocation!;
     }
-    final base = widget.locations.firstWhere(
-      (l) => l.id == _originId,
-      orElse: () => widget.currentLocation,
-    );
     if (_gpsOriginOverride != null) {
+      final base = widget.currentLocation.id == _originId
+          ? widget.currentLocation
+          : widget.locations.firstWhere(
+              (l) => l.id == _originId,
+              orElse: () => widget.currentLocation,
+            );
       return SriLankaLocation(
         id: 'gps-current',
         name: 'My Current GPS',
@@ -179,7 +204,13 @@ class _PickDropViewState extends State<PickDropView> {
         lng: _gpsOriginOverride!.lng,
       );
     }
-    return base;
+    if (_originId == widget.currentLocation.id) {
+      return widget.currentLocation;
+    }
+    return widget.locations.firstWhere(
+      (l) => l.id == _originId,
+      orElse: () => widget.currentLocation,
+    );
   }
 
   SriLankaLocation get _destLoc {
@@ -407,6 +438,7 @@ class _PickDropViewState extends State<PickDropView> {
       return;
     }
     setState(() {
+      _hasManualOriginOverride = true;
       _gpsOriginOverride = fix.toCoord();
       _customOriginLocation = null;
       _errorMsg = null;
@@ -662,6 +694,7 @@ class _PickDropViewState extends State<PickDropView> {
         } else {
           final inCatalog = widget.locations.any((l) => l.id == picked.id);
           if (isPickup) {
+            _hasManualOriginOverride = true;
             _gpsOriginOverride = null;
             if (inCatalog) {
               _originId = picked.id;
@@ -1220,9 +1253,13 @@ class _PickDropViewState extends State<PickDropView> {
                                               InkWell(
                                                 onTap: () {
                                                   setState(() {
+                                                    _hasManualOriginOverride =
+                                                        false;
                                                     _gpsOriginOverride = null;
                                                     _customOriginLocation =
                                                         null;
+                                                    _originId = widget
+                                                        .currentLocation.id;
                                                   });
                                                   _refreshEstimateAndNearby();
                                                 },

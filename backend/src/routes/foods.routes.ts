@@ -12,6 +12,10 @@ import {
   validateAndPriceFoodOrder,
 } from '../services/food.service.js';
 import { notifyRestaurantOwner, notifyUser } from '../services/notification.service.js';
+import {
+  recordBookingAuthorization,
+  resolveInitialPaymentState,
+} from '../services/payment_lifecycle.service.js';
 
 export const foodsRouter = Router();
 
@@ -249,15 +253,13 @@ foodsRouter.post('/orders', requireAuth, async (req: AuthenticatedRequest, res) 
         items: data.items,
       });
 
-      const isCod = data.paymentMethod.toLowerCase().includes('cash');
-      const initialPaymentStatus = data.deferPaymentConfirmation
-        ? 'Payment Pending'
-        : isCod
-          ? 'Cash on Delivery (Pending)'
-          : 'Paid (Verified)';
-      const initialPaymentTxStatus = data.deferPaymentConfirmation
-        ? 'pending'
-        : 'verified';
+      const initialPayment = resolveInitialPaymentState({
+        paymentMethod: data.paymentMethod,
+        bookingMode: 'food',
+        deferPaymentConfirmation: data.deferPaymentConfirmation,
+        isDelivery: true,
+      });
+      const initialPaymentStatus = initialPayment.bookingPaymentStatus;
 
       const newId = generateBookingRef('ORD');
       const restaurant = quote.restaurant;
@@ -356,29 +358,15 @@ foodsRouter.post('/orders', requireAuth, async (req: AuthenticatedRequest, res) 
         );
       }
 
-      await client.query(
-        `INSERT INTO payment_transactions (booking_id, user_id, method, amount_lkr, status, idempotency_key)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [newId, req.user!.sub, data.paymentMethod, quote.finalPayableLKR, initialPaymentTxStatus, `pay-${newId}`]
-      );
-
-      if (quote.savingsCreditLKR > 0 && !data.deferPaymentConfirmation) {
-        const savId = `SAV-${crypto.randomInt(100000, 999999)}`;
-        await client.query(
-          `INSERT INTO savings_transactions (
-            id, user_id, type, title, reference_id, eligible_base_amount_lkr, amount_lkr, status
-          ) VALUES ($1, $2, 'credit_order', $3, $4, $5, $6, 'Completed')
-          ON CONFLICT (reference_id, type, user_id) DO NOTHING`,
-          [
-            savId,
-            req.user!.sub,
-            `${quote.savingsPct}% Savings · ${restaurant.name}`,
-            newId,
-            quote.savingsEligibleAmountLKR,
-            quote.savingsCreditLKR,
-          ]
-        );
-      }
+      await recordBookingAuthorization(client, {
+        bookingId: newId,
+        userId: req.user!.sub,
+        paymentMethod: data.paymentMethod,
+        amountLkr: quote.finalPayableLKR,
+        bookingMode: 'food',
+        deferPaymentConfirmation: data.deferPaymentConfirmation,
+        isDelivery: true,
+      });
 
       return { id: newId, deduplicated: false, restaurantName: restaurant.name };
     });

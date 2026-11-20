@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gmap;
 import 'package:http/http.dart' as http;
@@ -478,12 +480,21 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
   List<gmap.LatLng>? _fetchedMainRoad;
   List<gmap.LatLng>? _fetchedDriverRoad;
 
+  double _desktopZoomOffset = 0;
+
   bool get _isAutomatedTest {
     if (widget.forceVectorFallback != null) return widget.forceVectorFallback!;
     return WidgetsBinding.instance.runtimeType
         .toString()
         .contains('AutomatedTest');
   }
+
+  bool get _useDesktopStaticMap =>
+      !_isAutomatedTest &&
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.linux ||
+          defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.windows);
 
   @override
   void initState() {
@@ -505,6 +516,264 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
       _syncLiveRoadGeometry();
       _fitCameraBounds();
     }
+  }
+
+  static String _encodeGooglePolyline(List<gmap.LatLng> pts) {
+    if (pts.isEmpty) return '';
+    // Subsample evenly if very dense so Static Maps URL stays well below length caps
+    final List<gmap.LatLng> sampled;
+    if (pts.length > 48) {
+      sampled = <gmap.LatLng>[];
+      final step = (pts.length - 1) / 47.0;
+      for (int i = 0; i < 47; i++) {
+        sampled.add(pts[(i * step).round()]);
+      }
+      sampled.add(pts.last);
+    } else {
+      sampled = pts;
+    }
+
+    final buf = StringBuffer();
+    int prevLat = 0;
+    int prevLng = 0;
+    void writeSigned(int v) {
+      var val = v < 0 ? ~(v << 1) : (v << 1);
+      while (val >= 0x20) {
+        buf.writeCharCode((0x20 | (val & 0x1f)) + 63);
+        val >>= 5;
+      }
+      buf.writeCharCode(val + 63);
+    }
+
+    for (final p in sampled) {
+      final latE5 = (p.latitude * 1e5).round();
+      final lngE5 = (p.longitude * 1e5).round();
+      writeSigned(latE5 - prevLat);
+      writeSigned(lngE5 - prevLng);
+      prevLat = latE5;
+      prevLng = lngE5;
+    }
+    return buf.toString();
+  }
+
+  ({double centerLat, double centerLng, int zoom}) _computeStaticViewport(
+    List<gmap.LatLng> allPoints,
+  ) {
+    if (allPoints.isEmpty) {
+      return (centerLat: 6.9271, centerLng: 79.8612, zoom: 14);
+    }
+    double minLat = allPoints.first.latitude;
+    double maxLat = allPoints.first.latitude;
+    double minLng = allPoints.first.longitude;
+    double maxLng = allPoints.first.longitude;
+    for (final p in allPoints) {
+      if (p.latitude < minLat) minLat = p.latitude;
+      if (p.latitude > maxLat) maxLat = p.latitude;
+      if (p.longitude < minLng) minLng = p.longitude;
+      if (p.longitude > maxLng) maxLng = p.longitude;
+    }
+    final centerLat = (minLat + maxLat) / 2;
+    final centerLng = (minLng + maxLng) / 2;
+    final spanLat = (maxLat - minLat).abs();
+    final spanLng = (maxLng - minLng).abs();
+    final maxSpan = math.max(spanLat, spanLng);
+
+    int baseZoom;
+    if (allPoints.length == 1 || maxSpan < 0.002) {
+      baseZoom = 14;
+    } else if (maxSpan < 0.015) {
+      baseZoom = 13;
+    } else if (maxSpan < 0.04) {
+      baseZoom = 12;
+    } else if (maxSpan < 0.09) {
+      baseZoom = 11;
+    } else if (maxSpan < 0.2) {
+      baseZoom = 10;
+    } else if (maxSpan < 0.45) {
+      baseZoom = 9;
+    } else if (maxSpan < 1.0) {
+      baseZoom = 8;
+    } else {
+      baseZoom = 7;
+    }
+    final clampedZoom = (baseZoom + _desktopZoomOffset.round()).clamp(6, 18);
+    return (centerLat: centerLat, centerLng: centerLng, zoom: clampedZoom);
+  }
+
+  Widget _buildDesktopGoogleStaticMap({
+    required gmap.LatLng originLatLng,
+    required gmap.LatLng? destLatLng,
+    required List<gmap.LatLng> polyPoints,
+    required List<gmap.LatLng> returnPolyPoints,
+    required List<gmap.LatLng> driverLegPoints,
+    required List<NearbyDriver> nearbyDrivers,
+    required LatLngCoord? liveDriverPosition,
+    required bool isFlexibleMode,
+    required bool isTripActive,
+    required double progressPercent,
+    required void Function(LatLngCoord coord)? onTapMap,
+  }) {
+    final key = AppConfig.googleMapsApiKey;
+    if (key.isEmpty) {
+      return CustomPaint(
+        painter: _VectorFallbackPainter(
+          isFlexibleMode: isFlexibleMode,
+          isTripActive: isTripActive,
+          progressPercent: progressPercent,
+        ),
+      );
+    }
+
+    final viewportPts = <gmap.LatLng>[
+      originLatLng,
+      if (destLatLng != null && !isFlexibleMode) destLatLng,
+      if (liveDriverPosition != null)
+        gmap.LatLng(liveDriverPosition.lat, liveDriverPosition.lng),
+      ...polyPoints,
+      ...returnPolyPoints,
+    ];
+    final vp = _computeStaticViewport(viewportPts);
+
+    final queryBuf = StringBuffer()
+      ..write(
+        'https://maps.googleapis.com/maps/api/staticmap'
+        '?center=${vp.centerLat.toStringAsFixed(5)},${vp.centerLng.toStringAsFixed(5)}'
+        '&zoom=${vp.zoom}&size=640x320&scale=2&maptype=roadmap',
+      )
+      ..write(
+        '&markers=${Uri.encodeComponent('color:0x0284C7|label:P|${originLatLng.latitude.toStringAsFixed(5)},${originLatLng.longitude.toStringAsFixed(5)}')}',
+      );
+
+    if (destLatLng != null && !isFlexibleMode) {
+      queryBuf.write(
+        '&markers=${Uri.encodeComponent('color:0xF97316|label:D|${destLatLng.latitude.toStringAsFixed(5)},${destLatLng.longitude.toStringAsFixed(5)}')}',
+      );
+    }
+    if (liveDriverPosition != null) {
+      queryBuf.write(
+        '&markers=${Uri.encodeComponent('color:0x10B981|label:R|${liveDriverPosition.lat.toStringAsFixed(5)},${liveDriverPosition.lng.toStringAsFixed(5)}')}',
+      );
+    } else if (nearbyDrivers.isNotEmpty) {
+      final drvCoords = nearbyDrivers
+          .take(6)
+          .map((d) => '${d.lat.toStringAsFixed(5)},${d.lng.toStringAsFixed(5)}')
+          .join('|');
+      queryBuf.write(
+        '&markers=${Uri.encodeComponent('size:small|color:0x06B6D4|$drvCoords')}',
+      );
+    }
+
+    if (polyPoints.length >= 2) {
+      final enc = _encodeGooglePolyline(polyPoints);
+      queryBuf.write(
+        '&path=${Uri.encodeComponent('color:0x0284C7FF|weight:5|enc:$enc')}',
+      );
+    }
+    if (returnPolyPoints.length >= 2) {
+      final enc = _encodeGooglePolyline(returnPolyPoints);
+      queryBuf.write(
+        '&path=${Uri.encodeComponent('color:0x10B981DD|weight:4|enc:$enc')}',
+      );
+    }
+    if (driverLegPoints.length >= 2) {
+      final enc = _encodeGooglePolyline(driverLegPoints);
+      queryBuf.write(
+        '&path=${Uri.encodeComponent('color:0x16A34AFF|weight:4|enc:$enc')}',
+      );
+    }
+    queryBuf.write('&key=${Uri.encodeComponent(key)}');
+    final mapUrl = queryBuf.toString();
+
+    return LayoutBuilder(
+      builder: (ctx, constraints) {
+        final w = constraints.maxWidth > 0 ? constraints.maxWidth : 380.0;
+        final h = constraints.maxHeight > 0 ? constraints.maxHeight : 220.0;
+
+        LatLngCoord pixelToCoord(Offset localPos) {
+          // Reverse Web Mercator projection around static map center & zoom
+          final scale = 256.0 * math.pow(2, vp.zoom);
+          final latRad = vp.centerLat * math.pi / 180.0;
+          final sinLat = math.sin(latRad);
+          final worldCenterX = (vp.centerLng + 180.0) / 360.0 * scale;
+          final worldCenterY = (0.5 -
+                  math.log((1 + sinLat) / (1 - sinLat)) / (4 * math.pi)) *
+              scale;
+
+          final dx = localPos.dx - (w / 2);
+          final dy = localPos.dy - (h / 2);
+          final worldX = worldCenterX + dx;
+          final worldY = worldCenterY + dy;
+
+          final lng = (worldX / scale) * 360.0 - 180.0;
+          final n = math.pi - (2.0 * math.pi * worldY) / scale;
+          final lat =
+              180.0 / math.pi * math.atan(0.5 * (math.exp(n) - math.exp(-n)));
+          return LatLngCoord(lat: lat, lng: lng);
+        }
+
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            GestureDetector(
+              onTapUp: onTapMap == null
+                  ? null
+                  : (details) => onTapMap(pixelToCoord(details.localPosition)),
+              child: Image.network(
+                mapUrl,
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => CustomPaint(
+                  painter: _VectorFallbackPainter(
+                    isFlexibleMode: isFlexibleMode,
+                    isTripActive: isTripActive,
+                    progressPercent: progressPercent,
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              right: 10,
+              top: 44,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.92),
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: const [
+                    BoxShadow(color: Color(0x1F000000), blurRadius: 6),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    InkWell(
+                      onTap: () => setState(
+                        () => _desktopZoomOffset =
+                            (_desktopZoomOffset + 1).clamp(-4, 4),
+                      ),
+                      child: const Padding(
+                        padding: EdgeInsets.all(6),
+                        child: Icon(Icons.add, size: 16, color: AppTheme.darkNavy),
+                      ),
+                    ),
+                    const Divider(height: 1, thickness: 1),
+                    InkWell(
+                      onTap: () => setState(
+                        () => _desktopZoomOffset =
+                            (_desktopZoomOffset - 1).clamp(-4, 4),
+                      ),
+                      child: const Padding(
+                        padding: EdgeInsets.all(6),
+                        child: Icon(Icons.remove, size: 16, color: AppTheme.darkNavy),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   static String _pairKey(double lat1, double lng1, double lat2, double lng2) =>
@@ -906,6 +1175,22 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
                   isTripActive: isTripActive,
                   progressPercent: progressPercent,
                 ),
+              ),
+            )
+          else if (_useDesktopStaticMap)
+            Positioned.fill(
+              child: _buildDesktopGoogleStaticMap(
+                originLatLng: originLatLng,
+                destLatLng: destLatLng,
+                polyPoints: polyPoints,
+                returnPolyPoints: returnPolyPoints,
+                driverLegPoints: driverLegPoints,
+                nearbyDrivers: nearbyDrivers,
+                liveDriverPosition: liveDriverPosition,
+                isFlexibleMode: isFlexibleMode,
+                isTripActive: isTripActive,
+                progressPercent: progressPercent,
+                onTapMap: onTapMap,
               ),
             )
           else

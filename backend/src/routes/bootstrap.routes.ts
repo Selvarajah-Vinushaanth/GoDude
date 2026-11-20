@@ -21,7 +21,13 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
       plansRes,
       deliveryCfgRes,
     ] = await Promise.all([
-      query('SELECT id, name, area, city, address, lat, lng FROM locations_catalog ORDER BY name'),
+      query(
+        `SELECT id, name, area, city, address, lat, lng
+         FROM locations_catalog
+         ORDER BY
+           CASE WHEN id = 'loc-kollupitiya' THEN 0 WHEN LOWER(city) = 'colombo' THEN 1 ELSE 2 END,
+           name ASC`
+      ),
       query('SELECT * FROM vehicle_types ORDER BY base_fare_lkr ASC'),
       query<RestaurantRow>(
         `SELECT * FROM restaurants

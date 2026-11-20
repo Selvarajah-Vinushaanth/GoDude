@@ -14,6 +14,7 @@ import {
   reverseGeocodeSriLanka,
 } from '../services/geo.service.js';
 import { notifyUser } from '../services/notification.service.js';
+import { settleCancelledOrFailedPayment } from '../services/payment_lifecycle.service.js';
 import {
   recalculateManyDriversAvailability,
   syncDriverPoolSnapshot,
@@ -726,8 +727,11 @@ merchantRouter.post('/orders/:bookingId/status', async (req: AuthenticatedReques
         driver_id: string | null;
         restaurant_id: string;
         estimated_prep_mins: number | null;
+        total_paid_lkr: number;
+        payment_method: string;
       }>(
-        `SELECT b.id, b.status, b.customer_id, b.driver_id, b.restaurant_id, b.estimated_prep_mins
+        `SELECT b.id, b.status, b.customer_id, b.driver_id, b.restaurant_id, b.estimated_prep_mins,
+                b.total_paid_lkr, b.payment_method
          FROM bookings b
          JOIN restaurants r ON r.id = b.restaurant_id
          WHERE b.id = $1 AND r.owner_user_id = $2 AND b.service_type = 'Food Delivery'
@@ -771,7 +775,6 @@ merchantRouter.post('/orders/:bookingId/status', async (req: AuthenticatedReques
              estimated_prep_mins = $4,
              restaurant_accepted_at = CASE WHEN $2 = 'Preparing' AND restaurant_accepted_at IS NULL THEN NOW() ELSE restaurant_accepted_at END,
              ready_for_pickup_at = CASE WHEN $5 = 'Ready for Pickup' AND ready_for_pickup_at IS NULL THEN NOW() ELSE ready_for_pickup_at END,
-             payment_status = CASE WHEN $2 = 'Cancelled' THEN 'Refunded' ELSE payment_status END,
              cancelled_reason = CASE WHEN $2 = 'Cancelled' THEN $6 ELSE cancelled_reason END,
              eta_mins = CASE WHEN $2 = 'Cancelled' THEN 0 ELSE $4 END,
              updated_at = NOW()
@@ -780,21 +783,20 @@ merchantRouter.post('/orders/:bookingId/status', async (req: AuthenticatedReques
       );
 
       let releasedDriverIds: string[] = [];
+      let settlementAction: string | null = null;
       if (data.status === 'Cancelled') {
-        await client.query(
-          `UPDATE payment_transactions
-           SET status = 'refunded', refund_amount_lkr = COALESCE(amount_lkr, 0), refunded_at = NOW()
-           WHERE booking_id = $1`,
-          [current.id]
-        );
+        const settlement = await settleCancelledOrFailedPayment(client, {
+          bookingId: current.id,
+          totalAmountLkr: current.total_paid_lkr,
+          cancellationFeeLkr: 0,
+          paymentMethod: current.payment_method,
+          reasonNote: cancelReason,
+        });
+        settlementAction = settlement.action;
         const expRes = await client.query<{ driver_id: string }>(
           `UPDATE ride_dispatches SET status = 'expired', responded_at = NOW()
            WHERE booking_id = $1 AND status = 'offered'
            RETURNING driver_id`,
-          [current.id]
-        );
-        await client.query(
-          `DELETE FROM savings_transactions WHERE reference_id = $1 AND type = 'credit_order'`,
           [current.id]
         );
         releasedDriverIds = Array.from(
@@ -806,7 +808,7 @@ merchantRouter.post('/orders/:bookingId/status', async (req: AuthenticatedReques
         await recalculateManyDriversAvailability(releasedDriverIds, client);
       }
 
-      return { row: { ...current, status: nextStatus }, changed: true, releasedDriverIds };
+      return { row: { ...current, status: nextStatus }, changed: true, releasedDriverIds, settlementAction };
     });
 
     for (const dId of result.releasedDriverIds ?? []) {
@@ -862,7 +864,10 @@ merchantRouter.post('/orders/:bookingId/status', async (req: AuthenticatedReques
           roleTarget: 'customer',
           eventType: 'food_rejected_merchant',
           title: 'Order Rejected / Cancelled',
-          body: `Order ${row.id} was cancelled by restaurant. Full refund initiated.`,
+          body:
+            result.settlementAction === 'voided'
+              ? `Order ${row.id} was cancelled by the restaurant. Your payment hold was released.`
+              : `Order ${row.id} was cancelled by the restaurant.`,
         });
       }
     }

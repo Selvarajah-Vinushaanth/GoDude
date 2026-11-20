@@ -14,6 +14,12 @@ import {
 import { assertValidGpsCoordinates, computeRoute } from './geo.service.js';
 import { notifyUser } from './notification.service.js';
 import {
+  captureBookingPayment,
+  recordBookingAuthorization,
+  resolveInitialPaymentState,
+  settleCancelledOrFailedPayment,
+} from './payment_lifecycle.service.js';
+import {
   calculatePromoDiscount,
   calculateSavingsAllocation,
   isPromoOfferExpired,
@@ -639,17 +645,13 @@ export async function createParcelBooking(params: {
       promoOffer,
     });
 
-    const isCod = params.paymentMethod.toLowerCase().includes('cash');
-    const payStatus = params.deferPaymentConfirmation
-      ? 'Payment Pending'
-      : isCod
-        ? 'Cash on Delivery (Pending)'
-        : 'Paid (Verified)';
-    const txStatus = params.deferPaymentConfirmation
-      ? 'pending'
-      : isCod
-        ? 'pending'
-        : 'verified';
+    const initialPay = resolveInitialPaymentState({
+      paymentMethod: params.paymentMethod,
+      bookingMode: 'p2p',
+      deferPaymentConfirmation: params.deferPaymentConfirmation,
+      isDelivery: true,
+    });
+    const payStatus = initialPay.bookingPaymentStatus;
 
     const title = `Courier · ${vehicle.name}`;
     const subtitle = `${params.pickupAddress.split(',')[0]} → ${params.destinationAddress.split(',')[0]}`;
@@ -760,11 +762,15 @@ export async function createParcelBooking(params: {
       ]
     );
 
-    await client.query(
-      `INSERT INTO payment_transactions (booking_id, user_id, method, amount_lkr, status, idempotency_key)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [bookingId, params.customerId, params.paymentMethod, pricing.totalFareLKR, txStatus, `pay-${bookingId}`]
-    );
+    await recordBookingAuthorization(client, {
+      bookingId,
+      userId: params.customerId,
+      paymentMethod: params.paymentMethod,
+      amountLkr: pricing.totalFareLKR,
+      bookingMode: 'p2p',
+      deferPaymentConfirmation: params.deferPaymentConfirmation,
+      isDelivery: true,
+    });
 
     await recordParcelHistory({
       client,
@@ -1173,14 +1179,12 @@ async function completeParcelDeliveryInner(params: {
            progress_step = 5,
            eta_mins = 0,
            elapsed_seconds = $2,
-           payment_method = $3,
-           payment_status = 'Paid (Verified)',
-           rider_earnings_lkr = $4,
-           platform_commission_lkr = $5,
+           rider_earnings_lkr = $3,
+           platform_commission_lkr = $4,
            completed_at = NOW(),
            updated_at = NOW()
        WHERE id = $1`,
-      [b.id, elapsedSeconds, payMethod, riderEarnings, commissionLkr]
+      [b.id, elapsedSeconds, riderEarnings, commissionLkr]
     );
 
     await client.query(
@@ -1189,32 +1193,18 @@ async function completeParcelDeliveryInner(params: {
     );
     await releaseDriversToPool([b.driver_id], client);
 
-    await client.query(
-      `INSERT INTO payment_transactions (booking_id, user_id, method, amount_lkr, status, idempotency_key)
-       VALUES ($1, $2, $3, $4, 'verified', $5)
-       ON CONFLICT (idempotency_key)
-       DO UPDATE SET method = EXCLUDED.method, amount_lkr = EXCLUDED.amount_lkr, status = 'verified'`,
-      [b.id, b.customer_id, payMethod, b.total_paid_lkr, `pay-${b.id}`]
-    );
-
-    if (b.savings_earned_lkr > 0) {
-      const savId = `SAV-${crypto.randomInt(100000, 999999)}`;
-      const savingsPct = Math.max(0, Math.min(100, Number(cfg.savings_pct ?? 10)));
-      await client.query(
-        `INSERT INTO savings_transactions (
-          id, user_id, type, title, reference_id, eligible_base_amount_lkr, amount_lkr, status
-        ) VALUES ($1, $2, 'credit_ride', $3, $4, $5, $6, 'Completed')
-        ON CONFLICT (reference_id, type, user_id) DO NOTHING`,
-        [
-          savId,
-          b.customer_id,
-          `${savingsPct}% Savings · Parcel Delivery`,
-          b.id,
-          b.total_paid_lkr,
-          b.savings_earned_lkr,
-        ]
-      );
-    }
+    const savingsPct = Math.max(0, Math.min(100, Number(cfg.savings_pct ?? 10)));
+    await captureBookingPayment(client, {
+      bookingId: b.id,
+      userId: b.customer_id,
+      paymentMethod: payMethod,
+      totalAmountLkr: b.total_paid_lkr,
+      serviceType: 'Parcel Delivery',
+      bookingTitle: 'Parcel Delivery',
+      savingsEligibleAmountLkr: b.total_paid_lkr,
+      savingsEarnedLkr: b.savings_earned_lkr,
+      savingsPct,
+    });
 
     await recordParcelHistory({
       client,
@@ -1364,9 +1354,11 @@ export async function completeParcelReturn(params: {
       customer_id: string;
       driver_id: string;
       status: string;
+      total_paid_lkr: number;
+      payment_method: string;
       lifecycle_stage: string;
     }>(
-      `SELECT b.id, b.customer_id, b.driver_id, b.status, pd.lifecycle_stage
+      `SELECT b.id, b.customer_id, b.driver_id, b.status, b.total_paid_lkr, b.payment_method, pd.lifecycle_stage
        FROM bookings b
        JOIN drivers d ON d.id = b.driver_id
        JOIN parcel_deliveries pd ON pd.booking_id = b.id
@@ -1392,6 +1384,13 @@ export async function completeParcelReturn(params: {
       `UPDATE bookings SET status = 'Returned to Sender', eta_mins = 0, updated_at = NOW() WHERE id = $1`,
       [b.id]
     );
+    await settleCancelledOrFailedPayment(client, {
+      bookingId: b.id,
+      totalAmountLkr: b.total_paid_lkr,
+      cancellationFeeLkr: 0,
+      paymentMethod: b.payment_method,
+      reasonNote: params.notes ?? 'Parcel returned to sender after failed delivery; authorization released.',
+    });
     await releaseDriversToPool([b.driver_id], client);
 
     await recordParcelHistory({

@@ -1510,4 +1510,53 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+      'PickDropView stays synchronized with updated currentLocation from Home without stale override',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final gmapLoc = const SriLankaLocation(
+      id: 'gpin-6.92710-79.86120',
+      name: 'Viharamahadevi Park',
+      area: 'Cinnamon Gardens',
+      city: 'Colombo',
+      address: 'Colombo 07, Sri Lanka',
+      lat: 6.9135,
+      lng: 79.8612,
+    );
+
+    Widget buildHarness(SriLankaLocation currentLoc) {
+      return MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: PickDropView(
+            initialMode: 'p2p',
+            initialIsParcel: false,
+            locations: _testLocations,
+            currentLocation: currentLoc,
+            vehicles: _testVehicles,
+            onBookingCreated: (_) {},
+            onBackHome: () {},
+            onGoToActivity: () {},
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(buildHarness(_testLocations.first));
+    await tester.pumpAndSettle();
+    expect(find.text(_testLocations.first.name), findsWidgets);
+
+    // Async GPS finishes resolving after opening Ride Booking -> pickup syncs to resolved GPS
+    await tester.pumpWidget(buildHarness(gmapLoc));
+    await tester.pumpAndSettle();
+    expect(find.text('Viharamahadevi Park'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

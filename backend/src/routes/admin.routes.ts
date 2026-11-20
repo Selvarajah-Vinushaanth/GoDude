@@ -75,11 +75,13 @@ adminRouter.get('/overview', async (_req: AuthenticatedRequest, res) => {
          FROM bookings
          GROUP BY service_type, status`
       ),
-      query<{ completed_lkr: string; verified_payments_lkr: string; refunded_lkr: string; cancelled_count: string }>(
+      query<{ completed_lkr: string; verified_payments_lkr: string; authorized_hold_lkr: string; refunded_lkr: string; voided_count: string; cancelled_count: string }>(
         `SELECT
            (SELECT COALESCE(SUM(total_paid_lkr) FILTER (WHERE status IN ('Completed', 'Delivered')), 0)::text FROM bookings) AS completed_lkr,
-           (SELECT COALESCE(SUM(amount_lkr) FILTER (WHERE status = 'verified'), 0)::text FROM payment_transactions) AS verified_payments_lkr,
+           (SELECT COALESCE(SUM(amount_lkr) FILTER (WHERE status IN ('verified', 'captured')), 0)::text FROM payment_transactions) AS verified_payments_lkr,
+           (SELECT COALESCE(SUM(COALESCE(authorized_amount_lkr, amount_lkr)) FILTER (WHERE status = 'authorized'), 0)::text FROM payment_transactions) AS authorized_hold_lkr,
            (SELECT COALESCE(SUM(CASE WHEN refund_amount_lkr > 0 THEN refund_amount_lkr WHEN status = 'refunded' THEN amount_lkr ELSE 0 END), 0)::text FROM payment_transactions) AS refunded_lkr,
+           (SELECT COUNT(*) FILTER (WHERE status = 'voided')::text FROM payment_transactions) AS voided_count,
            (SELECT COUNT(*) FILTER (WHERE status = 'Cancelled')::text FROM bookings) AS cancelled_count`
       ),
       query<{ total_credited_lkr: string; total_withdrawn_lkr: string; total_donated_lkr: string }>(
@@ -172,7 +174,9 @@ adminRouter.get('/overview', async (_req: AuthenticatedRequest, res) => {
         revenue: {
           completedRevenueLKR: Number(revenueAgg.rows[0]?.completed_lkr ?? 0),
           verifiedPaymentsLKR: Number(revenueAgg.rows[0]?.verified_payments_lkr ?? 0),
+          authorizedHoldLKR: Number(revenueAgg.rows[0]?.authorized_hold_lkr ?? 0),
           refundedVolumeLKR: Number(revenueAgg.rows[0]?.refunded_lkr ?? 0),
+          voidedCount: Number(revenueAgg.rows[0]?.voided_count ?? 0),
           cancelledCount: Number(revenueAgg.rows[0]?.cancelled_count ?? 0),
         },
         savings: {

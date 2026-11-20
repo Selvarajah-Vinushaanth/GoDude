@@ -211,6 +211,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
       });
 
       _connectSocket();
+      await _hydrateCustomSelectedLocation();
       unawaited(_detectLiveGps(silent: true));
     } catch (e) {
       if (e is ApiException && (e.statusCode == 401 || e.statusCode == 403)) {
@@ -623,12 +624,41 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
     });
   }
 
+  Future<void> _hydrateCustomSelectedLocation() async {
+    final selectedId = _profile?.selectedLocationId ?? '';
+    if (selectedId.isEmpty ||
+        _locations.any((l) => l.id == selectedId)) {
+      return;
+    }
+    final m = RegExp(r'^(?:gpin|pin)-(-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)$')
+        .firstMatch(selectedId);
+    if (m == null) return;
+    final lat = double.tryParse(m.group(1) ?? '');
+    final lng = double.tryParse(m.group(2) ?? '');
+    if (lat == null || lng == null) return;
+    try {
+      final resolved = await _apiClient.reverseGeocode(lat, lng);
+      if (!mounted) return;
+      setState(() {
+        if (!_locations.any((l) => l.id == resolved.id)) {
+          _locations.insert(0, resolved);
+        }
+        _profile?.selectedLocationId = resolved.id;
+      });
+    } catch (_) {}
+  }
+
   SriLankaLocation get _currentLocation {
     final selectedId = _profile?.selectedLocationId;
-    return _locations.firstWhere(
-      (l) => l.id == selectedId,
-      orElse: () => _locations.first,
-    );
+    if (selectedId != null && selectedId.isNotEmpty) {
+      final exact = _locations.where((l) => l.id == selectedId).firstOrNull;
+      if (exact != null) return exact;
+    }
+    final colomboDefault = _locations
+        .where((l) =>
+            l.id == 'loc-kollupitiya' || l.city.toLowerCase() == 'colombo')
+        .firstOrNull;
+    return colomboDefault ?? _locations.first;
   }
 
   SavingsLedgerSummary get _savingsSummary =>
@@ -856,7 +886,15 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
       setState(() {
         _upsertBooking(cancelled);
       });
-      _showToast('Booking $bookingId cancelled & marked for refund.');
+      final msg = switch (cancelled.paymentStatus) {
+        'Authorization Voided' =>
+          'Booking $bookingId cancelled & payment hold released.',
+        'Cancellation Fee Captured' =>
+          'Booking $bookingId cancelled (arrival fee captured; remaining hold released).',
+        'Cancelled (Unpaid)' => 'Booking $bookingId cancelled.',
+        _ => 'Booking $bookingId cancelled (${cancelled.paymentStatus}).',
+      };
+      _showToast(msg);
     } catch (e) {
       unawaited(_syncBookingsFromServer());
       _showToast(e.toString());

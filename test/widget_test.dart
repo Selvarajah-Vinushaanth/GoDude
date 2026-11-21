@@ -3746,6 +3746,32 @@ void _registerDriverFullScreenAndDropOffTests() {
     expect(find.text('GO OFFLINE'), findsOneWidget);
     expect(find.textContaining('0% commission'), findsNothing);
 
+    // Tap See Earnings Trends inside Trip Planner -> enters full-screen Trends sheet & hides bottom nav
+    await tester.tap(find.text('See Earnings Trends'));
+    await tester.pumpAndSettle();
+
+    expect(fullScreenStates.last, isTrue);
+    expect(find.text('Earnings Trends'), findsOneWidget);
+    expect(find.text('Hourly trends'), findsOneWidget);
+    expect(find.text('See charts'), findsOneWidget);
+
+    // Toggle See charts pill -> smoothly expands trends sheet & reveals Busiest Hours breakdown
+    await tester.tap(find.text('See charts'));
+    await tester.pumpAndSettle();
+    expect(find.text('See map'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.textContaining('Busiest Hours'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.textContaining('Busiest Hours'), findsOneWidget);
+
+    // Return to Trip Planner -> re-open Driving Time
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.format_list_bulleted_rounded));
+    await tester.pumpAndSettle();
+
     // Open Driving time screen and verify 12-hour & 6-hour policy cards
     await tester.tap(find.text('See driving time'));
     await tester.pumpAndSettle();

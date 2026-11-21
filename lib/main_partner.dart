@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
 
@@ -40,6 +41,13 @@ class GoDudePartnerApp extends StatelessWidget {
         return MaterialApp(
           title: 'GO dUDe Partner – Driver & Restaurant Console',
           debugShowCheckedModeBanner: false,
+          scrollBehavior: const MaterialScrollBehavior().copyWith(
+            dragDevices: {
+              PointerDeviceKind.touch,
+              PointerDeviceKind.mouse,
+              PointerDeviceKind.trackpad,
+            },
+          ),
           theme: AppTheme.lightTheme,
           darkTheme: AppTheme.darkTheme,
           themeMode: ThemeController.instance.mode,
@@ -436,9 +444,7 @@ class _PartnerRootShellState extends State<PartnerRootShell>
       );
     }
 
-    final hidePartnerBottomNav = _canAccessDriver &&
-        _activeTab == PartnerTab.driverHome &&
-        _driverFullScreenOnline;
+    final hidePartnerBottomNav = _canAccessDriver && _driverFullScreenOnline;
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,

@@ -127,11 +127,12 @@ class _DriverModeViewState extends State<DriverModeView> {
   bool? _lastReportedFullScreen;
 
   void _syncFullScreenCallback() {
-    final isFullScreen = widget.profile.driverProfile != null &&
-        _isOnline &&
-        (widget.profile.driverProfile?.isApprovedForWork ?? false) &&
-        _driverSubTab == 'dashboard' &&
-        !_onlineSummaryMode;
+    final isApproved = widget.profile.driverProfile?.isApprovedForWork ?? false;
+    final isOnlineFullScreen =
+        _isOnline && isApproved && _driverSubTab == 'dashboard' && !_onlineSummaryMode;
+    final isTrendsOverlay = _driverSubTab == 'earnings_trends';
+    final isFullScreen =
+        widget.profile.driverProfile != null && (isOnlineFullScreen || isTrendsOverlay);
     if (_lastReportedFullScreen == isFullScreen) return;
     _lastReportedFullScreen = isFullScreen;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -143,11 +144,14 @@ class _DriverModeViewState extends State<DriverModeView> {
 
   void _returnToDrivingMap() {
     setState(() {
-      _driverSubTab = 'dashboard';
+      _driverSubTab = widget.controlledSubTab ?? 'dashboard';
       _onlineSummaryMode = false;
+      _onlineSheetExpanded = false;
     });
     _syncFullScreenCallback();
-    widget.onTabChangeRequested?.call('home');
+    if (_driverSubTab == 'dashboard') {
+      widget.onTabChangeRequested?.call('home');
+    }
   }
 
   @override
@@ -3493,7 +3497,8 @@ class _DriverModeViewState extends State<DriverModeView> {
 
   void _toggleOnlineSheetExtent() {
     if (!_onlineSheetController.isAttached) return;
-    final target = _onlineSheetExpanded ? 0.14 : 0.62;
+    final currentlyExpanded = _onlineSheetController.size > 0.28;
+    final target = currentlyExpanded ? 0.14 : 0.62;
     unawaited(
       _onlineSheetController.animateTo(
         target,

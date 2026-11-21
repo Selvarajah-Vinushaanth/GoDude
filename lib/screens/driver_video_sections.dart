@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../components/visual_assets.dart';
@@ -613,6 +614,30 @@ class DriverEarningsTrendsView extends StatefulWidget {
 
 class _DriverEarningsTrendsViewState extends State<DriverEarningsTrendsView> {
   int? _selectedHour;
+  final DraggableScrollableController _sheetCtrl =
+      DraggableScrollableController();
+  final ScrollController _chartHScroll = ScrollController();
+  bool _sheetExpanded = false;
+
+  @override
+  void dispose() {
+    _sheetCtrl.dispose();
+    _chartHScroll.dispose();
+    super.dispose();
+  }
+
+  void _toggleChartsSheet() {
+    if (!_sheetCtrl.isAttached) return;
+    final target = _sheetExpanded ? 0.48 : 0.90;
+    unawaited(
+      _sheetCtrl.animateTo(
+        target,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      ),
+    );
+    widget.onRefresh();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -640,277 +665,399 @@ class _DriverEarningsTrendsViewState extends State<DriverEarningsTrendsView> {
       },
     );
 
+    final topPeakRows = trends
+        .where((r) => ((r['tripsCount'] as num?)?.toInt() ?? 0) > 0)
+        .toList()
+      ..sort(
+        (a, b) => ((b['tripsCount'] as num?)?.toInt() ?? 0)
+            .compareTo((a['tripsCount'] as num?)?.toInt() ?? 0),
+      );
+
     return Scaffold(
       backgroundColor: AppTheme.cardSurface(context),
-      body: Column(
+      body: Stack(
         children: [
-          // Upper Interactive Map with Back + "See charts" pill
-          Expanded(
-            flex: 5,
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: LiveRouteMap(
-                    height: double.infinity,
-                    borderRadius: 0,
-                    showOverlays: false,
-                    showZoomControls: false,
-                    origin: widget.mapCenter,
-                    demandZones: widget.demandZones,
-                    vehicleType: widget.vehicleType,
-                    distanceKm: 0,
-                    etaMins: 0,
-                    isFlexibleMode: true,
-                  ),
-                ),
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: SafeArea(
-                    bottom: false,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Material(
-                            color: Colors.white,
-                            elevation: 4,
-                            shape: const CircleBorder(),
-                            child: IconButton(
-                              onPressed: widget.onBack,
-                              icon: const Icon(Icons.arrow_back_rounded,
-                                  color: AppTheme.slate900),
-                            ),
-                          ),
-                          Material(
-                            color: Colors.white,
-                            elevation: 4,
-                            shape: const StadiumBorder(),
-                            child: InkWell(
-                              onTap: widget.onRefresh,
-                              customBorder: const StadiumBorder(),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 14, vertical: 9),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: const [
-                                    Icon(Icons.bar_chart_rounded,
-                                        size: 16, color: AppTheme.slate900),
-                                    SizedBox(width: 6),
-                                    Text(
-                                      'See charts',
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w800,
-                                        color: AppTheme.slate900,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+          // 1. Full Interactive Demand Map Background
+          Positioned.fill(
+            child: LiveRouteMap(
+              height: double.infinity,
+              borderRadius: 0,
+              showOverlays: false,
+              showZoomControls: false,
+              origin: widget.mapCenter,
+              demandZones: widget.demandZones,
+              vehicleType: widget.vehicleType,
+              distanceKm: 0,
+              etaMins: 0,
+              isFlexibleMode: true,
             ),
           ),
 
-          // Lower Bottom Sheet Card: Earnings Trends & 24h Hourly Chart
-          Expanded(
-            flex: 5,
-            child: Container(
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: AppTheme.cardSurface(context),
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(24)),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x22000000),
-                    blurRadius: 16,
-                    offset: Offset(0, -4),
-                  ),
-                ],
-              ),
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: AppTheme.subtleBorder(context),
-                        borderRadius: BorderRadius.circular(4),
+          // 2. Top Floating Back Button + "See charts" / "See map" Toggle Pill
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Material(
+                      color: Colors.white,
+                      elevation: 4,
+                      shape: const CircleBorder(),
+                      child: IconButton(
+                        onPressed: widget.onBack,
+                        icon: const Icon(Icons.arrow_back_rounded,
+                            color: AppTheme.slate900),
                       ),
                     ),
+                    Material(
+                      color: Colors.white,
+                      elevation: 4,
+                      shape: const StadiumBorder(),
+                      child: InkWell(
+                        onTap: _toggleChartsSheet,
+                        customBorder: const StadiumBorder(),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 9),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                _sheetExpanded
+                                    ? Icons.map_outlined
+                                    : Icons.bar_chart_rounded,
+                                size: 16,
+                                color: AppTheme.slate900,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                _sheetExpanded ? 'See map' : 'See charts',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppTheme.slate900,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+
+          // 3. Draggable, Vertically Scrollable Trends Sheet + Horizontally Scrollable Hourly Chart
+          NotificationListener<DraggableScrollableNotification>(
+            onNotification: (n) {
+              final next = n.extent > 0.68;
+              if (next != _sheetExpanded && mounted) {
+                setState(() => _sheetExpanded = next);
+              }
+              return false;
+            },
+            child: DraggableScrollableSheet(
+              controller: _sheetCtrl,
+              initialChildSize: 0.48,
+              minChildSize: 0.32,
+              maxChildSize: 0.90,
+              snap: true,
+              snapSizes: const [0.48, 0.90],
+              builder: (ctx, scrollController) {
+                return Container(
+                  decoration: BoxDecoration(
+                    color: AppTheme.cardSurface(ctx),
+                    borderRadius:
+                        const BorderRadius.vertical(top: Radius.circular(24)),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x28000000),
+                        blurRadius: 18,
+                        offset: Offset(0, -4),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.center,
+                  child: ScrollConfiguration(
+                    behavior: ScrollConfiguration.of(ctx).copyWith(
+                      dragDevices: {
+                        PointerDeviceKind.touch,
+                        PointerDeviceKind.mouse,
+                        PointerDeviceKind.trackpad,
+                      },
+                    ),
+                    child: ListView(
+                      controller: scrollController,
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(18, 10, 18, 96),
+                      children: [
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _toggleChartsSheet,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Center(
+                                child: Container(
+                                  width: 42,
+                                  height: 4.5,
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.subtleBorder(ctx),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                'Earnings Trends',
+                                style: TextStyle(
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w900,
+                                  color: AppTheme.primaryText(ctx),
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                widget.city,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.secondaryText(ctx),
+                                ),
+                              ),
+                              Text(
+                                'Showing delivery & ride demand trends · Drag sheet up for full details',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: AppTheme.mutedText(ctx),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Divider(height: 24),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              'Earnings Trends',
-                              style: TextStyle(
-                                fontSize: 19,
-                                fontWeight: FontWeight.w900,
-                                color: AppTheme.primaryText(context),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Hourly trends',
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppTheme.primaryText(ctx),
+                                    ),
+                                  ),
+                                  Text(
+                                    'Scroll chart sideways & tap bars for details',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: AppTheme.secondaryText(ctx),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              widget.city,
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.secondaryText(context),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFEF3C7),
+                                borderRadius: BorderRadius.circular(10),
                               ),
-                            ),
-                            Text(
-                              'Showing delivery & ride demand trends',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: AppTheme.mutedText(context),
+                              child: Text(
+                                '${activeRow['label']}: ${activeRow['tripsCount']} trips · Avg LKR ${formatLKR((activeRow['avgEarningsLKR'] as num?) ?? 0)}',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF92400E),
+                                ),
                               ),
                             ),
                           ],
                         ),
-                      ),
-                    ],
-                  ),
-                  const Divider(height: 24),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Hourly trends',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: AppTheme.primaryText(context),
-                            ),
-                          ),
-                          Text(
-                            'Click bars to view more info',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppTheme.secondaryText(context),
-                            ),
-                          ),
-                        ],
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFEF3C7),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          '${activeRow['label']}: ${activeRow['tripsCount']} trips · Avg LKR ${formatLKR((activeRow['avgEarningsLKR'] as num?) ?? 0)}',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF92400E),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  // 24-hour clickable bars
-                  SizedBox(
-                    height: 112,
-                    child: trends.isEmpty
-                        ? Center(
-                            child: Text(
-                              'No completed trip trend data yet for this region.',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                color: AppTheme.mutedText(context),
-                              ),
-                            ),
-                          )
-                        : Row(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: trends.map((r) {
-                              final hr = (r['hour'] as num?)?.toInt() ?? 0;
-                              final cnt =
-                                  (r['tripsCount'] as num?)?.toInt() ?? 0;
-                              final ratio = cnt > 0
-                                  ? (cnt / maxTrips).clamp(0.16, 1.0)
-                                  : 0.08;
-                              final isSelected = hr == activeHour;
-                              final isPeak = hr == peakHour && cnt > 0;
-                              return Expanded(
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: () =>
-                                      setState(() => _selectedHour = hr),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 1.5),
-                                    child: Container(
-                                      height: 86 * ratio,
-                                      decoration: BoxDecoration(
-                                        color: isSelected
-                                            ? const Color(0xFFF59E0B)
-                                            : isPeak
-                                                ? AppTheme.primaryBlue
-                                                : cnt > 0
-                                                    ? const Color(0xFF64748B)
-                                                    : AppTheme.subtleBorder(
-                                                        context),
-                                        borderRadius: BorderRadius.circular(3),
-                                      ),
+                        const SizedBox(height: 16),
+                        // Horizontally scrollable 24-hour clickable bar chart
+                        SizedBox(
+                          height: 142,
+                          child: trends.isEmpty
+                              ? Center(
+                                  child: Text(
+                                    'No completed trip trend data yet for this region.',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: AppTheme.mutedText(ctx),
+                                    ),
+                                  ),
+                                )
+                              : Scrollbar(
+                                  controller: _chartHScroll,
+                                  thumbVisibility: true,
+                                  child: SingleChildScrollView(
+                                    controller: _chartHScroll,
+                                    scrollDirection: Axis.horizontal,
+                                    physics:
+                                        const AlwaysScrollableScrollPhysics(),
+                                    padding: const EdgeInsets.only(bottom: 12),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
+                                      children: trends.map((r) {
+                                        final hr =
+                                            (r['hour'] as num?)?.toInt() ?? 0;
+                                        final cnt = (r['tripsCount'] as num?)
+                                                ?.toInt() ??
+                                            0;
+                                        final ratio = cnt > 0
+                                            ? (cnt / maxTrips).clamp(0.18, 1.0)
+                                            : 0.08;
+                                        final isSelected = hr == activeHour;
+                                        final isPeak =
+                                            hr == peakHour && cnt > 0;
+                                        final shortHr = hr == 0
+                                            ? '12a'
+                                            : hr == 12
+                                                ? '12p'
+                                                : hr < 12
+                                                    ? '${hr}a'
+                                                    : '${hr - 12}p';
+                                        return GestureDetector(
+                                          behavior: HitTestBehavior.opaque,
+                                          onTap: () =>
+                                              setState(() => _selectedHour = hr),
+                                          child: SizedBox(
+                                            width: 28,
+                                            child: Column(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.end,
+                                              children: [
+                                                Container(
+                                                  width: 18,
+                                                  height: 92 * ratio,
+                                                  decoration: BoxDecoration(
+                                                    color: isSelected
+                                                        ? const Color(
+                                                            0xFFF59E0B)
+                                                        : isPeak
+                                                            ? AppTheme
+                                                                .primaryBlue
+                                                            : cnt > 0
+                                                                ? const Color(
+                                                                    0xFF64748B)
+                                                                : AppTheme
+                                                                    .subtleBorder(
+                                                                        ctx),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            4),
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 6),
+                                                Text(
+                                                  shortHr,
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: isSelected
+                                                        ? FontWeight.w900
+                                                        : FontWeight.w600,
+                                                    color: isSelected
+                                                        ? AppTheme.primaryText(
+                                                            ctx)
+                                                        : AppTheme.mutedText(
+                                                            ctx),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        );
+                                      }).toList(),
                                     ),
                                   ),
                                 ),
-                              );
-                            }).toList(),
+                        ),
+                        const SizedBox(height: 18),
+                        Text(
+                          'Busiest Hours (${widget.city})',
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.primaryText(ctx),
                           ),
+                        ),
+                        const SizedBox(height: 8),
+                        if (topPeakRows.isEmpty)
+                          Text(
+                            'Complete more trips to unlock hourly peak breakdowns here.',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: AppTheme.mutedText(ctx),
+                            ),
+                          )
+                        else
+                          ...topPeakRows.take(5).map((r) {
+                            final cnt =
+                                (r['tripsCount'] as num?)?.toInt() ?? 0;
+                            final avgEarn =
+                                (r['avgEarningsLKR'] as num?)?.toInt() ?? 0;
+                            final hr = (r['hour'] as num?)?.toInt() ?? 0;
+                            final isSel = hr == activeHour;
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: isSel
+                                    ? const Color(0xFFFEF3C7)
+                                    : AppTheme.softSurface(ctx),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: isSel
+                                      ? const Color(0xFFF59E0B)
+                                      : AppTheme.subtleBorder(ctx),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    '${r['label']}',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppTheme.primaryText(ctx),
+                                    ),
+                                  ),
+                                  Text(
+                                    '$cnt trips · Avg LKR ${formatLKR(avgEarn)}',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTheme.secondaryText(ctx),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 6),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text('12 AM',
-                          style: TextStyle(
-                              fontSize: 10.5,
-                              color: AppTheme.mutedText(context))),
-                      Text('6 AM',
-                          style: TextStyle(
-                              fontSize: 10.5,
-                              color: AppTheme.mutedText(context))),
-                      Text('12 PM',
-                          style: TextStyle(
-                              fontSize: 10.5,
-                              color: AppTheme.mutedText(context))),
-                      Text('6 PM',
-                          style: TextStyle(
-                              fontSize: 10.5,
-                              color: AppTheme.mutedText(context))),
-                      Text('11 PM',
-                          style: TextStyle(
-                              fontSize: 10.5,
-                              color: AppTheme.mutedText(context))),
-                    ],
-                  ),
-                ],
-              ),
+                );
+              },
             ),
           ),
         ],

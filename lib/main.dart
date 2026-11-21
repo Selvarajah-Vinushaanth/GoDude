@@ -32,8 +32,9 @@ Future<void> main() async {
 
 class GoDudeApp extends StatelessWidget {
   final ApiClient? apiClient;
+  final LocationService? locationService;
 
-  const GoDudeApp({super.key, this.apiClient});
+  const GoDudeApp({super.key, this.apiClient, this.locationService});
 
   @override
   Widget build(BuildContext context) {
@@ -49,7 +50,10 @@ class GoDudeApp extends StatelessWidget {
           theme: AppTheme.lightTheme,
           darkTheme: AppTheme.darkTheme,
           themeMode: ThemeController.instance.mode,
-          home: GoDudeRootShell(apiClient: apiClient),
+          home: GoDudeRootShell(
+            apiClient: apiClient,
+            locationService: locationService,
+          ),
         );
       },
     );
@@ -58,17 +62,20 @@ class GoDudeApp extends StatelessWidget {
 
 class GoDudeRootShell extends StatefulWidget {
   final ApiClient? apiClient;
+  final LocationService? locationService;
 
-  const GoDudeRootShell({super.key, this.apiClient});
+  const GoDudeRootShell({super.key, this.apiClient, this.locationService});
 
   @override
   State<GoDudeRootShell> createState() => _GoDudeRootShellState();
 }
 
-class _GoDudeRootShellState extends State<GoDudeRootShell> {
+class _GoDudeRootShellState extends State<GoDudeRootShell>
+    with WidgetsBindingObserver {
   late final ApiClient _apiClient;
   final SocketService _socketService = SocketService();
-  final LocationService _locationService = LocationService();
+  late final LocationService _locationService;
+  StreamSubscription<GpsFix>? _homeLocationSub;
 
   bool _initializing = true;
   bool _authenticated = false;
@@ -104,11 +111,21 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
   PromotionalOffer? _appliedOffer;
   String? _toastMessage;
   Timer? _bookingSyncTimer;
+  Timer? _toastTimer;
+
+  // Bottom bar visibility & real-time home GPS state
+  bool _suppressBottomNav = false;
+  bool _hasManualHomeLocationOverride = false;
+  bool _isDetectingHomeGps = false;
+  GpsFixStatus _homeGpsStatus = GpsFixStatus.ok;
+  GpsFix? _lastGeocodedHomeFix;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _apiClient = widget.apiClient ?? ApiClient();
+    _locationService = widget.locationService ?? LocationService();
     _apiClient.onTokenRefreshed = (_) {
       if (mounted) _connectSocket();
     };
@@ -127,8 +144,20 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _authenticated) {
+      if (!_hasManualHomeLocationOverride) {
+        unawaited(_detectLiveGps(silent: true));
+      }
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _bookingSyncTimer?.cancel();
+    _toastTimer?.cancel();
+    unawaited(_homeLocationSub?.cancel());
     _socketService.disconnect();
     _locationService.stopLiveStream();
     super.dispose();
@@ -148,13 +177,13 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
       final boot = await _apiClient.fetchBootstrap();
       if (mounted) {
         setState(() {
-          _locations = boot.locations;
-          _vehicles = boot.vehicles;
-          _restaurants = boot.restaurants;
-          _foodItems = boot.foodItems;
-          _charities = boot.charities;
-          _offers = boot.offers;
-          _membershipPlans = boot.membershipPlans;
+          _locations = List<SriLankaLocation>.from(boot.locations);
+          _vehicles = List<VehicleOption>.from(boot.vehicles);
+          _restaurants = List<Restaurant>.from(boot.restaurants);
+          _foodItems = List<FoodItem>.from(boot.foodItems);
+          _charities = List<CharityOrganization>.from(boot.charities);
+          _offers = List<PromotionalOffer>.from(boot.offers);
+          _membershipPlans = List<BusinessMembershipPlan>.from(boot.membershipPlans);
           _savingsPct = boot.savingsPct;
         });
       }
@@ -187,14 +216,23 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
       final savings = results[2] as SavingsSummaryResponse;
 
       if (!mounted) return;
+      final selectedId = _profile?.selectedLocationId;
+      final currentSelected = (selectedId != null && selectedId.isNotEmpty)
+          ? _locations.where((l) => l.id == selectedId).firstOrNull
+          : null;
+      final nextLocs = List<SriLankaLocation>.from(boot.locations);
+      if (currentSelected != null &&
+          !nextLocs.any((l) => l.id == currentSelected.id)) {
+        nextLocs.insert(0, currentSelected);
+      }
       setState(() {
-        _locations = boot.locations;
-        _vehicles = boot.vehicles;
-        _restaurants = boot.restaurants;
-        _foodItems = boot.foodItems;
-        _charities = boot.charities;
-        _offers = boot.offers;
-        _membershipPlans = boot.membershipPlans;
+        _locations = nextLocs;
+        _vehicles = List<VehicleOption>.from(boot.vehicles);
+        _restaurants = List<Restaurant>.from(boot.restaurants);
+        _foodItems = List<FoodItem>.from(boot.foodItems);
+        _charities = List<CharityOrganization>.from(boot.charities);
+        _offers = List<PromotionalOffer>.from(boot.offers);
+        _membershipPlans = List<BusinessMembershipPlan>.from(boot.membershipPlans);
         _savingsPct = boot.savingsPct;
         if (_appliedOffer != null &&
             !_offers.any((o) => o.id == _appliedOffer!.id)) {
@@ -213,6 +251,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
       _connectSocket();
       await _hydrateCustomSelectedLocation();
       unawaited(_detectLiveGps(silent: true));
+      unawaited(_startHomeLiveLocationStream());
     } catch (e) {
       if (e is ApiException && (e.statusCode == 401 || e.statusCode == 403)) {
         await _apiClient.clearSession();
@@ -230,19 +269,97 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
     }
   }
 
-  Future<void> _detectLiveGps({bool silent = false}) async {
-    final fix = await _locationService.getCurrentFix();
-    if (fix == null) {
+  double _rawHaversineKm(double lat1, double lng1, double lat2, double lng2) {
+    const r = 6371.0;
+    final dLat = (lat2 - lat1) * math.pi / 180.0;
+    final dLng = (lng2 - lng1) * math.pi / 180.0;
+    final a =
+        math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(lat1 * math.pi / 180.0) *
+            math.cos(lat2 * math.pi / 180.0) *
+            math.sin(dLng / 2) *
+            math.sin(dLng / 2);
+    return r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+  }
+
+  Future<void> _startHomeLiveLocationStream() async {
+    await _homeLocationSub?.cancel();
+    _homeLocationSub = await _locationService.subscribeLiveFixes(
+      distanceFilterMeters: 35,
+      onStatusIssue: (status) {
+        if (mounted) {
+          setState(() => _homeGpsStatus = status);
+        }
+      },
+      onFix: (fix) {
+        if (!mounted || _hasManualHomeLocationOverride) return;
+        unawaited(_applyHomeGpsFix(fix, silent: true));
+      },
+    );
+  }
+
+  Future<void> _detectLiveGps({
+    bool silent = false,
+    bool forceOverride = false,
+  }) async {
+    if (forceOverride && mounted) {
+      setState(() {
+        _hasManualHomeLocationOverride = false;
+        _isDetectingHomeGps = true;
+      });
+    } else if (mounted) {
+      setState(() => _isDetectingHomeGps = true);
+    }
+
+    final res = await _locationService.getCurrentFixDetailed();
+    if (!mounted) return;
+
+    setState(() {
+      _isDetectingHomeGps = false;
+      _homeGpsStatus = res.status;
+    });
+
+    if (!res.isOk || res.fix == null) {
       if (!silent) {
-        _showToast(
-          'GPS unavailable on this device. Please select your Sri Lankan city.',
-        );
+        if (res.status == GpsFixStatus.permissionDeniedForever) {
+          _showToast(
+            'Location permission denied. Opening App Settings or pick manually.',
+          );
+          unawaited(_locationService.openAppSettings());
+        } else if (res.status == GpsFixStatus.serviceDisabled) {
+          _showToast(
+            'GPS is turned off. Enable Location Services or pick your location manually.',
+          );
+          unawaited(_locationService.openLocationSettings());
+        } else {
+          _showToast(
+            res.errorMessage ??
+                'GPS unavailable on this device. Search your location manually.',
+          );
+        }
       }
       return;
     }
 
-    // Ignore coarse IP-based estimates (>2.5 km accuracy) on auto-detect so
-    // desktop ISP routing in Colombo doesn't override Jaffna/Kandy/Galle picks.
+    if (_hasManualHomeLocationOverride && !forceOverride) return;
+
+    await _applyHomeGpsFix(
+      res.fix!,
+      silent: silent,
+      forceOverride: forceOverride,
+    );
+
+    if (forceOverride && _homeLocationSub == null) {
+      unawaited(_startHomeLiveLocationStream());
+    }
+  }
+
+  Future<void> _applyHomeGpsFix(
+    GpsFix fix, {
+    required bool silent,
+    bool forceOverride = false,
+  }) async {
+    if (_hasManualHomeLocationOverride && !forceOverride) return;
     if (silent && fix.accuracyM > 2500) return;
 
     const minLat = 5.8, maxLat = 9.95, minLng = 79.4, maxLng = 82.1;
@@ -258,48 +375,55 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
       return;
     }
 
-    if (_locations.isEmpty || !mounted) return;
+    // Throttle redundant reverse-geocode calls during continuous walking/driving
+    if (_lastGeocodedHomeFix != null && !forceOverride) {
+      final movedKm = _rawHaversineKm(
+        _lastGeocodedHomeFix!.lat,
+        _lastGeocodedHomeFix!.lng,
+        fix.lat,
+        fix.lng,
+      );
+      if (movedKm < 0.08) return;
+    }
+    _lastGeocodedHomeFix = fix;
+
+    if (!mounted) return;
     try {
       final geo = await _apiClient.reverseGeocode(fix.lat, fix.lng);
-      if (mounted) {
-        setState(() {
-          final existingIdx = _locations.indexWhere((l) => l.id == geo.id);
-          if (existingIdx >= 0) {
-            _locations[existingIdx] = geo;
-          } else {
-            _locations.insert(0, geo);
-          }
-          _profile?.selectedLocationId = geo.id;
-        });
-        if (!silent) {
-          _showToast('Live GPS matched: ${geo.name}');
+      if (!mounted || (_hasManualHomeLocationOverride && !forceOverride)) {
+        return;
+      }
+      setState(() {
+        _homeGpsStatus = GpsFixStatus.ok;
+        final nextLocs = List<SriLankaLocation>.from(_locations);
+        final existingIdx = nextLocs.indexWhere((l) => l.id == geo.id);
+        if (existingIdx >= 0) {
+          nextLocs[existingIdx] = geo;
+        } else {
+          nextLocs.insert(0, geo);
         }
+        _locations = nextLocs;
+        _profile?.selectedLocationId = geo.id;
+      });
+      if (!silent) {
+        _showToast('Live GPS matched: ${geo.name}');
+      }
+      if (_profile != null) {
         unawaited(
           _apiClient
               .updateProfile(selectedLocationId: geo.id)
               .catchError((_) => _profile!),
         );
-        return;
       }
+      return;
     } catch (_) {}
 
-    double rawHaversineKm(double lat1, double lng1, double lat2, double lng2) {
-      const r = 6371.0;
-      final dLat = (lat2 - lat1) * math.pi / 180.0;
-      final dLng = (lng2 - lng1) * math.pi / 180.0;
-      final a =
-          math.sin(dLat / 2) * math.sin(dLat / 2) +
-          math.cos(lat1 * math.pi / 180.0) *
-              math.cos(lat2 * math.pi / 180.0) *
-              math.sin(dLng / 2) *
-              math.sin(dLng / 2);
-      return r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
-    }
+    if (_locations.isEmpty) return;
 
     SriLankaLocation nearest = _locations.first;
     double bestKm = double.infinity;
     for (final loc in _locations) {
-      final km = rawHaversineKm(fix.lat, fix.lng, loc.lat, loc.lng);
+      final km = _rawHaversineKm(fix.lat, fix.lng, loc.lat, loc.lng);
       if (km < bestKm) {
         bestKm = km;
         nearest = loc;
@@ -317,11 +441,13 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
     setState(() {
       _profile?.selectedLocationId = nearest.id;
     });
-    unawaited(
-      _apiClient
-          .updateProfile(selectedLocationId: nearest.id)
-          .catchError((_) => _profile!),
-    );
+    if (_profile != null) {
+      unawaited(
+        _apiClient
+            .updateProfile(selectedLocationId: nearest.id)
+            .catchError((_) => _profile!),
+      );
+    }
   }
 
   void _connectSocket() {
@@ -551,14 +677,23 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
     try {
       final boot = await _apiClient.fetchBootstrap();
       if (!mounted) return;
+      final selectedId = _profile?.selectedLocationId;
+      final currentSelected = (selectedId != null && selectedId.isNotEmpty)
+          ? _locations.where((l) => l.id == selectedId).firstOrNull
+          : null;
+      final nextLocs = List<SriLankaLocation>.from(boot.locations);
+      if (currentSelected != null &&
+          !nextLocs.any((l) => l.id == currentSelected.id)) {
+        nextLocs.insert(0, currentSelected);
+      }
       setState(() {
-        _locations = boot.locations;
-        _vehicles = boot.vehicles;
-        _restaurants = boot.restaurants;
-        _foodItems = boot.foodItems;
-        _charities = boot.charities;
-        _offers = boot.offers;
-        _membershipPlans = boot.membershipPlans;
+        _locations = nextLocs;
+        _vehicles = List<VehicleOption>.from(boot.vehicles);
+        _restaurants = List<Restaurant>.from(boot.restaurants);
+        _foodItems = List<FoodItem>.from(boot.foodItems);
+        _charities = List<CharityOrganization>.from(boot.charities);
+        _offers = List<PromotionalOffer>.from(boot.offers);
+        _membershipPlans = List<BusinessMembershipPlan>.from(boot.membershipPlans);
         _savingsPct = boot.savingsPct;
       });
     } catch (_) {}
@@ -616,8 +751,9 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
   }
 
   void _showToast(String msg) {
+    _toastTimer?.cancel();
     setState(() => _toastMessage = msg);
-    Future.delayed(const Duration(seconds: 4), () {
+    _toastTimer = Timer(const Duration(seconds: 4), () {
       if (mounted && _toastMessage == msg) {
         setState(() => _toastMessage = null);
       }
@@ -683,6 +819,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
     bool? isParcel,
   }) {
     setState(() {
+      _suppressBottomNav = false;
       _activeTab = MainTab.home;
       if (service == ActiveServiceView.foods) {
         _foodSearchSeed = foodQuery ?? '';
@@ -698,6 +835,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
 
   void _handleNavigateMainTab(MainTab tab) {
     setState(() {
+      _suppressBottomNav = false;
       _activeService = ActiveServiceView.none;
       _activeTab = tab;
     });
@@ -1182,40 +1320,41 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
             child: _renderActiveScreen(),
           ),
         ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          child: GlassFloatingNavBar(
-            currentIndex: currentTabIndex,
-            onTap: (idx) => _handleNavigateMainTab(MainTab.values[idx]),
-            items: [
-              GlassNavDestination(
-                label: l10n.tr('nav_home'),
-                icon: Icons.home_rounded,
-                activeColor: activeNavColor,
-              ),
-              GlassNavDestination(
-                label: _activeBookings.isEmpty
-                    ? l10n.tr('nav_activity')
-                    : '${l10n.tr('nav_activity')} (${_activeBookings.length})',
-                icon: Icons.receipt_long_rounded,
-                activeColor: AppTheme.primaryBlue,
-                badgeCount: _activeBookings.length,
-              ),
-              GlassNavDestination(
-                label: l10n.tr('nav_offers'),
-                icon: Icons.local_offer_rounded,
-                activeColor: AppTheme.savingsOrange,
-              ),
-              GlassNavDestination(
-                label: l10n.tr('nav_profile'),
-                icon: Icons.person_rounded,
-                activeColor: AppTheme.primaryBlue,
-              ),
-            ],
+      if (!_suppressBottomNav)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: GlassFloatingNavBar(
+              currentIndex: currentTabIndex,
+              onTap: (idx) => _handleNavigateMainTab(MainTab.values[idx]),
+              items: [
+                GlassNavDestination(
+                  label: l10n.tr('nav_home'),
+                  icon: Icons.home_rounded,
+                  activeColor: activeNavColor,
+                ),
+                GlassNavDestination(
+                  label: _activeBookings.isEmpty
+                      ? l10n.tr('nav_activity')
+                      : '${l10n.tr('nav_activity')} (${_activeBookings.length})',
+                  icon: Icons.receipt_long_rounded,
+                  activeColor: AppTheme.primaryBlue,
+                  badgeCount: _activeBookings.length,
+                ),
+                GlassNavDestination(
+                  label: l10n.tr('nav_offers'),
+                  icon: Icons.local_offer_rounded,
+                  activeColor: AppTheme.savingsOrange,
+                ),
+                GlassNavDestination(
+                  label: l10n.tr('nav_profile'),
+                  icon: Icons.person_rounded,
+                  activeColor: AppTheme.primaryBlue,
+                ),
+              ],
+            ),
           ),
-        ),
       ],
     );
   }
@@ -1243,8 +1382,15 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
         onClearCart: () => setState(() => _cart.clear()),
         onApplyOffer: (off) => setState(() => _appliedOffer = off),
         onPlaceFoodOrder: _handlePlaceFoodOrder,
-        onBackHome: () =>
-            setState(() => _activeService = ActiveServiceView.none),
+        onModalVisibilityChanged: (hidden) {
+          if (mounted && _suppressBottomNav != hidden) {
+            setState(() => _suppressBottomNav = hidden);
+          }
+        },
+        onBackHome: () => setState(() {
+          _suppressBottomNav = false;
+          _activeService = ActiveServiceView.none;
+        }),
         onGoToActivity: () => _handleNavigateMainTab(MainTab.activity),
         savingsPct: _savingsPct,
       );
@@ -1268,14 +1414,21 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
         recentBookings: _bookings,
         initialRebookParcel: _rebookParcelSeed,
         savingsPct: _savingsPct,
+        onModalVisibilityChanged: (hidden) {
+          if (mounted && _suppressBottomNav != hidden) {
+            setState(() => _suppressBottomNav = hidden);
+          }
+        },
         onBookingCreated: (booking) {
           setState(() {
+            _suppressBottomNav = false;
             _rebookParcelSeed = null;
             _upsertBooking(booking);
           });
           _showToast('${booking.serviceType} ${booking.id} dispatched!');
         },
         onBackHome: () => setState(() {
+          _suppressBottomNav = false;
           _rebookParcelSeed = null;
           _activeService = ActiveServiceView.none;
         }),
@@ -1323,27 +1476,37 @@ class _GoDudeRootShellState extends State<GoDudeRootShell> {
           currentLocation: _currentLocation,
           locations: _locations,
           apiClient: _apiClient,
+          isManualLocation: _hasManualHomeLocationOverride,
+          gpsStatus: _homeGpsStatus,
+          isDetectingGps: _isDetectingHomeGps,
           onSelectLocation: (locId) async {
-            setState(() => _profile!.selectedLocationId = locId);
+            setState(() {
+              _hasManualHomeLocationOverride = true;
+              _profile!.selectedLocationId = locId;
+            });
             await _apiClient
                 .updateProfile(selectedLocationId: locId)
                 .catchError((_) => _profile!);
           },
           onSelectSearchedLocation: (loc) async {
             setState(() {
-              final existingIdx = _locations.indexWhere((l) => l.id == loc.id);
+              _hasManualHomeLocationOverride = true;
+              final nextLocs = List<SriLankaLocation>.from(_locations);
+              final existingIdx = nextLocs.indexWhere((l) => l.id == loc.id);
               if (existingIdx >= 0) {
-                _locations[existingIdx] = loc;
+                nextLocs[existingIdx] = loc;
               } else {
-                _locations.insert(0, loc);
+                nextLocs.insert(0, loc);
               }
+              _locations = nextLocs;
               _profile!.selectedLocationId = loc.id;
             });
             await _apiClient
                 .updateProfile(selectedLocationId: loc.id)
                 .catchError((_) => _profile!);
           },
-          onDetectLiveGps: () => _detectLiveGps(silent: false),
+          onDetectLiveGps: () =>
+              _detectLiveGps(silent: false, forceOverride: true),
           restaurants: _restaurants,
           foodItems: _foodItems,
           activeBookings: _activeBookings,

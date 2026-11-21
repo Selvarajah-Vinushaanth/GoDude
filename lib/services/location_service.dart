@@ -56,14 +56,81 @@ class GpsFixResult {
 
 class LocationService {
   StreamSubscription<Position>? _sub;
+  StreamSubscription<Position>? _sharedSub;
+  StreamController<GpsFix>? _broadcastCtrl;
+  int _activeListeners = 0;
   GpsFix? _lastValidFix;
   DateTime? _lastValidFixAt;
+
+  GpsFix? get lastValidFix => _lastValidFix;
 
   bool get _isDesktopHost =>
       !kIsWeb && (Platform.isLinux || Platform.isWindows || Platform.isMacOS);
 
   bool get _isFlutterTest =>
       !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+
+  /// Opens a shared broadcast live GPS subscription that never cancels other
+  /// active screens (Home, Ride Booking, Driver Dashboard) listening concurrently.
+  Future<StreamSubscription<GpsFix>?> subscribeLiveFixes({
+    required void Function(GpsFix fix) onFix,
+    int distanceFilterMeters = 25,
+    void Function(GpsFixStatus status)? onStatusIssue,
+  }) async {
+    if (_isFlutterTest) return null;
+    final res = await getCurrentFixDetailed();
+    if (!res.isOk) {
+      onStatusIssue?.call(res.status);
+      if (res.status == GpsFixStatus.serviceDisabled ||
+          res.status == GpsFixStatus.permissionDenied ||
+          res.status == GpsFixStatus.permissionDeniedForever ||
+          res.status == GpsFixStatus.pluginUnavailable) {
+        return null;
+      }
+    } else if (res.fix != null) {
+      onFix(res.fix!);
+    }
+
+    _broadcastCtrl ??= StreamController<GpsFix>.broadcast();
+    _activeListeners++;
+    if (_sharedSub == null) {
+      try {
+        _sharedSub = Geolocator.getPositionStream(
+          locationSettings: LocationSettings(
+            accuracy: _isDesktopHost
+                ? LocationAccuracy.medium
+                : LocationAccuracy.high,
+            distanceFilter: distanceFilterMeters,
+          ),
+        ).listen((pos) {
+          final fix = GpsFix(
+            lat: pos.latitude,
+            lng: pos.longitude,
+            heading: pos.heading.isNaN ? 0 : pos.heading,
+            speedKmh: pos.speed.isNaN ? 0 : (pos.speed * 3.6).clamp(0, 180),
+            accuracyM: pos.accuracy.isNaN ? 20 : pos.accuracy,
+          );
+          if (!fix.isValidCoordinate) return;
+          if (fix.accuracyM <= 2500) {
+            _lastValidFix = fix;
+            _lastValidFixAt = DateTime.now();
+          }
+          _broadcastCtrl?.add(fix);
+        }, onError: (_) {});
+      } catch (_) {}
+    }
+
+    late final StreamSubscription<GpsFix> clientSub;
+    clientSub = _broadcastCtrl!.stream.listen(onFix);
+    return _ManagedFixSubscription(clientSub, () async {
+      await clientSub.cancel();
+      _activeListeners = (_activeListeners - 1).clamp(0, 1000);
+      if (_activeListeners == 0) {
+        await _sharedSub?.cancel();
+        _sharedSub = null;
+      }
+    });
+  }
 
   Future<bool> openLocationSettings() async {
     try {
@@ -208,7 +275,7 @@ class LocationService {
 
       Position? pos;
       try {
-        final lookupTimeout = Duration(seconds: _isDesktopHost ? 4 : 12);
+        final lookupTimeout = Duration(seconds: _isDesktopHost ? 4 : 10);
         pos = await Geolocator.getCurrentPosition(
           locationSettings: LocationSettings(
             accuracy: _isDesktopHost
@@ -227,20 +294,35 @@ class LocationService {
           errorMessage: 'Native GPS plugin is unavailable on this desktop session. Rebuild cleanly (`flutter clean && flutter run`) or use the Android Partner APK.',
         );
       } catch (_) {
-        try {
-          final lastKnown = await Geolocator.getLastKnownPosition()
-              .timeout(const Duration(seconds: 3));
-          if (lastKnown != null) {
-            final age = DateTime.now()
-                .toUtc()
-                .difference(lastKnown.timestamp.toUtc());
-            if (age <= const Duration(minutes: 5) &&
-                (lastKnown.accuracy.isNaN || lastKnown.accuracy <= 1000)) {
-              pos = lastKnown;
-            }
+        // Fallback to fused network/Wi-Fi medium accuracy if indoor GPS timed out
+        if (!_isDesktopHost) {
+          try {
+            pos = await Geolocator.getCurrentPosition(
+              locationSettings: const LocationSettings(
+                accuracy: LocationAccuracy.medium,
+                timeLimit: Duration(seconds: 6),
+              ),
+            ).timeout(const Duration(seconds: 6));
+          } catch (_) {
+            pos = null;
           }
-        } catch (_) {
-          pos = null;
+        }
+        if (pos == null) {
+          try {
+            final lastKnown = await Geolocator.getLastKnownPosition()
+                .timeout(const Duration(seconds: 3));
+            if (lastKnown != null) {
+              final age = DateTime.now()
+                  .toUtc()
+                  .difference(lastKnown.timestamp.toUtc());
+              if (age <= const Duration(minutes: 30) &&
+                  (lastKnown.accuracy.isNaN || lastKnown.accuracy <= 2500)) {
+                pos = lastKnown;
+              }
+            }
+          } catch (_) {
+            pos = null;
+          }
         }
       }
 
@@ -338,4 +420,36 @@ class LocationService {
     await _sub?.cancel();
     _sub = null;
   }
+}
+
+class _ManagedFixSubscription implements StreamSubscription<GpsFix> {
+  final StreamSubscription<GpsFix> _inner;
+  final Future<void> Function() _onCancel;
+
+  _ManagedFixSubscription(this._inner, this._onCancel);
+
+  @override
+  Future<void> cancel() => _onCancel();
+
+  @override
+  Future<E> asFuture<E>([E? futureValue]) => _inner.asFuture(futureValue);
+
+  @override
+  bool get isPaused => _inner.isPaused;
+
+  @override
+  void onData(void Function(GpsFix data)? handleData) =>
+      _inner.onData(handleData);
+
+  @override
+  void onDone(void Function()? handleDone) => _inner.onDone(handleDone);
+
+  @override
+  void onError(Function? handleError) => _inner.onError(handleError);
+
+  @override
+  void pause([Future<void>? resumeSignal]) => _inner.pause(resumeSignal);
+
+  @override
+  void resume() => _inner.resume();
 }

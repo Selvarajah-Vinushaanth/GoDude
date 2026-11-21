@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -112,13 +114,16 @@ class _FakeApiClient extends ApiClient {
   final bool authenticated;
   final String role;
   final List<Restaurant> restaurants;
+  final List<FoodItem> foodItems;
   int rideBookingCalls = 0;
   int parcelBookingCalls = 0;
+  int foodOrderCalls = 0;
 
   _FakeApiClient({
     this.authenticated = true,
     this.role = 'customer',
     this.restaurants = const [],
+    this.foodItems = const [],
   });
 
   @override
@@ -138,11 +143,93 @@ class _FakeApiClient extends ApiClient {
         locations: _testLocations,
         vehicles: _testVehicles,
         restaurants: restaurants,
-        foodItems: const [],
+        foodItems: foodItems,
         charities: const [],
         offers: _testOffers,
         membershipPlans: _testPlans,
       );
+
+  @override
+  Future<SriLankaLocation> reverseGeocode(double lat, double lng) async {
+    if ((lat - 7.29).abs() < 0.2) {
+      return SriLankaLocation(
+        id: 'gps-kandy-peradeniya',
+        name: 'Peradeniya Rd, Kandy',
+        area: 'Peradeniya',
+        city: 'Kandy',
+        address: 'Peradeniya Rd, Kandy 20000',
+        lat: lat,
+        lng: lng,
+      );
+    }
+    return SriLankaLocation(
+      id: 'gps-bambalapitiya',
+      name: 'Bambalapitiya Station',
+      area: 'Colombo 04',
+      city: 'Colombo',
+      address: 'Marine Dr, Bambalapitiya, Colombo 04',
+      lat: lat,
+      lng: lng,
+    );
+  }
+
+  @override
+  Future<List<SriLankaLocation>> searchLocations(String query) async {
+    final q = query.toLowerCase();
+    return _testLocations
+        .where((l) =>
+            l.name.toLowerCase().contains(q) ||
+            l.city.toLowerCase().contains(q) ||
+            l.address.toLowerCase().contains(q))
+        .toList();
+  }
+
+  @override
+  Future<CustomerProfile> updateProfile({
+    String? fullName,
+    String? email,
+    String? selectedLocationId,
+  }) async {
+    final base = await fetchProfile();
+    base.selectedLocationId = selectedLocationId ?? base.selectedLocationId;
+    return base;
+  }
+
+  @override
+  Future<ActivityBooking> placeFoodOrder({
+    required String restaurantId,
+    required String deliveryAddress,
+    double? deliveryLat,
+    double? deliveryLng,
+    required String paymentMethod,
+    String? promoCode,
+    String? idempotencyKey,
+    required List<CartItem> cartItems,
+  }) async {
+    foodOrderCalls++;
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    return ActivityBooking(
+      id: 'ORD-SHELL-$foodOrderCalls',
+      serviceType: 'Food Delivery',
+      bookingMode: 'food',
+      title: 'Order Placed',
+      subtitle: '${cartItems.length} items',
+      createdAt: 'Now',
+      status: 'Confirmed',
+      paymentMethod: paymentMethod,
+      paymentStatus: 'Paid',
+      pickupAddress: 'Restaurant',
+      destinationAddress: deliveryAddress,
+      subtotalLKR: 1200,
+      deliveryOrServiceFeeLKR: 150,
+      discountLKR: 0,
+      totalPaidLKR: 1350,
+      savingsEarnedLKR: 15,
+      etaMins: 25,
+      distanceKm: 2.0,
+      progressStep: 1,
+    );
+  }
 
   @override
   Future<CustomerProfile> fetchProfile() async => CustomerProfile(
@@ -2699,6 +2786,312 @@ void main() {
     await tester.pumpAndSettle();
     expect(parcelApi.parcelBookingCalls, 1);
   });
+
+  testWidgets(
+      'GoDudeApp hides GlassFloatingNavBar during Confirmation Screen so Confirm Booking is never obscured (Ride, Parcel & Food)',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    const rest = Restaurant(
+      id: 'rest-shell-1',
+      name: 'Colombo Kitchen',
+      tagline: 'Hot Sri Lankan Dishes',
+      city: 'Colombo',
+      address: 'Colombo 03',
+      lat: 6.9147,
+      lng: 79.8501,
+      rating: 4.9,
+      reviewCount: 40,
+      deliveryTimeMins: 20,
+      deliveryFeeLKR: 150,
+      distanceKm: 1.5,
+      isOpen: true,
+      cuisineTags: ['Rice'],
+      bannerColor: '#16A34A',
+      illustrationType: 'kottu',
+    );
+    const dish = FoodItem(
+      id: 'food-shell-1',
+      restaurantId: 'rest-shell-1',
+      name: 'Lamprais Special',
+      category: 'Rice',
+      description: 'Wrapped in banana leaf',
+      priceLKR: 1500,
+      largePriceDeltaLKR: 300,
+      prepTimeMins: 15,
+      calories: 700,
+      illustrationType: 'rice',
+      availableAddons: [],
+    );
+
+    final api = _FakeApiClient(
+      restaurants: const [rest],
+      foodItems: const [dish],
+    );
+    final loc = _FakeLocationService(
+      initialResult: const GpsFixResult(
+        fix: GpsFix(lat: 6.9147, lng: 79.8501, accuracyM: 12),
+        status: GpsFixStatus.ok,
+      ),
+    );
+    addTearDown(loc.disposeFake);
+
+    await tester.pumpWidget(GoDudeApp(apiClient: api, locationService: loc));
+    await tester.pumpAndSettle();
+    expect(find.byType(GlassFloatingNavBar), findsOneWidget);
+
+    // 1. Ride Booking inside full GoDudeApp shell
+    await tester.tap(find.text('Ride\nBooking').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Skip'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+        find.byKey(const ValueKey('pickdrop_review_booking_btn')));
+    await tester.tap(find.byKey(const ValueKey('pickdrop_review_booking_btn')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(GlassFloatingNavBar), findsNothing);
+    expect(find.byKey(const ValueKey('confirm_booking_submit_btn')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('confirm_screen_go_back_btn')),
+        findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('confirm_booking_submit_btn')));
+    await tester.pumpAndSettle();
+    expect(api.rideBookingCalls, 1);
+
+    // Close receipt & verify GlassFloatingNavBar reappears so we can return Home
+    await tester.tap(find.byIcon(Icons.close).last);
+    await tester.pumpAndSettle();
+    expect(find.byType(GlassFloatingNavBar), findsOneWidget);
+    await tester.tap(find.descendant(
+        of: find.byType(GlassFloatingNavBar), matching: find.text('Home')));
+    await tester.pumpAndSettle();
+
+    // 2. Parcel Delivery inside full GoDudeApp shell
+    await tester.tap(find.text('Pick &\nDrop').first);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Sender Name'), 'Kasun Silva');
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Sender Phone'), '0771112233');
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Recipient Name'), 'Amal Perera');
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Recipient Phone'), '0774445566');
+    await tester.pump();
+    await tester.ensureVisible(
+        find.byKey(const ValueKey('pickdrop_review_booking_btn')));
+    await tester.tap(find.byKey(const ValueKey('pickdrop_review_booking_btn')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(GlassFloatingNavBar), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('confirm_booking_submit_btn')));
+    await tester.pumpAndSettle();
+    expect(api.parcelBookingCalls, 1);
+
+    // Close receipt & return Home
+    await tester.tap(find.byIcon(Icons.close).last);
+    await tester.pumpAndSettle();
+    expect(find.byType(GlassFloatingNavBar), findsOneWidget);
+    await tester.tap(find.descendant(
+        of: find.byType(GlassFloatingNavBar), matching: find.text('Home')));
+    await tester.pumpAndSettle();
+
+    // 3. Food Delivery inside full GoDudeApp shell
+    await tester.tap(find.text('Food\nDelivery').first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.textContaining('From LKR').first);
+    await tester.tap(find.textContaining('From LKR').first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Customize').first);
+    await tester.tap(find.text('Customize').first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.textContaining('Add to Cart'));
+    await tester.tap(find.textContaining('Add to Cart'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('View Cart'));
+    await tester.pumpAndSettle();
+
+    // Even Checkout modal suppresses bottom bar so Review & Pay is unobstructed
+    expect(find.byType(GlassFloatingNavBar), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('food_checkout_review_btn')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(GlassFloatingNavBar), findsNothing);
+    expect(find.byKey(const ValueKey('confirm_booking_submit_btn')),
+        findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('confirm_booking_submit_btn')));
+    await tester.pumpAndSettle();
+    expect(api.foodOrderCalls, 1);
+  });
+
+  testWidgets(
+      'Real-time GPS auto-detects Home & Ride Booking pickup, streams movement updates, preserves manual picks, and handles permission denial',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final liveLoc = _FakeLocationService(
+      initialResult: const GpsFixResult(
+        fix: GpsFix(lat: 7.2931, lng: 80.6371, accuracyM: 15),
+        status: GpsFixStatus.ok,
+      ),
+    );
+    addTearDown(liveLoc.disposeFake);
+    final api = _FakeApiClient();
+
+    await tester.pumpWidget(GoDudeApp(apiClient: api, locationService: liveLoc));
+    await tester.pumpAndSettle();
+
+    // Home header displays auto-detected reverse-geocoded GPS address & Live GPS pill
+    expect(find.text('Peradeniya Rd, Kandy'), findsOneWidget);
+    expect(find.text('Live GPS'), findsOneWidget);
+
+    // Moving user updates Home location automatically via live stream
+    liveLoc.emitFix(const GpsFix(lat: 6.8935, lng: 79.8551, accuracyM: 12));
+    await tester.pumpAndSettle();
+    expect(find.text('Bambalapitiya Station'), findsOneWidget);
+
+    // User manually selects Kandy City Centre on Home -> subsequent stream updates must NOT overwrite it
+    await tester.tap(find.text('Bambalapitiya Station'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'Kandy');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kandy City Centre').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Kandy City Centre'), findsOneWidget);
+    expect(find.text('Manual · Use GPS'), findsOneWidget);
+
+    liveLoc.emitFix(const GpsFix(lat: 7.2931, lng: 80.6371, accuracyM: 12));
+    await tester.pumpAndSettle();
+    expect(find.text('Kandy City Centre'), findsOneWidget);
+
+    // Ride Booking Stage 1 auto-detects live GPS pickup and preserves manual pickup change
+    final rideLoc = _FakeLocationService(
+      initialResult: const GpsFixResult(
+        fix: GpsFix(lat: 7.2931, lng: 80.6371, accuracyM: 12),
+        status: GpsFixStatus.ok,
+      ),
+    );
+    addTearDown(rideLoc.disposeFake);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PickDropView(
+            key: const ValueKey('pickdrop-live-gps-test'),
+            initialMode: 'p2p',
+            initialIsParcel: false,
+            locations: _testLocations,
+            currentLocation: _testLocations.first,
+            vehicles: _testVehicles,
+            apiClient: api,
+            locationService: rideLoc,
+            onBookingCreated: (_) {},
+            onBackHome: () {},
+            onGoToActivity: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField).first).controller?.text,
+      'Peradeniya Rd, Kandy',
+    );
+
+    // Manually select Kollupitiya Junction for Pickup -> stream move must NOT overwrite it
+    await tester.tap(find.byType(TextField).first);
+    await tester.enterText(find.byType(TextField).first, 'Kollupitiya');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kollupitiya Junction').first);
+    await tester.pumpAndSettle();
+    rideLoc.emitFix(const GpsFix(lat: 6.8935, lng: 79.8551, accuracyM: 10));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField).first).controller?.text,
+      'Kollupitiya Junction',
+    );
+
+    // Denied GPS permission in PickDropView displays clear manual fallback
+    final deniedLoc = _FakeLocationService(
+      initialResult: const GpsFixResult(
+        status: GpsFixStatus.permissionDenied,
+        errorMessage: 'Permission denied',
+      ),
+    );
+    addTearDown(deniedLoc.disposeFake);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PickDropView(
+            key: const ValueKey('pickdrop-denied-gps-test'),
+            initialMode: 'p2p',
+            initialIsParcel: false,
+            locations: _testLocations,
+            currentLocation: _testLocations.first,
+            vehicles: _testVehicles,
+            apiClient: api,
+            locationService: deniedLoc,
+            onBookingCreated: (_) {},
+            onBackHome: () {},
+            onGoToActivity: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Retry GPS'), findsOneWidget);
+    expect(find.textContaining('Location permission denied'), findsOneWidget);
+  });
+}
+
+class _FakeLocationService extends LocationService {
+  GpsFixResult initialResult;
+  final StreamController<GpsFix> _ctrl = StreamController<GpsFix>.broadcast();
+
+  _FakeLocationService({required this.initialResult});
+
+  @override
+  Future<GpsFixResult> getCurrentFixDetailed() async => initialResult;
+
+  @override
+  Future<GpsFix?> getCurrentFix() async => initialResult.fix;
+
+  @override
+  Future<StreamSubscription<GpsFix>?> subscribeLiveFixes({
+    required void Function(GpsFix fix) onFix,
+    int distanceFilterMeters = 25,
+    void Function(GpsFixStatus status)? onStatusIssue,
+  }) async {
+    if (!initialResult.isOk) {
+      onStatusIssue?.call(initialResult.status);
+      return null;
+    }
+    return _ctrl.stream.listen(onFix);
+  }
+
+  void emitFix(GpsFix fix) {
+    initialResult = GpsFixResult(fix: fix, status: GpsFixStatus.ok);
+    _ctrl.add(fix);
+  }
+
+  Future<void> disposeFake() async {
+    await _ctrl.close();
+  }
 }
 
 class _UberDriverFakeApiClient extends _FakeApiClient {

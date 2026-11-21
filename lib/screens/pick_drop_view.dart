@@ -33,6 +33,7 @@ class PickDropView extends StatefulWidget {
   final ActivityBooking? initialRebookParcel;
   final List<ActivityBooking> recentBookings;
   final double savingsPct;
+  final ValueChanged<bool>? onModalVisibilityChanged;
   final ValueChanged<ActivityBooking> onBookingCreated;
   final VoidCallback onBackHome;
   final VoidCallback onGoToActivity;
@@ -52,6 +53,7 @@ class PickDropView extends StatefulWidget {
     this.initialRebookParcel,
     this.recentBookings = const [],
     this.savingsPct = 10.0,
+    this.onModalVisibilityChanged,
     required this.onBookingCreated,
     required this.onBackHome,
     required this.onGoToActivity,
@@ -144,9 +146,27 @@ class _PickDropViewState extends State<PickDropView> {
   bool _isEstimating = false;
   bool _isConfirmingPayment = false;
   bool _showBookingConfirmation = false;
+  bool _lastModalOpenNotified = false;
   String? _errorMsg;
   ActivityBooking? _completedBookingReceipt;
   String? _activeBookingIdempotencyKey;
+
+  // Real-time pickup GPS tracking state
+  StreamSubscription<GpsFix>? _pickupStreamSub;
+  bool _isDetectingPickupGps = false;
+  GpsFixStatus _pickupGpsStatus = GpsFixStatus.ok;
+  String? _pickupGpsNotice;
+  GpsFix? _lastGeocodedPickupFix;
+
+  void _syncModalVisibility() {
+    final open = _showBookingConfirmation || _completedBookingReceipt != null;
+    if (_lastModalOpenNotified != open) {
+      _lastModalOpenNotified = open;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onModalVisibilityChanged?.call(open);
+      });
+    }
+  }
 
   bool get _isAutomatedTest =>
       WidgetsBinding.instance.runtimeType.toString().contains('AutomatedTest');
@@ -199,11 +219,13 @@ class _PickDropViewState extends State<PickDropView> {
 
     unawaited(_loadRecentLocations());
     unawaited(_autoDetectInitialGpsPickup());
+    unawaited(_startPickupLiveStream());
     _refreshEstimateAndNearby();
   }
 
   @override
   void dispose() {
+    unawaited(_pickupStreamSub?.cancel());
     _inlineSearchDebounce?.cancel();
     _pickupFieldController.dispose();
     _stopFieldController.dispose();
@@ -258,12 +280,98 @@ class _PickDropViewState extends State<PickDropView> {
     }
   }
 
-  Future<void> _autoDetectInitialGpsPickup() async {
+  Future<void> _startPickupLiveStream() async {
     final locSvc = widget.locationService;
     if (locSvc == null) return;
-    final fix = await locSvc.getCurrentFix();
-    if (!mounted || fix == null || _hasManualOriginOverride) return;
-    if (fix.accuracyM > 2500) return;
+    await _pickupStreamSub?.cancel();
+    _pickupStreamSub = await locSvc.subscribeLiveFixes(
+      distanceFilterMeters: 25,
+      onStatusIssue: (status) {
+        if (mounted && status != GpsFixStatus.pluginUnavailable) {
+          setState(() => _pickupGpsStatus = status);
+        }
+      },
+      onFix: (fix) {
+        if (!mounted || _hasManualOriginOverride) return;
+        const minLat = 5.8, maxLat = 9.95, minLng = 79.4, maxLng = 82.1;
+        if (fix.lat < minLat ||
+            fix.lat > maxLat ||
+            fix.lng < minLng ||
+            fix.lng > maxLng) {
+          return;
+        }
+        if (fix.accuracyM > 2500) return;
+
+        // Avoid redundant geocodes when moving within 80m of last geocoded point
+        if (_lastGeocodedPickupFix != null &&
+            (_lastGeocodedPickupFix!.lat - fix.lat).abs() < 0.0007 &&
+            (_lastGeocodedPickupFix!.lng - fix.lng).abs() < 0.0007) {
+          return;
+        }
+        _lastGeocodedPickupFix = fix;
+
+        setState(() {
+          _pickupGpsStatus = GpsFixStatus.ok;
+          _pickupGpsNotice = null;
+          _gpsOriginOverride = fix.toCoord();
+          _customOriginLocation = null;
+          _syncPickupTextFromOrigin();
+        });
+        unawaited(_resolveGpsOrPinAddress(fix.lat, fix.lng, isPickup: true));
+        unawaited(_refreshEstimateAndNearby());
+      },
+    );
+  }
+
+  Future<void> _autoDetectInitialGpsPickup({bool forceManualReset = false}) async {
+    final locSvc = widget.locationService;
+    if (locSvc == null) return;
+    if (_hasManualOriginOverride && !forceManualReset) return;
+
+    if (mounted) {
+      setState(() {
+        if (forceManualReset) _hasManualOriginOverride = false;
+        _isDetectingPickupGps = true;
+      });
+    }
+
+    final res = await locSvc.getCurrentFixDetailed();
+    if (!mounted) return;
+
+    setState(() {
+      _isDetectingPickupGps = false;
+      _pickupGpsStatus = res.status;
+    });
+
+    if (!res.isOk || res.fix == null) {
+      if (mounted) {
+        setState(() {
+          if (res.status == GpsFixStatus.permissionDenied ||
+              res.status == GpsFixStatus.permissionDeniedForever) {
+            _pickupGpsNotice =
+                'Location permission denied. Search and enter your pickup location above or enable GPS.';
+          } else if (res.status == GpsFixStatus.serviceDisabled) {
+            _pickupGpsNotice =
+                'Device GPS is off. Turn on Location Services or enter your pickup address manually.';
+          } else if (forceManualReset) {
+            _pickupGpsNotice =
+                res.errorMessage ?? 'Unable to lock GPS. Enter pickup manually.';
+          }
+        });
+      }
+      if (forceManualReset) {
+        if (res.status == GpsFixStatus.permissionDeniedForever) {
+          unawaited(locSvc.openAppSettings());
+        } else if (res.status == GpsFixStatus.serviceDisabled) {
+          unawaited(locSvc.openLocationSettings());
+        }
+      }
+      return;
+    }
+
+    if (_hasManualOriginOverride && !forceManualReset) return;
+    final fix = res.fix!;
+    if (!forceManualReset && fix.accuracyM > 2500) return;
 
     const minLat = 5.8, maxLat = 9.95, minLng = 79.4, maxLng = 82.1;
     if (fix.lat < minLat ||
@@ -273,7 +381,11 @@ class _PickDropViewState extends State<PickDropView> {
       return;
     }
 
+    _lastGeocodedPickupFix = fix;
     setState(() {
+      _pickupGpsStatus = GpsFixStatus.ok;
+      _pickupGpsNotice = null;
+      _errorMsg = null;
       _gpsOriginOverride = fix.toCoord();
       _customOriginLocation = null;
       _syncPickupTextFromOrigin();
@@ -281,6 +393,9 @@ class _PickDropViewState extends State<PickDropView> {
     await _resolveGpsOrPinAddress(fix.lat, fix.lng, isPickup: true);
     if (mounted) {
       unawaited(_refreshEstimateAndNearby());
+    }
+    if (forceManualReset && _pickupStreamSub == null) {
+      unawaited(_startPickupLiveStream());
     }
   }
 
@@ -365,7 +480,7 @@ class _PickDropViewState extends State<PickDropView> {
             );
       return SriLankaLocation(
         id: 'gps-current',
-        name: 'Your Location (${base.name})',
+        name: 'Current GPS Location',
         area: base.area,
         city: base.city,
         address:
@@ -601,23 +716,10 @@ class _PickDropViewState extends State<PickDropView> {
   }
 
   Future<void> _useCurrentGps() async {
-    final locSvc = widget.locationService;
-    if (locSvc == null) return;
-    final fix = await locSvc.getCurrentFix();
-    if (fix == null) {
-      setState(() => _errorMsg =
-          'GPS permission or device location unavailable. Please enable GPS.');
-      return;
+    await _autoDetectInitialGpsPickup(forceManualReset: true);
+    if (_pickupGpsNotice != null && mounted) {
+      setState(() => _errorMsg = _pickupGpsNotice);
     }
-    setState(() {
-      _hasManualOriginOverride = true;
-      _gpsOriginOverride = fix.toCoord();
-      _customOriginLocation = null;
-      _errorMsg = null;
-      _syncPickupTextFromOrigin();
-    });
-    await _resolveGpsOrPinAddress(fix.lat, fix.lng, isPickup: true);
-    await _refreshEstimateAndNearby();
   }
 
   Future<void> _resolveGpsOrPinAddress(
@@ -1981,6 +2083,7 @@ class _PickDropViewState extends State<PickDropView> {
 
   @override
   Widget build(BuildContext context) {
+    _syncModalVisibility();
     if (_showLocationStep && _bookingMode == 'p2p' && !_isParcel) {
       return _buildPickMeLocationStep(context);
     }
@@ -2319,6 +2422,82 @@ class _PickDropViewState extends State<PickDropView> {
               ],
             ),
           ),
+
+          if (_pickupGpsNotice != null || _isDetectingPickupGps)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              color: _isDetectingPickupGps
+                  ? const Color(0xFFEFF6FF)
+                  : const Color(0xFFFFFBEB),
+              child: Row(
+                children: [
+                  if (_isDetectingPickupGps)
+                    const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  else
+                    const Icon(Icons.location_off_rounded,
+                        size: 16, color: Color(0xFFB45309)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _isDetectingPickupGps
+                          ? 'Detecting your current GPS location...'
+                          : _pickupGpsNotice!,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: _isDetectingPickupGps
+                            ? AppTheme.primaryBlue
+                            : const Color(0xFF92400E),
+                      ),
+                    ),
+                  ),
+                  if (!_isDetectingPickupGps) ...[
+                    if (_pickupGpsStatus ==
+                            GpsFixStatus.permissionDeniedForever ||
+                        _pickupGpsStatus == GpsFixStatus.serviceDisabled)
+                      TextButton(
+                        onPressed: () {
+                          if (_pickupGpsStatus ==
+                              GpsFixStatus.permissionDeniedForever) {
+                            unawaited(widget.locationService?.openAppSettings());
+                          } else {
+                            unawaited(
+                                widget.locationService?.openLocationSettings());
+                          }
+                        },
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: const Text(
+                          'Settings',
+                          style: TextStyle(
+                              fontSize: 11.5, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    TextButton(
+                      onPressed: () =>
+                          _autoDetectInitialGpsPickup(forceManualReset: true),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: const Text(
+                        'Retry GPS',
+                        style: TextStyle(
+                            fontSize: 11.5, fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
 
           // Live Autocomplete Results (when user types in Pickup / Stop / Drop)
           if (_showInlineResults) ...[
@@ -4203,13 +4382,17 @@ class _PickDropViewState extends State<PickDropView> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'LIVE TRIP · ${trip.status}',
-                style: const TextStyle(
-                    color: AppTheme.skyBlue,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w900),
+              Expanded(
+                child: Text(
+                  'LIVE TRIP · ${trip.status}',
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      color: AppTheme.skyBlue,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w900),
+                ),
               ),
+              const SizedBox(width: 8),
               Text(
                 '${trip.distanceKm.toStringAsFixed(2)} km · LKR ${formatLKR(trip.totalPaidLKR)}',
                 style: const TextStyle(

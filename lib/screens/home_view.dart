@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../services/api_client.dart';
+import '../services/location_service.dart';
 import '../types/godude.dart';
 import '../theme/app_theme.dart';
 import '../utils/calculations.dart';
@@ -15,6 +16,9 @@ class HomeView extends StatefulWidget {
   final ValueChanged<String> onSelectLocation;
   final ValueChanged<SriLankaLocation>? onSelectSearchedLocation;
   final VoidCallback? onDetectLiveGps;
+  final bool isManualLocation;
+  final GpsFixStatus gpsStatus;
+  final bool isDetectingGps;
   final List<Restaurant> restaurants;
   final List<FoodItem> foodItems;
   final List<ActivityBooking> activeBookings;
@@ -41,6 +45,9 @@ class HomeView extends StatefulWidget {
     required this.onSelectLocation,
     this.onSelectSearchedLocation,
     this.onDetectLiveGps,
+    this.isManualLocation = false,
+    this.gpsStatus = GpsFixStatus.ok,
+    this.isDetectingGps = false,
     required this.restaurants,
     this.foodItems = const [],
     required this.activeBookings,
@@ -410,29 +417,74 @@ class _HomeViewState extends State<HomeView> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 2.5),
-                        decoration: BoxDecoration(
-                          color: AppTheme.foodGreen.withValues(alpha: 0.25),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Row(
-                          children: [
-                            Text(
-                              '● ',
-                              style: TextStyle(
-                                  color: Color(0xFF4ADE80), fontSize: 8),
-                            ),
-                            Text(
-                              'GPS Active',
-                              style: TextStyle(
-                                color: Color(0xFF86EFAC),
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
+                      InkWell(
+                        onTap: () {
+                          if (widget.onDetectLiveGps != null) {
+                            widget.onDetectLiveGps!();
+                          } else {
+                            setState(() => _showLocationPicker = true);
+                          }
+                        },
+                        borderRadius: BorderRadius.circular(10),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: widget.isDetectingGps
+                                ? AppTheme.primaryBlue.withValues(alpha: 0.25)
+                                : widget.isManualLocation
+                                    ? AppTheme.skyBlue.withValues(alpha: 0.22)
+                                    : (widget.gpsStatus == GpsFixStatus.ok
+                                        ? AppTheme.foodGreen
+                                            .withValues(alpha: 0.25)
+                                        : Colors.amber.withValues(alpha: 0.28)),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                '● ',
+                                style: TextStyle(
+                                  color: widget.isDetectingGps
+                                      ? AppTheme.skyBlue
+                                      : widget.isManualLocation
+                                          ? AppTheme.skyBlue
+                                          : (widget.gpsStatus ==
+                                                  GpsFixStatus.ok
+                                              ? const Color(0xFF4ADE80)
+                                              : AppTheme.foodYellow),
+                                  fontSize: 8,
+                                ),
                               ),
-                            ),
-                          ],
+                              Text(
+                                widget.isDetectingGps
+                                    ? 'Locating...'
+                                    : widget.isManualLocation
+                                        ? 'Manual · Use GPS'
+                                        : (widget.gpsStatus == GpsFixStatus.ok
+                                            ? 'Live GPS'
+                                            : widget.gpsStatus ==
+                                                    GpsFixStatus
+                                                        .permissionDenied ||
+                                                widget.gpsStatus ==
+                                                    GpsFixStatus
+                                                        .permissionDeniedForever
+                                                ? 'Enable GPS'
+                                                : 'GPS Off'),
+                                style: TextStyle(
+                                  color: widget.isManualLocation ||
+                                          widget.isDetectingGps
+                                      ? AppTheme.skyBlue
+                                      : (widget.gpsStatus == GpsFixStatus.ok
+                                          ? const Color(0xFF86EFAC)
+                                          : AppTheme.foodYellow),
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ],
@@ -455,21 +507,28 @@ class _HomeViewState extends State<HomeView> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              const Row(
-                                children: [
-                                  Icon(Icons.search_rounded,
-                                      size: 14, color: AppTheme.skyBlue),
-                                  SizedBox(width: 5),
-                                  Text(
-                                    'Search Sri Lanka Location',
-                                    style: TextStyle(
-                                      color: AppTheme.skyBlue,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
+                              const Expanded(
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.search_rounded,
+                                        size: 14, color: AppTheme.skyBlue),
+                                    SizedBox(width: 5),
+                                    Expanded(
+                                      child: Text(
+                                        'Search Sri Lanka Location',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: AppTheme.skyBlue,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
+                              const SizedBox(width: 6),
                               Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [

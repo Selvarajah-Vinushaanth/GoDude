@@ -37,6 +37,7 @@ class FoodsView extends StatefulWidget {
     String? promoCode,
     String? idempotencyKey,
   }) onPlaceFoodOrder;
+  final ValueChanged<bool>? onModalVisibilityChanged;
   final VoidCallback onBackHome;
   final VoidCallback onGoToActivity;
   final double savingsPct;
@@ -61,6 +62,7 @@ class FoodsView extends StatefulWidget {
     required this.onClearCart,
     required this.onApplyOffer,
     required this.onPlaceFoodOrder,
+    this.onModalVisibilityChanged,
     required this.onBackHome,
     required this.onGoToActivity,
     this.savingsPct = 10.0,
@@ -106,6 +108,20 @@ class _FoodsViewState extends State<FoodsView> {
   String? _checkoutError;
   String? _customizeError;
   String? _idempotencyKey;
+  bool _lastModalOpenNotified = false;
+
+  void _syncModalVisibility() {
+    final open = _customizingFood != null ||
+        _showCheckoutModal ||
+        _showBookingConfirmation ||
+        _confirmedReceipt != null;
+    if (_lastModalOpenNotified != open) {
+      _lastModalOpenNotified = open;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onModalVisibilityChanged?.call(open);
+      });
+    }
+  }
 
   List<Restaurant> get _effectiveRestaurants =>
       _discoveredRestaurants ?? widget.restaurants;
@@ -658,6 +674,7 @@ class _FoodsViewState extends State<FoodsView> {
 
   @override
   Widget build(BuildContext context) {
+    _syncModalVisibility();
     final allMatchedResults = searchRestaurantsByFood(
       _searchController.text,
       _effectiveRestaurants,
@@ -1879,7 +1896,8 @@ class _FoodsViewState extends State<FoodsView> {
       child: Container(
         color: Colors.black54,
         alignment: Alignment.bottomCenter,
-        padding: const EdgeInsets.fromLTRB(10, 24, 10, 88),
+        padding: EdgeInsets.fromLTRB(
+            10, 24, 10, widget.onModalVisibilityChanged != null ? 16 : 88),
         child: GestureDetector(
           onTap: () {},
           child: Container(
@@ -2262,7 +2280,8 @@ class _FoodsViewState extends State<FoodsView> {
       child: Container(
         color: Colors.black54,
         alignment: Alignment.bottomCenter,
-        padding: const EdgeInsets.fromLTRB(10, 24, 10, 88),
+        padding: EdgeInsets.fromLTRB(
+            10, 24, 10, widget.onModalVisibilityChanged != null ? 16 : 88),
         child: GestureDetector(
           onTap: () {},
           child: Container(

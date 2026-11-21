@@ -8,6 +8,8 @@ import '../services/socket_service.dart';
 import '../theme/app_theme.dart';
 import '../types/godude.dart';
 import '../utils/calculations.dart';
+import 'activity_view.dart';
+import 'driver_video_sections.dart';
 
 class DriverModeView extends StatefulWidget {
   final ApiClient apiClient;
@@ -15,11 +17,18 @@ class DriverModeView extends StatefulWidget {
   final LocationService locationService;
   final CustomerProfile profile;
   final List<SriLankaLocation> locations;
+  final List<ActivityBooking> bookings;
+  final List<Map<String, dynamic>> notifications;
   final int liveOfferSignal;
   final String? controlledSubTab;
   final bool showTopNavBar;
   final ValueChanged<bool>? onFullScreenModeChanged;
+  final ValueChanged<bool>? onOnlineStateChanged;
   final VoidCallback? onNavigateToEarnings;
+  final ValueChanged<String>? onTabChangeRequested;
+  final Future<void> Function()? onMarkNotificationsRead;
+  final Future<void> Function(String bookingId)? onCancelBooking;
+  final VoidCallback? onSignOut;
   final VoidCallback onProfileUpdated;
   final VoidCallback onBackHome;
 
@@ -30,11 +39,18 @@ class DriverModeView extends StatefulWidget {
     required this.locationService,
     required this.profile,
     required this.locations,
+    this.bookings = const [],
+    this.notifications = const [],
     this.liveOfferSignal = 0,
     this.controlledSubTab,
     this.showTopNavBar = true,
     this.onFullScreenModeChanged,
+    this.onOnlineStateChanged,
     this.onNavigateToEarnings,
+    this.onTabChangeRequested,
+    this.onMarkNotificationsRead,
+    this.onCancelBooking,
+    this.onSignOut,
     required this.onProfileUpdated,
     required this.onBackHome,
   });
@@ -89,6 +105,20 @@ class _DriverModeViewState extends State<DriverModeView> {
   int _offlineSecondsRemaining = 0;
   bool _isDrivingCooldownActive = false;
 
+  // Video reference state: real demand heatmap, hourly trends, top earnings overlay & safety toolkit
+  int _tipsLKR = 0;
+  int _points = 0;
+  Map<String, dynamic>? _lastTrip;
+  bool _safetyAudioRecordingEnabled = false;
+  String _emergencyContactPhone = '';
+  List<Map<String, dynamic>> _demandZones = const [];
+  List<Map<String, dynamic>> _hourlyTrends = const [];
+  LatLngCoord? _focusMapPosition;
+  int _focusMapSignal = 0;
+  bool _showTopEarningsCard = false;
+  int _topEarningsPage = 0;
+  bool _onlineSummaryMode = false;
+
   // Full-screen online map & swipe-up sheet controller
   final DraggableScrollableController _onlineSheetController =
       DraggableScrollableController();
@@ -100,7 +130,8 @@ class _DriverModeViewState extends State<DriverModeView> {
     final isFullScreen = widget.profile.driverProfile != null &&
         _isOnline &&
         (widget.profile.driverProfile?.isApprovedForWork ?? false) &&
-        _driverSubTab == 'dashboard';
+        _driverSubTab == 'dashboard' &&
+        !_onlineSummaryMode;
     if (_lastReportedFullScreen == isFullScreen) return;
     _lastReportedFullScreen = isFullScreen;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -108,6 +139,15 @@ class _DriverModeViewState extends State<DriverModeView> {
         widget.onFullScreenModeChanged?.call(isFullScreen);
       }
     });
+  }
+
+  void _returnToDrivingMap() {
+    setState(() {
+      _driverSubTab = 'dashboard';
+      _onlineSummaryMode = false;
+    });
+    _syncFullScreenCallback();
+    widget.onTabChangeRequested?.call('home');
   }
 
   @override
@@ -136,6 +176,7 @@ class _DriverModeViewState extends State<DriverModeView> {
         unawaited(_startLiveGpsStream());
       }
       unawaited(_refreshDriverWallet());
+      unawaited(_refreshDemandHeatmap());
     }
     _syncFullScreenCallback();
     _refreshDriverRequests();
@@ -148,6 +189,7 @@ class _DriverModeViewState extends State<DriverModeView> {
         if (tick % 4 == 0) {
           unawaited(_sendPeriodicGpsHeartbeat());
           unawaited(_refreshDriverWallet());
+          unawaited(_refreshDemandHeatmap());
         }
       } else if (tick % 4 == 0 &&
           (!(widget.socketService.isConnected) ||
@@ -223,6 +265,75 @@ class _DriverModeViewState extends State<DriverModeView> {
     } catch (_) {}
   }
 
+  Future<void> _refreshDemandHeatmap() async {
+    try {
+      final fix = _lastFix ?? widget.locationService.lastValidFix;
+      final res = await widget.apiClient.fetchDriverDemandHeatmap(
+        lat: fix != null && fix.isValidCoordinate ? fix.lat : null,
+        lng: fix != null && fix.isValidCoordinate ? fix.lng : null,
+      );
+      if (!mounted) return;
+      setState(() {
+        if ((res['city'] as String?)?.isNotEmpty == true) {
+          _operatingCity = res['city'] as String;
+        }
+        _demandZones = (res['zones'] as List<dynamic>? ?? [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+        _hourlyTrends = (res['hourlyTrends'] as List<dynamic>? ?? [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _openSearchPlaces() async {
+    final picked = await showModalBottomSheet<SriLankaLocation>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: AppTheme.cardSurface(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => DriverSearchPlacesSheet(apiClient: widget.apiClient),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _focusMapPosition = LatLngCoord(lat: picked.lat, lng: picked.lng);
+        _focusMapSignal++;
+        _statusMessage = 'Map focused on ${picked.name}';
+      });
+    }
+  }
+
+  void _openSafetyToolkit() {
+    showDriverSafetyToolkitModal(
+      context,
+      audioRecordingEnabled: _safetyAudioRecordingEnabled,
+      emergencyContactPhone: _emergencyContactPhone,
+      lastFix: _lastFix,
+      activeTrip: _activeTrip,
+      onSaveSafetySettings: (enabled, phone) async {
+        setState(() {
+          _safetyAudioRecordingEnabled = enabled;
+          _emergencyContactPhone = phone;
+        });
+        await widget.apiClient
+            .updateDriverSafetySettings(
+              audioRecordingEnabled: enabled,
+              emergencyContactPhone: phone,
+            )
+            .catchError((_) {});
+      },
+      onOpenWaybill: () => _openWaybillSheet(context),
+      onOpenDrivingTime: () {
+        setState(() => _driverSubTab = 'driving_time');
+        unawaited(_refreshDrivingTime());
+      },
+    );
+  }
+
   Future<void> _refreshDriverWallet() async {
     try {
       final w = await widget.apiClient.fetchDriverWallet();
@@ -236,10 +347,21 @@ class _DriverModeViewState extends State<DriverModeView> {
       final drivingTimeRaw = w['drivingTime'] is Map
           ? Map<String, dynamic>.from(w['drivingTime'] as Map)
           : null;
+      final lastTripRaw = w['lastTrip'] is Map
+          ? Map<String, dynamic>.from(w['lastTrip'] as Map)
+          : null;
       setState(() {
         _walletBalanceLKR = bal;
         _pendingSavingsDebtLKR = debt;
         _netBalanceLKR = (w['netBalanceLKR'] as num?)?.toInt() ?? (bal - debt);
+        _tipsLKR = (w['tipsLKR'] as num?)?.toInt() ?? _tipsLKR;
+        _points = (w['points'] as num?)?.toInt() ?? _points;
+        _lastTrip = lastTripRaw ?? _lastTrip;
+        _safetyAudioRecordingEnabled =
+            w['safetyAudioRecordingEnabled'] as bool? ??
+                _safetyAudioRecordingEnabled;
+        _emergencyContactPhone =
+            w['emergencyContactPhone'] as String? ?? _emergencyContactPhone;
         _acceptsRides = w['acceptsRides'] as bool? ?? _acceptsRides;
         _acceptsParcels = w['acceptsParcels'] as bool? ?? _acceptsParcels;
         _acceptsDeliveries =
@@ -444,9 +566,19 @@ class _DriverModeViewState extends State<DriverModeView> {
     if (widget.controlledSubTab != null &&
         widget.controlledSubTab != oldWidget.controlledSubTab &&
         widget.controlledSubTab != _driverSubTab) {
-      setState(() => _driverSubTab = widget.controlledSubTab!);
+      setState(() {
+        _driverSubTab = widget.controlledSubTab!;
+        if (widget.controlledSubTab == 'dashboard') {
+          _onlineSummaryMode = false;
+        }
+      });
       if (widget.controlledSubTab == 'earnings') {
         unawaited(_refreshDriverWallet());
+      } else if (widget.controlledSubTab == 'inbox') {
+        unawaited(widget.onMarkNotificationsRead?.call() ?? Future.value());
+      } else if (widget.controlledSubTab == 'discover' ||
+          widget.controlledSubTab == 'dashboard') {
+        unawaited(_refreshDemandHeatmap());
       }
     }
     final oldDriver = oldWidget.profile.driverProfile;
@@ -628,14 +760,20 @@ class _DriverModeViewState extends State<DriverModeView> {
           if (value) {
             _driverSubTab = 'dashboard';
             _onlineSheetExpanded = false;
+            _onlineSummaryMode = false;
+            _showTopEarningsCard = false;
+          } else {
+            _onlineSummaryMode = false;
           }
           _statusMessage = value
               ? 'You are ONLINE and broadcasting live GPS${_operatingCity != null ? ' ($_operatingCity)' : ''}.'
               : 'You are OFFLINE.';
         });
+        widget.onOnlineStateChanged?.call(value);
         _syncFullScreenCallback();
       }
       unawaited(_refreshDriverWallet());
+      unawaited(_refreshDemandHeatmap());
       widget.onProfileUpdated();
     } catch (e) {
       if (mounted) {
@@ -1566,6 +1704,18 @@ class _DriverModeViewState extends State<DriverModeView> {
         const Divider(height: 22),
         _earningsStatRow(
           context,
+          'Tips',
+          'LKR ${formatLKR(_tipsLKR)}.00',
+        ),
+        const Divider(height: 22),
+        _earningsStatRow(
+          context,
+          'Points',
+          _points > 0 ? '$_points pts' : '—',
+        ),
+        const Divider(height: 22),
+        _earningsStatRow(
+          context,
           'Today',
           'LKR ${formatLKR(_todayEarningsLKR)}.00 ($_todayTripsCount trips)',
         ),
@@ -1582,6 +1732,22 @@ class _DriverModeViewState extends State<DriverModeView> {
           child: const Text(
             'See details',
             style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+          ),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: () {
+            setState(() => _driverSubTab = 'earnings_trends');
+            unawaited(_refreshDemandHeatmap());
+          },
+          icon: const Icon(Icons.bar_chart_rounded, size: 17),
+          label: const Text(
+            'View Hourly Earnings Trends',
+            style: TextStyle(fontWeight: FontWeight.w800),
+          ),
+          style: OutlinedButton.styleFrom(
+            shape: const StadiumBorder(),
+            padding: const EdgeInsets.symmetric(vertical: 12),
           ),
         ),
         const SizedBox(height: 24),
@@ -1941,9 +2107,155 @@ class _DriverModeViewState extends State<DriverModeView> {
       return _buildDrivingTimeScreen(context);
     }
 
+    if (hasDriverProfile && _driverSubTab == 'earnings_trends') {
+      return DriverEarningsTrendsView(
+        mapCenter: _currentDriverMapOrigin(),
+        demandZones: _demandZones,
+        hourlyTrends: _hourlyTrends,
+        city: _operatingCity?.isNotEmpty == true ? _operatingCity! : 'Colombo',
+        vehicleType: _vehicleType,
+        onBack: _returnToDrivingMap,
+        onRefresh: () => unawaited(_refreshDemandHeatmap()),
+      );
+    }
+
+    if (hasDriverProfile && _driverSubTab == 'opportunities') {
+      return DriverDiscoverView(
+        apiClient: widget.apiClient,
+        isOnline: isOnlineEffective,
+        isOpportunitiesMode: true,
+        onReturnToDriving: _returnToDrivingMap,
+        onBack: _returnToDrivingMap,
+        onOpenEarningsTrends: () {
+          setState(() => _driverSubTab = 'earnings_trends');
+          unawaited(_refreshDemandHeatmap());
+        },
+      );
+    }
+
+    if (hasDriverProfile && _driverSubTab == 'discover') {
+      return DriverDiscoverView(
+        apiClient: widget.apiClient,
+        isOnline: isOnlineEffective,
+        isOpportunitiesMode: false,
+        onReturnToDriving: _returnToDrivingMap,
+        onOpenEarningsTrends: () {
+          setState(() => _driverSubTab = 'earnings_trends');
+          unawaited(_refreshDemandHeatmap());
+        },
+      );
+    }
+
+    if (hasDriverProfile && _driverSubTab == 'inbox') {
+      return DriverInboxView(
+        isOnline: isOnlineEffective,
+        notifications: widget.notifications,
+        onReturnToDriving: _returnToDrivingMap,
+        onRefresh: widget.onProfileUpdated,
+        onMarkAllRead: () =>
+            unawaited(widget.onMarkNotificationsRead?.call() ?? Future.value()),
+      );
+    }
+
+    if (hasDriverProfile && _driverSubTab == 'menu') {
+      final unreadCount =
+          widget.notifications.where((n) => n['isRead'] != true).length;
+      return DriverMenuView(
+        profile: widget.profile,
+        isOnline: isOnlineEffective,
+        unreadInboxCount: unreadCount,
+        drivingTimeRemainingLabel:
+            _formatDrivingHrMin(_drivingSecondsRemaining),
+        onReturnToDriving: _returnToDrivingMap,
+        onOpenInbox: () {
+          setState(() => _driverSubTab = 'inbox');
+          widget.onTabChangeRequested?.call('inbox');
+          unawaited(widget.onMarkNotificationsRead?.call() ?? Future.value());
+        },
+        onOpenOpportunities: () {
+          setState(() => _driverSubTab = 'opportunities');
+        },
+        onOpenEarningsTrends: () {
+          setState(() => _driverSubTab = 'earnings_trends');
+          unawaited(_refreshDemandHeatmap());
+        },
+        onOpenTripHistory: () {
+          setState(() => _driverSubTab = 'trips_history');
+        },
+        onOpenDrivingTime: () {
+          setState(() => _driverSubTab = 'driving_time');
+          unawaited(_refreshDrivingTime());
+        },
+        onOpenWaybill: () => _openWaybillSheet(context),
+        onOpenPreferences: () =>
+            setState(() => _driverSubTab = 'preferences'),
+        onOpenVehicleProfile: () =>
+            setState(() => _driverSubTab = 'profile'),
+        onOpenSafetyToolkit: _openSafetyToolkit,
+        onSignOut: widget.onSignOut,
+      );
+    }
+
+    if (hasDriverProfile && _driverSubTab == 'trips_history') {
+      return Material(
+        color: AppTheme.cardSurface(context),
+        child: Column(
+          children: [
+            if (isOnlineEffective)
+              DriverBlueOnlineBanner(onReturnToDriving: _returnToDrivingMap)
+            else
+              const SafeArea(bottom: false, child: SizedBox.shrink()),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: AppTheme.cardSurface(context),
+                border: Border(
+                  bottom: BorderSide(color: AppTheme.subtleBorder(context)),
+                ),
+              ),
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.arrow_back_rounded),
+                    onPressed: () => setState(() => _driverSubTab = 'menu'),
+                  ),
+                  Text(
+                    'Trip History',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w900,
+                      color: AppTheme.primaryText(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ActivityView(
+                bookings: widget.bookings,
+                currentLocation:
+                    widget.locations.isNotEmpty ? widget.locations.first : null,
+                isPartnerMode: true,
+                onCancelBooking: (id) async {
+                  if (widget.onCancelBooking != null) {
+                    await widget.onCancelBooking!(id);
+                  } else {
+                    await widget.apiClient.cancelBooking(id);
+                  }
+                },
+                onRefreshBookings: () async => widget.onProfileUpdated(),
+                onBookNewService: (_) => _returnToDrivingMap(),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     if (hasDriverProfile &&
         isOnlineEffective &&
-        _driverSubTab == 'dashboard') {
+        _driverSubTab == 'dashboard' &&
+        !_onlineSummaryMode) {
       return _buildOnlineFullScreenView(context);
     }
 
@@ -1952,8 +2264,15 @@ class _DriverModeViewState extends State<DriverModeView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (!widget.showTopNavBar && isOnlineEffective)
+            DriverBlueOnlineBanner(onReturnToDriving: _returnToDrivingMap),
           Container(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              (!widget.showTopNavBar && isOnlineEffective) ? 12 : 14,
+              16,
+              12,
+            ),
             decoration: BoxDecoration(
               color: AppTheme.cardSurface(context),
               border: Border(
@@ -1963,6 +2282,8 @@ class _DriverModeViewState extends State<DriverModeView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (!widget.showTopNavBar && !isOnlineEffective)
+                  const SafeArea(bottom: false, child: SizedBox.shrink()),
                 Row(
                   children: [
                     if (widget.showTopNavBar) ...[
@@ -1983,6 +2304,13 @@ class _DriverModeViewState extends State<DriverModeView> {
                         ),
                       ),
                       const SizedBox(width: 10),
+                    ] else if (_driverSubTab == 'preferences' ||
+                        _driverSubTab == 'profile') ...[
+                      IconButton(
+                        onPressed: () =>
+                            setState(() => _driverSubTab = 'menu'),
+                        icon: const Icon(Icons.arrow_back_rounded),
+                      ),
                     ],
                     Expanded(
                       child: Column(
@@ -2004,7 +2332,7 @@ class _DriverModeViewState extends State<DriverModeView> {
                                                 ? "You're online"
                                                 : "You're offline",
                             style: TextStyle(
-                              fontSize: 20,
+                              fontSize: !widget.showTopNavBar ? 26 : 20,
                               fontWeight: FontWeight.w900,
                               color: (_driverSubTab == 'dashboard' &&
                                       isOnlineEffective)
@@ -2028,7 +2356,7 @@ class _DriverModeViewState extends State<DriverModeView> {
                                                 ? 'Looking for nearby trips'
                                                 : 'Ready to go?',
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 13,
                               fontWeight: FontWeight.w600,
                               color: AppTheme.secondaryText(context),
                             ),
@@ -2037,6 +2365,25 @@ class _DriverModeViewState extends State<DriverModeView> {
                       ),
                     ),
                     if (hasDriverProfile) ...[
+                      if (!widget.showTopNavBar) ...[
+                        InkWell(
+                          onTap: _openSafetyToolkit,
+                          borderRadius: BorderRadius.circular(24),
+                          child: Container(
+                            padding: const EdgeInsets.all(9),
+                            decoration: BoxDecoration(
+                              color: AppTheme.softSurface(context),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.shield_rounded,
+                              size: 19,
+                              color: AppTheme.primaryBlue,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       if (widget.showTopNavBar) ...[
                         InkWell(
                           onTap: () {
@@ -2540,21 +2887,81 @@ class _DriverModeViewState extends State<DriverModeView> {
                               : null;
                           return ClipRRect(
                             borderRadius: BorderRadius.circular(18),
-                            child: LiveRouteMap(
-                              height: 190,
-                              origin: mapOrigin,
-                              destination: mapDest,
-                              liveDriverPosition: _lastFix != null
-                                  ? LatLngCoord(
-                                      lat: _lastFix!.lat,
-                                      lng: _lastFix!.lng,
-                                    )
-                                  : null,
-                              isTripActive: _activeTrip != null,
-                              vehicleType: _vehicleType,
-                              distanceKm: _activeTrip?.distanceKm ?? 0,
-                              etaMins: _activeTrip?.etaMins ?? 0,
-                              isFlexibleMode: _activeTrip == null,
+                            child: Stack(
+                              children: [
+                                LiveRouteMap(
+                                  height: 215,
+                                  showOverlays: false,
+                                  origin: mapOrigin,
+                                  destination: mapDest,
+                                  demandZones: _demandZones,
+                                  focusPosition: _focusMapPosition,
+                                  focusSignal: _focusMapSignal,
+                                  liveDriverPosition: _lastFix != null
+                                      ? LatLngCoord(
+                                          lat: _lastFix!.lat,
+                                          lng: _lastFix!.lng,
+                                        )
+                                      : null,
+                                  isTripActive: _activeTrip != null,
+                                  vehicleType: _vehicleType,
+                                  distanceKm: _activeTrip?.distanceKm ?? 0,
+                                  etaMins: _activeTrip?.etaMins ?? 0,
+                                  isFlexibleMode: _activeTrip == null,
+                                ),
+                                Positioned(
+                                  top: 10,
+                                  left: 10,
+                                  child: Material(
+                                    color: Colors.white,
+                                    elevation: 4,
+                                    shape: const CircleBorder(),
+                                    child: InkWell(
+                                      customBorder: const CircleBorder(),
+                                      onTap: () {
+                                        if (isOnlineEffective) {
+                                          _returnToDrivingMap();
+                                        } else {
+                                          setState(() =>
+                                              _driverSubTab = 'earnings_trends');
+                                          unawaited(_refreshDemandHeatmap());
+                                        }
+                                      },
+                                      child: const SizedBox(
+                                        width: 38,
+                                        height: 38,
+                                        child: Icon(
+                                          Icons.open_in_full_rounded,
+                                          size: 18,
+                                          color: AppTheme.slate900,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  top: 10,
+                                  right: 10,
+                                  child: Material(
+                                    color: Colors.white,
+                                    elevation: 4,
+                                    shape: const CircleBorder(),
+                                    child: InkWell(
+                                      customBorder: const CircleBorder(),
+                                      onTap: _openSearchPlaces,
+                                      child: const SizedBox(
+                                        width: 38,
+                                        height: 38,
+                                        child: Icon(
+                                          Icons.search_rounded,
+                                          size: 20,
+                                          color: AppTheme.slate900,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           );
                         }),
@@ -2947,6 +3354,72 @@ class _DriverModeViewState extends State<DriverModeView> {
                     ),
                   ),
 
+                  const SizedBox(height: 14),
+
+                  // Opportunities & Real Earnings Trends Card (matches video 68s-76s)
+                  GlassCard(
+                    padding: const EdgeInsets.all(16),
+                    borderRadius: 20,
+                    onTap: () {
+                      setState(() => _driverSubTab = 'earnings_trends');
+                      unawaited(_refreshDemandHeatmap());
+                    },
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Opportunities',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w900,
+                                color: AppTheme.primaryText(context),
+                              ),
+                            ),
+                            const Icon(Icons.arrow_forward_rounded, size: 18),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: const [
+                            Icon(Icons.bar_chart_rounded,
+                                size: 15, color: AppTheme.primaryBlue),
+                            SizedBox(width: 6),
+                            Text(
+                              'Earnings',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.primaryBlue,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Earnings trends in ${_operatingCity?.isNotEmpty == true ? _operatingCity : 'Sri Lanka'}',
+                          style: TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.primaryText(context),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _demandZones.isNotEmpty
+                              ? '${_demandZones.length} active demand zone(s) nearby · Tap to inspect hourly trends.'
+                              : 'Explore live hourly trip & delivery demand trends in your area.',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: AppTheme.secondaryText(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
                   const SizedBox(height: 16),
 
                   // Active Trip Card
@@ -3154,7 +3627,7 @@ class _DriverModeViewState extends State<DriverModeView> {
 
     return Stack(
       children: [
-        // 1. Full-Screen Live Google Map
+        // 1. Full-Screen Live Google Map with Real Demand Heatmap
         Positioned.fill(
           child: LiveRouteMap(
             height: double.infinity,
@@ -3164,6 +3637,9 @@ class _DriverModeViewState extends State<DriverModeView> {
             recenterSignal: _mapRecenterSignal,
             origin: _currentDriverMapOrigin(),
             destination: _currentDriverMapDest(),
+            demandZones: _demandZones,
+            focusPosition: _focusMapPosition,
+            focusSignal: _focusMapSignal,
             liveDriverPosition: _lastFix != null
                 ? LatLngCoord(lat: _lastFix!.lat, lng: _lastFix!.lng)
                 : null,
@@ -3179,7 +3655,7 @@ class _DriverModeViewState extends State<DriverModeView> {
           ),
         ),
 
-        // 2. Top Floating Overlay Bar (Menu/Home, Black Earnings Pill + TODAY, GPS Recenter)
+        // 2. Top Floating Overlay Bar (Home, Black LKR Pill + TODAY + 32s Summary Overlay, Search)
         Positioned(
           top: 0,
           left: 0,
@@ -3195,14 +3671,17 @@ class _DriverModeViewState extends State<DriverModeView> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      // Left Home / Menu Circle Button
+                      // Left Home Circle Button (opens scrollable online summary view matching 68s-76s)
                       _floatingMapCircleButton(
-                        tooltip: 'Driver Menu',
+                        tooltip: 'Home Overview',
                         icon: Icons.home_outlined,
                         iconColor: AppTheme.slate900,
-                        onTap: () => _openDriverMenuSheet(context),
+                        onTap: () {
+                          setState(() => _onlineSummaryMode = true);
+                          _syncFullScreenCallback();
+                        },
                       ),
-                      // Center Black Earnings Pill + TODAY chip (matching Reference Images 3 & 5)
+                      // Center Black Earnings Pill + TODAY chip (matching video 8s, 24s, 32s, 52s)
                       Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -3211,7 +3690,8 @@ class _DriverModeViewState extends State<DriverModeView> {
                             elevation: 6,
                             shape: const StadiumBorder(),
                             child: InkWell(
-                              onTap: _openEarningsFromOnlineMap,
+                              onTap: () => setState(() =>
+                                  _showTopEarningsCard = !_showTopEarningsCard),
                               customBorder: const StadiumBorder(),
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
@@ -3239,8 +3719,10 @@ class _DriverModeViewState extends State<DriverModeView> {
                                       ),
                                     ),
                                     const SizedBox(width: 4),
-                                    const Icon(
-                                      Icons.keyboard_arrow_down_rounded,
+                                    Icon(
+                                      _showTopEarningsCard
+                                          ? Icons.keyboard_arrow_up_rounded
+                                          : Icons.keyboard_arrow_down_rounded,
                                       color: Colors.white70,
                                       size: 18,
                                     ),
@@ -3278,19 +3760,19 @@ class _DriverModeViewState extends State<DriverModeView> {
                           ),
                         ],
                       ),
-                      // Right GPS Recenter / Refresh Circle Button
+                      // Right Search Places Circle Button (matching video 8s, 48s)
                       _floatingMapCircleButton(
-                        tooltip: 'Recenter GPS',
-                        icon: Icons.my_location_rounded,
+                        tooltip: 'Search for places',
+                        icon: Icons.search_rounded,
                         iconColor: AppTheme.slate900,
-                        onTap: () {
-                          setState(() => _mapRecenterSignal++);
-                          unawaited(_acquireAndSyncGps(showErrors: false));
-                          unawaited(_refreshDriverRequests());
-                        },
+                        onTap: _openSearchPlaces,
                       ),
                     ],
                   ),
+                  if (_showTopEarningsCard) ...[
+                    const SizedBox(height: 10),
+                    _buildTopEarningsSwipeCard(context),
+                  ],
                   if (_statusMessage != null &&
                       !_statusMessage!.startsWith('You are ONLINE'))
                     Container(
@@ -3333,34 +3815,54 @@ class _DriverModeViewState extends State<DriverModeView> {
           ),
         ),
 
-        // 3. Floating Bottom-Left Shield (Driving Time Safety) & Bottom-Right Earnings Chart
+        // 3. Floating Bottom-Left Blue Safety Shield (28s Safety Toolkit) & Bottom-Right Trends + Recenter GPS
         if (!_onlineSheetExpanded && !hasUrgentWork) ...[
           Positioned(
             left: 16,
             bottom: 122,
             child: _floatingMapCircleButton(
-              tooltip: 'Driving Time & Safety',
-              icon: Icons.shield_outlined,
+              tooltip: 'Safety Toolkit',
+              icon: Icons.shield_rounded,
               iconColor: AppTheme.primaryBlue,
-              onTap: () {
-                setState(() => _driverSubTab = 'driving_time');
-                unawaited(_refreshDrivingTime());
-              },
+              onTap: _openSafetyToolkit,
             ),
           ),
           Positioned(
             right: 16,
             bottom: 122,
-            child: _floatingMapCircleButton(
-              tooltip: 'Earnings Summary',
-              icon: Icons.bar_chart_rounded,
-              iconColor: AppTheme.slate900,
-              onTap: _openEarningsFromOnlineMap,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _floatingMapCircleButton(
+                  tooltip: 'Earnings Trends',
+                  icon: Icons.bar_chart_rounded,
+                  iconColor: AppTheme.slate900,
+                  onTap: () {
+                    setState(() => _driverSubTab = 'earnings_trends');
+                    unawaited(_refreshDemandHeatmap());
+                  },
+                ),
+                const SizedBox(height: 10),
+                _floatingMapCircleButton(
+                  tooltip: 'Recenter GPS',
+                  icon: Icons.my_location_rounded,
+                  iconColor: AppTheme.slate900,
+                  onTap: () {
+                    setState(() {
+                      _focusMapPosition = null;
+                      _mapRecenterSignal++;
+                    });
+                    unawaited(_acquireAndSyncGps(showErrors: false));
+                    unawaited(_refreshDriverRequests());
+                    unawaited(_refreshDemandHeatmap());
+                  },
+                ),
+              ],
             ),
           ),
         ],
 
-        // 4. Smooth Swipe-Up Online Bottom Panel (PickMe / Uber Driver experience)
+        // 4. Smooth Swipe-Up Online Bottom Panel (8s You're online -> 12s Trip Planner)
         NotificationListener<DraggableScrollableNotification>(
           onNotification: (notification) {
             final nowExpanded = notification.extent > 0.28;
@@ -3375,7 +3877,7 @@ class _DriverModeViewState extends State<DriverModeView> {
             minChildSize: 0.14,
             maxChildSize: 0.88,
             snap: true,
-            snapSizes: const [0.14, 0.62, 0.88],
+            snapSizes: const [0.14, 0.64, 0.88],
             builder: (ctx, scrollController) {
               return Container(
                 decoration: BoxDecoration(
@@ -3394,7 +3896,7 @@ class _DriverModeViewState extends State<DriverModeView> {
                   controller: scrollController,
                   padding: const EdgeInsets.fromLTRB(0, 10, 0, 28),
                   children: [
-                    // Drag Handle + Top Bar (Preferences | You're online | Expand List)
+                    // Drag Handle + Top Bar (Preferences | You're online / Trip Planner | List Icon)
                     GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: _toggleOnlineSheetExtent,
@@ -3432,7 +3934,9 @@ class _DriverModeViewState extends State<DriverModeView> {
                                       Text(
                                         _activeTrip != null
                                             ? 'Active Trip · ${_activeTrip!.status}'
-                                            : "You're online",
+                                            : (_onlineSheetExpanded
+                                                ? 'Trip Planner'
+                                                : "You're online"),
                                         textAlign: TextAlign.center,
                                         style: TextStyle(
                                           fontSize: 19,
@@ -3443,7 +3947,7 @@ class _DriverModeViewState extends State<DriverModeView> {
                                       if (!_onlineSheetExpanded &&
                                           !hasUrgentWork)
                                         Text(
-                                          'Swipe up for Driving Time & Go Offline',
+                                          'Swipe up for Trip Planner & Go Offline',
                                           textAlign: TextAlign.center,
                                           style: TextStyle(
                                             fontSize: 11,
@@ -3487,51 +3991,34 @@ class _DriverModeViewState extends State<DriverModeView> {
                         child: _buildPendingOffersSection(ctx),
                       ),
 
-                    // "See driving time" Row (matching Reference Image 2, excluding crossed-out promo banner!)
-                    InkWell(
-                      onTap: () {
-                        setState(() => _driverSubTab = 'driving_time');
-                        unawaited(_refreshDrivingTime());
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 18,
-                        ),
-                        child: Row(
-                          children: [
-                            _SteeringWheelIcon(
-                              size: 24,
-                              color: AppTheme.primaryText(ctx),
-                            ),
-                            const SizedBox(width: 18),
-                            Expanded(
-                              child: Text(
-                                'See driving time',
-                                style: TextStyle(
-                                  fontSize: 15.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppTheme.primaryText(ctx),
-                                ),
-                              ),
-                            ),
-                            Text(
-                              _formatDrivingHrMin(_drivingSecondsRemaining),
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.secondaryText(ctx),
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            Icon(
-                              Icons.chevron_right_rounded,
-                              size: 20,
-                              color: AppTheme.mutedText(ctx),
-                            ),
-                          ],
+                    // "Later Today" Trip Planner section (matching video 12s!)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+                      child: Center(
+                        child: Text(
+                          'Later Today',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.secondaryText(ctx),
+                          ),
                         ),
                       ),
+                    ),
+
+                    // 1. See Earnings Trends
+                    _tripPlannerRow(
+                      ctx,
+                      leading: Icon(
+                        Icons.bar_chart_rounded,
+                        size: 23,
+                        color: AppTheme.primaryText(ctx),
+                      ),
+                      label: 'See Earnings Trends',
+                      onTap: () {
+                        setState(() => _driverSubTab = 'earnings_trends');
+                        unawaited(_refreshDemandHeatmap());
+                      },
                     ),
 
                     const Padding(
@@ -3539,7 +4026,45 @@ class _DriverModeViewState extends State<DriverModeView> {
                       child: Divider(height: 1),
                     ),
 
-                    // Centered Waybill Link (matching Reference Image 2)
+                    // 2. See upcoming promotions
+                    _tripPlannerRow(
+                      ctx,
+                      leading: Icon(
+                        Icons.stars_rounded,
+                        size: 23,
+                        color: AppTheme.primaryText(ctx),
+                      ),
+                      label: 'See upcoming promotions',
+                      onTap: () =>
+                          setState(() => _driverSubTab = 'opportunities'),
+                    ),
+
+                    const Padding(
+                      padding: EdgeInsets.only(left: 62),
+                      child: Divider(height: 1),
+                    ),
+
+                    // 3. See driving time
+                    _tripPlannerRow(
+                      ctx,
+                      leading: _SteeringWheelIcon(
+                        size: 23,
+                        color: AppTheme.primaryText(ctx),
+                      ),
+                      label: 'See driving time',
+                      trailing: _formatDrivingHrMin(_drivingSecondsRemaining),
+                      onTap: () {
+                        setState(() => _driverSubTab = 'driving_time');
+                        unawaited(_refreshDrivingTime());
+                      },
+                    ),
+
+                    const Padding(
+                      padding: EdgeInsets.only(left: 62),
+                      child: Divider(height: 1),
+                    ),
+
+                    // Centered Waybill Link (matching video 12s)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 14),
                       child: Center(
@@ -3557,11 +4082,11 @@ class _DriverModeViewState extends State<DriverModeView> {
                       ),
                     ),
 
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 14),
                     const Divider(height: 1),
                     const SizedBox(height: 18),
 
-                    // Bottom Action Dock: Preferences | Large Circular OFFLINE Stop-Hand Button | Refresh/Search
+                    // Bottom Action Dock: Preferences | Large Circular Red GO OFFLINE Button | Search Places
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 28),
                       child: Row(
@@ -3624,9 +4149,9 @@ class _DriverModeViewState extends State<DriverModeView> {
                                   ),
                                   const SizedBox(height: 8),
                                   Text(
-                                    'OFFLINE',
+                                    'GO OFFLINE',
                                     style: TextStyle(
-                                      fontSize: 13.5,
+                                      fontSize: 13,
                                       fontWeight: FontWeight.w800,
                                       letterSpacing: 0.8,
                                       color: AppTheme.secondaryText(ctx),
@@ -3637,12 +4162,8 @@ class _DriverModeViewState extends State<DriverModeView> {
                             ),
                           ),
                           IconButton(
-                            tooltip: 'Refresh Nearby Requests',
-                            onPressed: () {
-                              setState(() => _mapRecenterSignal++);
-                              unawaited(_acquireAndSyncGps(showErrors: false));
-                              unawaited(_refreshDriverRequests());
-                            },
+                            tooltip: 'Search for places',
+                            onPressed: _openSearchPlaces,
                             icon: Icon(
                               Icons.search_rounded,
                               size: 28,
@@ -3659,6 +4180,208 @@ class _DriverModeViewState extends State<DriverModeView> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _tripPlannerRow(
+    BuildContext context, {
+    required Widget leading,
+    required String label,
+    String? trailing,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        child: Row(
+          children: [
+            leading,
+            const SizedBox(width: 18),
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.primaryText(context),
+                ),
+              ),
+            ),
+            if (trailing != null) ...[
+              Text(
+                trailing,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.secondaryText(context),
+                ),
+              ),
+              const SizedBox(width: 4),
+            ],
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: AppTheme.mutedText(context),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTopEarningsSwipeCard(BuildContext context) {
+    final lastEarn = (_lastTrip?['driverEarningsLKR'] as num?)?.toInt() ?? 0;
+    final lastService =
+        _lastTrip?['serviceType'] as String? ?? 'No completed trips yet';
+    final lastTimeRaw = _lastTrip?['completedAt'] as String?;
+    String lastTimeFormatted = 'Ready for trips';
+    if (lastTimeRaw != null) {
+      final dt = DateTime.tryParse(lastTimeRaw)?.toLocal();
+      if (dt != null) {
+        const months = [
+          'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+          'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+        ];
+        final hr12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
+        final ampm = dt.hour >= 12 ? 'PM' : 'AM';
+        final min = dt.minute.toString().padLeft(2, '0');
+        lastTimeFormatted =
+            '${months[dt.month - 1]} ${dt.day} at $hr12:$min $ampm';
+      }
+    }
+
+    return Center(
+      child: Container(
+        width: 280,
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+        decoration: BoxDecoration(
+          color: AppTheme.cardSurface(context),
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x33000000),
+              blurRadius: 16,
+              offset: Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              height: 92,
+              child: PageView(
+                onPageChanged: (idx) => setState(() => _topEarningsPage = idx),
+                children: [
+                  // Page 1: TODAY
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        'TODAY',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.7,
+                          color: AppTheme.mutedText(context),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'LKR ${formatLKR(_todayEarningsLKR)}.00',
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w900,
+                          color: AppTheme.primaryText(context),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '$_todayTripsCount completed trips · ${_formatOnlineDuration(_onlineSecondsToday)} online',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.secondaryText(context),
+                        ),
+                      ),
+                    ],
+                  ),
+                  // Page 2: LAST TRIP (matching 32s in video)
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        'LAST TRIP',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.7,
+                          color: AppTheme.mutedText(context),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'LKR ${formatLKR(lastEarn)}.00',
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w900,
+                          color: AppTheme.primaryText(context),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '$lastTimeFormatted · $lastService',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.secondaryText(context),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(2, (i) {
+                final active = _topEarningsPage == i;
+                return Container(
+                  width: 6,
+                  height: 6,
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  decoration: BoxDecoration(
+                    color: active
+                        ? AppTheme.primaryBlue
+                        : AppTheme.subtleBorder(context),
+                    shape: BoxShape.circle,
+                  ),
+                );
+              }),
+            ),
+            const Divider(height: 16),
+            InkWell(
+              onTap: () {
+                setState(() => _showTopEarningsCard = false);
+                _openEarningsFromOnlineMap();
+              },
+              child: const Padding(
+                padding: EdgeInsets.symmetric(vertical: 4),
+                child: Text(
+                  'SEE EARNINGS ACTIVITY',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.primaryBlue,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

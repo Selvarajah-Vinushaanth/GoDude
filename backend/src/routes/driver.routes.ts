@@ -931,6 +931,10 @@ driverRouter.get('/wallet', async (req: AuthenticatedRequest, res) => {
       last_offline_at: Date | null;
       offline_cooldown_until: Date | null;
       driving_limit_reached_at: Date | null;
+      safety_audio_recording_enabled: boolean;
+      emergency_contact_phone: string;
+      tips_lkr: number;
+      points: number;
     }>(
       `SELECT id, wallet_balance_lkr, pending_savings_debt_lkr,
               COALESCE(accepts_rides, TRUE) AS accepts_rides,
@@ -945,7 +949,11 @@ driverRouter.get('/wallet', async (req: AuthenticatedRequest, res) => {
               COALESCE(driving_seconds_used, 0) AS driving_seconds_used,
               last_offline_at,
               offline_cooldown_until,
-              driving_limit_reached_at
+              driving_limit_reached_at,
+              COALESCE(safety_audio_recording_enabled, FALSE) AS safety_audio_recording_enabled,
+              COALESCE(emergency_contact_phone, '') AS emergency_contact_phone,
+              COALESCE(tips_lkr, 0) AS tips_lkr,
+              COALESCE(points, 0) AS points
        FROM drivers
        WHERE user_id = $1
        LIMIT 1`,
@@ -1128,17 +1136,24 @@ driverRouter.get('/wallet', async (req: AuthenticatedRequest, res) => {
 
     const walletBal = Number(drv.wallet_balance_lkr ?? 0);
     const pendingDebt = Number(drv.pending_savings_debt_lkr ?? 0);
+    const lastTrip = tripBreakdown.length > 0 ? tripBreakdown[0] : null;
+    const totalPoints = Number(drv.points ?? 0) + Number(drv.total_trips ?? 0) * 10;
 
     res.json({
       driverId: drv.id,
       walletBalanceLKR: walletBal,
       pendingSavingsDebtLKR: pendingDebt,
       netBalanceLKR: walletBal - pendingDebt,
+      tipsLKR: Number(drv.tips_lkr ?? 0),
+      points: totalPoints,
+      safetyAudioRecordingEnabled: Boolean(drv.safety_audio_recording_enabled),
+      emergencyContactPhone: drv.emergency_contact_phone ?? '',
       acceptsRides: Boolean(drv.accepts_rides),
       acceptsParcels: Boolean(drv.accepts_parcels),
       acceptsDeliveries: Boolean(drv.accepts_deliveries),
       onlineSecondsToday,
       drivingTime,
+      lastTrip,
       weeklyEarnings: {
         weekLabel,
         totalLKR: weeklyTotalLKR,
@@ -1146,6 +1161,8 @@ driverRouter.get('/wallet', async (req: AuthenticatedRequest, res) => {
         todayTripsCount,
         todayEarningsLKR,
         onlineSecondsToday,
+        tipsLKR: Number(drv.tips_lkr ?? 0),
+        points: totalPoints,
         totalTripsAllTime: Number(drv.total_trips ?? 0),
         rating: Number(drv.rating ?? 5),
         dailyBars: weekDateKeys.map((dateKey, idx) => ({
@@ -1231,6 +1248,366 @@ driverRouter.get('/driving-time', async (req: AuthenticatedRequest, res) => {
   } catch (err) {
     res.status(400).json({
       error: err instanceof Error ? err.message : 'Failed to load driving time',
+    });
+  }
+});
+
+function formatHourBucketLabel(hour24: number): string {
+  if (hour24 === 0) return '12 AM';
+  if (hour24 === 12) return '12 PM';
+  return hour24 < 12 ? `${hour24} AM` : `${hour24 - 12} PM`;
+}
+
+driverRouter.get('/demand-heatmap', async (req: AuthenticatedRequest, res) => {
+  try {
+    const dRes = await query<{
+      id: string;
+      vehicle_type: string;
+      operating_city: string;
+      current_lat: number | null;
+      current_lng: number | null;
+    }>(
+      `SELECT id, vehicle_type, COALESCE(operating_city, '') AS operating_city, current_lat, current_lng
+       FROM drivers WHERE user_id = $1 LIMIT 1`,
+      [req.user!.sub]
+    );
+    const drv = dRes.rows[0];
+    if (!drv) {
+      res.status(404).json({ error: 'Driver profile not found.' });
+      return;
+    }
+
+    const reqLat = req.query.lat !== undefined ? Number(req.query.lat) : NaN;
+    const reqLng = req.query.lng !== undefined ? Number(req.query.lng) : NaN;
+    const centerLat =
+      Number.isFinite(reqLat) && isValidGpsCoordinates(reqLat, reqLng)
+        ? reqLat
+        : (drv.current_lat != null ? Number(drv.current_lat) : null);
+    const centerLng =
+      Number.isFinite(reqLng) && isValidGpsCoordinates(reqLat, reqLng)
+        ? reqLng
+        : (drv.current_lng != null ? Number(drv.current_lng) : null);
+
+    let resolvedCity = drv.operating_city;
+    if (!resolvedCity && centerLat !== null && centerLng !== null) {
+      const geo = await reverseGeocodeSriLanka(centerLat, centerLng).catch(() => null);
+      if (geo?.city) resolvedCity = geo.city;
+    }
+
+    // Real open demand zones from actual unfulfilled / active searching bookings
+    const openBookingsRes = await query<{
+      id: string;
+      service_type: string;
+      pickup_address: string;
+      pickup_lat: number;
+      pickup_lng: number;
+      created_at: Date;
+    }>(
+      `SELECT id, service_type, pickup_address, pickup_lat, pickup_lng, created_at
+       FROM bookings
+       WHERE driver_id IS NULL
+         AND (
+           status = 'Searching'
+           OR (service_type = 'Food Delivery' AND status IN ('Preparing', 'Ready for Pickup'))
+         )
+         AND pickup_lat IS NOT NULL
+         AND pickup_lng IS NOT NULL
+         AND created_at >= NOW() - INTERVAL '3 hours'
+       ORDER BY created_at DESC
+       LIMIT 60`
+    );
+
+    // Cluster nearby open bookings into ~1.1km demand grid cells (real rows only)
+    const clusters = new Map<
+      string,
+      {
+        latSum: number;
+        lngSum: number;
+        count: number;
+        address: string;
+        services: Set<string>;
+      }
+    >();
+    for (const row of openBookingsRes.rows) {
+      const lat = Number(row.pickup_lat);
+      const lng = Number(row.pickup_lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+      const cellKey = `${(Math.round(lat * 100) / 100).toFixed(2)},${(Math.round(lng * 100) / 100).toFixed(2)}`;
+      const existing = clusters.get(cellKey);
+      if (existing) {
+        existing.latSum += lat;
+        existing.lngSum += lng;
+        existing.count += 1;
+        existing.services.add(row.service_type);
+      } else {
+        clusters.set(cellKey, {
+          latSum: lat,
+          lngSum: lng,
+          count: 1,
+          address: row.pickup_address,
+          services: new Set([row.service_type]),
+        });
+      }
+    }
+
+    const zones = Array.from(clusters.entries()).map(([key, c]) => {
+      const estWaitMax = Math.max(2, Math.min(15, Math.round(14 / (c.count + 1))));
+      const estWaitMin = Math.max(1, estWaitMax - 3);
+      return {
+        id: `zone-${key}`,
+        area: c.address.split(',')[0].trim() || resolvedCity || 'Nearby Area',
+        city: resolvedCity || 'Sri Lanka',
+        lat: Number((c.latSum / c.count).toFixed(5)),
+        lng: Number((c.lngSum / c.count).toFixed(5)),
+        activeRequestsCount: c.count,
+        waitRangeLabel: `${estWaitMin}-${estWaitMax} min`,
+        intensity: Math.min(1, 0.35 + c.count * 0.2),
+        services: Array.from(c.services),
+      };
+    });
+
+    // Real 24-hour booking/earnings trends over the last 30 days (Asia/Colombo)
+    const hourlyRes = await query<{
+      hr: number;
+      trips_count: string;
+      avg_earn_lkr: string;
+    }>(
+      `SELECT
+         EXTRACT(HOUR FROM COALESCE(completed_at, created_at) AT TIME ZONE 'Asia/Colombo')::int AS hr,
+         COUNT(*)::text AS trips_count,
+         COALESCE(AVG(GREATEST(rider_earnings_lkr, delivery_or_service_fee_lkr, 0)), 0)::int::text AS avg_earn_lkr
+       FROM bookings
+       WHERE status != 'Cancelled'
+         AND created_at >= NOW() - INTERVAL '30 days'
+       GROUP BY 1
+       ORDER BY 1 ASC`
+    );
+    const byHour = new Map<number, { tripsCount: number; avgEarningsLKR: number }>();
+    for (const r of hourlyRes.rows) {
+      byHour.set(Number(r.hr), {
+        tripsCount: Number(r.trips_count ?? 0),
+        avgEarningsLKR: Number(r.avg_earn_lkr ?? 0),
+      });
+    }
+    const maxTripsInHour = Math.max(
+      1,
+      ...Array.from(byHour.values()).map((v) => v.tripsCount)
+    );
+    const hourlyTrends = Array.from({ length: 24 }, (_, hour) => {
+      const stat = byHour.get(hour) ?? { tripsCount: 0, avgEarningsLKR: 0 };
+      return {
+        hour,
+        label: formatHourBucketLabel(hour),
+        tripsCount: stat.tripsCount,
+        avgEarningsLKR: stat.avgEarningsLKR,
+        score: stat.tripsCount > 0 ? Number((stat.tripsCount / maxTripsInHour).toFixed(2)) : 0,
+      };
+    });
+
+    res.json({
+      city: resolvedCity || 'Colombo',
+      activeRequestsTotal: openBookingsRes.rows.length,
+      zones,
+      hourlyTrends,
+    });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to load demand heatmap',
+    });
+  }
+});
+
+driverRouter.get('/opportunities', async (req: AuthenticatedRequest, res) => {
+  try {
+    const dRes = await query<{ id: string; operating_city: string }>(
+      `SELECT id, COALESCE(operating_city, '') AS operating_city FROM drivers WHERE user_id = $1 LIMIT 1`,
+      [req.user!.sub]
+    );
+    const drv = dRes.rows[0];
+    if (!drv) {
+      res.status(404).json({ error: 'Driver profile not found.' });
+      return;
+    }
+
+    const savedOnly = req.query.savedOnly === 'true';
+    const promotionsOnly = req.query.promotionsOnly === 'true';
+    const dateFilter = typeof req.query.date === 'string' ? req.query.date.trim() : '';
+
+    const [offersRes, savedRes, trendStatsRes] = await Promise.all([
+      query<{
+        id: string;
+        title: string;
+        business_name: string;
+        category: string;
+        city: string;
+        discount_label: string;
+        promo_code: string;
+        description: string;
+        valid_until: string;
+        created_at: Date;
+      }>(
+        `SELECT id, title, business_name, category, city, discount_label, promo_code,
+                description, valid_until, created_at
+         FROM promotional_offers
+         WHERE category = 'Ride Deals'
+           AND (valid_until IS NULL OR valid_until >= TO_CHAR(NOW() AT TIME ZONE 'Asia/Colombo', 'YYYY-MM-DD'))
+         ORDER BY created_at DESC
+         LIMIT 20`
+      ),
+      query<{ opportunity_key: string }>(
+        `SELECT opportunity_key FROM driver_saved_opportunities WHERE driver_id = $1`,
+        [drv.id]
+      ),
+      query<{ hr: number; cnt: string }>(
+        `SELECT EXTRACT(HOUR FROM created_at AT TIME ZONE 'Asia/Colombo')::int AS hr, COUNT(*)::text AS cnt
+         FROM bookings
+         WHERE status != 'Cancelled' AND created_at >= NOW() - INTERVAL '30 days'
+         GROUP BY 1 ORDER BY COUNT(*) DESC LIMIT 1`
+      ),
+    ]);
+
+    const savedKeys = new Set(savedRes.rows.map((r) => r.opportunity_key));
+    const todayKey = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Colombo',
+    }).format(new Date());
+
+    const items: Array<{
+      key: string;
+      kind: 'promotion' | 'trend';
+      title: string;
+      subtitle: string;
+      categoryLabel: string;
+      badge: string;
+      city: string;
+      dateKey: string;
+      saved: boolean;
+    }> = [];
+
+    for (const o of offersRes.rows) {
+      const key = `promo:${o.id}`;
+      items.push({
+        key,
+        kind: 'promotion',
+        title: o.title,
+        subtitle: o.description,
+        categoryLabel: 'Promotions',
+        badge: o.discount_label,
+        city: o.city,
+        dateKey: todayKey,
+        saved: savedKeys.has(key),
+      });
+    }
+
+    const peakHourRow = trendStatsRes.rows[0];
+    if (peakHourRow && Number(peakHourRow.cnt) > 0) {
+      const cityLabel = drv.operating_city || 'your area';
+      const peakHr = Number(peakHourRow.hr);
+      const trendKey = `trend:${cityLabel.toLowerCase()}:${todayKey}`;
+      items.push({
+        key: trendKey,
+        kind: 'trend',
+        title: `Earnings trends for trips & deliveries in ${cityLabel}`,
+        subtitle: `Explore peak demand windows (strongest around ${formatHourBucketLabel(peakHr)}) to maximize trip earnings today.`,
+        categoryLabel: 'Earnings',
+        badge: `${Number(peakHourRow.cnt)} recent trips`,
+        city: cityLabel,
+        dateKey: todayKey,
+        saved: savedKeys.has(trendKey),
+      });
+    }
+
+    const filtered = items.filter((item) => {
+      if (savedOnly && !item.saved) return false;
+      if (promotionsOnly && item.kind !== 'promotion') return false;
+      if (dateFilter && item.dateKey !== dateFilter) return false;
+      return true;
+    });
+
+    res.json({
+      city: drv.operating_city || 'Colombo',
+      todayKey,
+      opportunities: filtered,
+    });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to load opportunities',
+    });
+  }
+});
+
+driverRouter.post('/opportunities/:key/save', async (req: AuthenticatedRequest, res) => {
+  try {
+    const key = String(req.params.key).trim();
+    if (!key) {
+      res.status(400).json({ error: 'Opportunity key is required.' });
+      return;
+    }
+    const dRes = await query<{ id: string }>(
+      'SELECT id FROM drivers WHERE user_id = $1 LIMIT 1',
+      [req.user!.sub]
+    );
+    const drv = dRes.rows[0];
+    if (!drv) {
+      res.status(404).json({ error: 'Driver profile not found.' });
+      return;
+    }
+    const existing = await query<{ id: string }>(
+      'SELECT id FROM driver_saved_opportunities WHERE driver_id = $1 AND opportunity_key = $2',
+      [drv.id, key]
+    );
+    if (existing.rows[0]) {
+      await query('DELETE FROM driver_saved_opportunities WHERE id = $1', [existing.rows[0].id]);
+      res.json({ saved: false, key });
+      return;
+    }
+    await query(
+      'INSERT INTO driver_saved_opportunities (driver_id, opportunity_key) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+      [drv.id, key]
+    );
+    res.json({ saved: true, key });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to toggle saved opportunity',
+    });
+  }
+});
+
+const safetySettingsSchema = z.object({
+  audioRecordingEnabled: z.boolean(),
+  emergencyContactPhone: z.string().max(32).optional(),
+});
+
+driverRouter.patch('/safety-settings', async (req: AuthenticatedRequest, res) => {
+  try {
+    const data = safetySettingsSchema.parse(req.body);
+    const upd = await query<{
+      safety_audio_recording_enabled: boolean;
+      emergency_contact_phone: string;
+    }>(
+      `UPDATE drivers
+       SET safety_audio_recording_enabled = $2,
+           emergency_contact_phone = COALESCE($3, emergency_contact_phone),
+           updated_at = NOW()
+       WHERE user_id = $1
+       RETURNING safety_audio_recording_enabled, emergency_contact_phone`,
+      [
+        req.user!.sub,
+        data.audioRecordingEnabled,
+        data.emergencyContactPhone?.trim() ?? null,
+      ]
+    );
+    const row = upd.rows[0];
+    if (!row) {
+      res.status(404).json({ error: 'Driver profile not found.' });
+      return;
+    }
+    res.json({
+      audioRecordingEnabled: Boolean(row.safety_audio_recording_enabled),
+      emergencyContactPhone: row.emergency_contact_phone ?? '',
+    });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to update safety settings',
     });
   }
 });

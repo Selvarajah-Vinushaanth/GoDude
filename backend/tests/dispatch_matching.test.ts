@@ -991,3 +991,59 @@ test('Scenario 21: 12-hour max driving time & 6-hour mandatory offline rest enfo
   assert.equal(dtReset.offlineSecondsRemaining, 0);
   assert.equal(dtReset.isCooldownActive, false);
 });
+
+test('Scenario 22: Real demand heatmap, hourly trends, driver opportunities & safety settings endpoints', async () => {
+  const drv = await createOnlineDriver({
+    name: 'Video UX Driver',
+    vehicleType: 'bike',
+    lat: 6.9147,
+    lng: 79.8501,
+  });
+
+  // 1. Demand heatmap + 24h real hourly trends
+  const hmRes = await api('/api/driver/demand-heatmap?lat=6.9147&lng=79.8501', {
+    token: drv.token,
+  });
+  assert.equal(hmRes.status, 200);
+  assert.ok(Array.isArray(hmRes.json.zones));
+  assert.ok(Array.isArray(hmRes.json.hourlyTrends));
+  assert.equal((hmRes.json.hourlyTrends as unknown[]).length, 24);
+
+  // 2. Discover / Opportunities endpoint & persisted save toggle
+  const oppRes = await api('/api/driver/opportunities', { token: drv.token });
+  assert.equal(oppRes.status, 200);
+  assert.ok(Array.isArray(oppRes.json.opportunities));
+  const oppList = oppRes.json.opportunities as Array<{ key: string }>;
+  if (oppList.length > 0) {
+    const saveRes = await api(
+      `/api/driver/opportunities/${encodeURIComponent(oppList[0].key)}/save`,
+      { method: 'POST', token: drv.token }
+    );
+    assert.equal(saveRes.status, 200);
+    assert.equal(saveRes.json.saved, true);
+
+    const savedFilterRes = await api('/api/driver/opportunities?savedOnly=true', {
+      token: drv.token,
+    });
+    assert.equal(savedFilterRes.status, 200);
+    assert.ok(
+      (savedFilterRes.json.opportunities as Array<{ key: string }>).some(
+        (o) => o.key === oppList[0].key
+      )
+    );
+  }
+
+  // 3. Safety toolkit audio setting persistence
+  const safetyRes = await api('/api/driver/safety-settings', {
+    method: 'PATCH',
+    token: drv.token,
+    body: { audioRecordingEnabled: true, emergencyContactPhone: '+94771234567' },
+  });
+  assert.equal(safetyRes.status, 200);
+  assert.equal(safetyRes.json.audioRecordingEnabled, true);
+  assert.equal(safetyRes.json.emergencyContactPhone, '+94771234567');
+
+  const walletRes = await api('/api/driver/wallet', { token: drv.token });
+  assert.equal(walletRes.status, 200);
+  assert.equal(walletRes.json.safetyAudioRecordingEnabled, true);
+});

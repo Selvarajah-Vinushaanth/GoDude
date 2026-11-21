@@ -449,7 +449,10 @@ class LiveRouteMap extends StatefulWidget {
   final List<LatLngCoord> routePolyline;
   final List<LatLngCoord> returnPolyline;
   final List<NearbyDriver> nearbyDrivers;
+  final List<Map<String, dynamic>> demandZones;
   final LatLngCoord? liveDriverPosition;
+  final LatLngCoord? focusPosition;
+  final int focusSignal;
   final void Function(LatLngCoord coord)? onTapMap;
   final double height;
   final double borderRadius;
@@ -473,7 +476,10 @@ class LiveRouteMap extends StatefulWidget {
     this.routePolyline = const [],
     this.returnPolyline = const [],
     this.nearbyDrivers = const [],
+    this.demandZones = const [],
     this.liveDriverPosition,
+    this.focusPosition,
+    this.focusSignal = 0,
     this.onTapMap,
     this.height = 220,
     this.borderRadius = 20,
@@ -549,11 +555,28 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
         oldWidget.liveDriverPosition?.lat != widget.liveDriverPosition?.lat ||
             oldWidget.liveDriverPosition?.lng != widget.liveDriverPosition?.lng;
     final recenterRequested = widget.recenterSignal != oldWidget.recenterSignal;
+    final focusRequested = widget.focusSignal != oldWidget.focusSignal &&
+        widget.focusPosition != null;
 
     if (endpointsChanged || polyChanged || driverChanged) {
       _syncLiveRoadGeometry();
     }
-    if (endpointsChanged || recenterRequested) {
+    if (focusRequested) {
+      final fp = widget.focusPosition!;
+      _userInteractedWithCamera = true;
+      _markProgrammaticCameraMove();
+      unawaited(
+        _mapController
+                ?.animateCamera(
+                  gmap.CameraUpdate.newLatLngZoom(
+                    gmap.LatLng(fp.lat, fp.lng),
+                    14.8,
+                  ),
+                )
+                .catchError((_) {}) ??
+            Future.value(),
+      );
+    } else if (endpointsChanged || recenterRequested) {
       _userInteractedWithCamera = false;
       _fitCameraBounds();
     } else if (polyChanged && !_userInteractedWithCamera) {
@@ -1162,7 +1185,52 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
         ),
     };
 
+    final mapCircles = <gmap.Circle>{
+      for (int i = 0; i < widget.demandZones.length; i++)
+        if (widget.demandZones[i]['lat'] is num &&
+            widget.demandZones[i]['lng'] is num)
+          gmap.Circle(
+            circleId: gmap.CircleId(
+              'heat-${widget.demandZones[i]['id'] ?? i}',
+            ),
+            center: gmap.LatLng(
+              (widget.demandZones[i]['lat'] as num).toDouble(),
+              (widget.demandZones[i]['lng'] as num).toDouble(),
+            ),
+            radius: 1400,
+            fillColor: Colors.deepOrange.withValues(
+              alpha: ((widget.demandZones[i]['intensity'] as num?)
+                          ?.toDouble() ??
+                      0.5)
+                  .clamp(0.14, 0.32),
+            ),
+            strokeColor: Colors.deepOrange.withValues(alpha: 0.55),
+            strokeWidth: 1,
+          ),
+    };
+
     final mapMarkers = <gmap.Marker>{
+      for (int i = 0; i < widget.demandZones.length; i++)
+        if (widget.demandZones[i]['lat'] is num &&
+            widget.demandZones[i]['lng'] is num)
+          gmap.Marker(
+            markerId: gmap.MarkerId(
+              'demand-${widget.demandZones[i]['id'] ?? i}',
+            ),
+            position: gmap.LatLng(
+              (widget.demandZones[i]['lat'] as num).toDouble(),
+              (widget.demandZones[i]['lng'] as num).toDouble(),
+            ),
+            icon: gmap.BitmapDescriptor.defaultMarkerWithHue(
+              gmap.BitmapDescriptor.hueRed,
+            ),
+            infoWindow: gmap.InfoWindow(
+              title:
+                  '${widget.demandZones[i]['waitRangeLabel'] ?? 'Demand'} · ${widget.demandZones[i]['area'] ?? ''}',
+              snippet:
+                  '${widget.demandZones[i]['activeRequestsCount'] ?? 1} active requests nearby',
+            ),
+          ),
       gmap.Marker(
         markerId: const gmap.MarkerId('pickup'),
         position: originLatLng,
@@ -1291,6 +1359,7 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
                 tiltGesturesEnabled: true,
                 polylines: mapPolylines,
                 markers: mapMarkers,
+                circles: mapCircles,
                 myLocationButtonEnabled: false,
                 zoomControlsEnabled: false,
                 mapToolbarEnabled: false,

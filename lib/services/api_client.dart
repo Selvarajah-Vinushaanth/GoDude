@@ -987,6 +987,61 @@ class ApiClient {
     return _request('GET', '/api/driver/driving-time');
   }
 
+  Future<Map<String, dynamic>> fetchDriverDemandHeatmap({
+    double? lat,
+    double? lng,
+  }) {
+    final qs = (lat != null && lng != null) ? '?lat=$lat&lng=$lng' : '';
+    return _request('GET', '/api/driver/demand-heatmap$qs');
+  }
+
+  Future<Map<String, dynamic>> fetchDriverOpportunities({
+    bool savedOnly = false,
+    bool promotionsOnly = false,
+    String? dateKey,
+  }) {
+    final params = <String>[];
+    if (savedOnly) params.add('savedOnly=true');
+    if (promotionsOnly) params.add('promotionsOnly=true');
+    if (dateKey != null && dateKey.isNotEmpty) {
+      params.add('date=${Uri.encodeQueryComponent(dateKey)}');
+    }
+    final qs = params.isEmpty ? '' : '?${params.join('&')}';
+    return _request('GET', '/api/driver/opportunities$qs');
+  }
+
+  Future<bool> toggleSaveDriverOpportunity(String opportunityKey) async {
+    final res = await _request(
+      'POST',
+      '/api/driver/opportunities/${Uri.encodeComponent(opportunityKey)}/save',
+    );
+    return res['saved'] as bool? ?? false;
+  }
+
+  Future<void> updateDriverSafetySettings({
+    required bool audioRecordingEnabled,
+    String? emergencyContactPhone,
+  }) async {
+    await _request(
+      'PATCH',
+      '/api/driver/safety-settings',
+      body: {
+        'audioRecordingEnabled': audioRecordingEnabled,
+        'emergencyContactPhone': ?emergencyContactPhone,
+      },
+    );
+  }
+
+  Future<void> markNotificationsRead({List<String>? ids}) async {
+    await _request(
+      'POST',
+      '/api/me/notifications/read',
+      body: {
+        if (ids != null && ids.isNotEmpty) 'ids': ids,
+      },
+    );
+  }
+
   Future<Map<String, dynamic>> updateDriverPreferences({
     required bool acceptsRides,
     required bool acceptsParcels,

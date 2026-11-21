@@ -51,10 +51,11 @@ class GoDudePartnerApp extends StatelessWidget {
 }
 
 enum PartnerTab {
-  driverDrive,
+  driverHome,
+  driverDiscover,
   driverEarnings,
-  driverTrips,
-  driverAccount,
+  driverInbox,
+  driverMenu,
   restaurantOrders,
   restaurantMenu,
   restaurantEarnings,
@@ -79,8 +80,7 @@ class _PartnerRootShellState extends State<PartnerRootShell>
   bool _initializing = true;
   bool _authenticated = false;
   bool _socketConnected = false;
-  PartnerTab _activeTab = PartnerTab.driverDrive;
-  String _driverAccountSubView = 'overview'; // 'overview' | 'preferences' | 'profile'
+  PartnerTab _activeTab = PartnerTab.driverHome;
   String _restaurantAccountSubView = 'overview'; // 'overview' | 'settings' | 'history'
 
   bool get _canAccessDriver => _profile?.role == 'driver';
@@ -101,12 +101,17 @@ class _PartnerRootShellState extends State<PartnerRootShell>
   List<SriLankaLocation> _locations = [];
   CustomerProfile? _profile;
   List<ActivityBooking> _bookings = [];
+  List<Map<String, dynamic>> _driverNotifications = [];
   final List<ActivityBooking> _incomingRestaurantOrders = [];
   int _driverOfferSignal = 0;
   int _restaurantSignal = 0;
   Map<String, dynamic>? _latestRestaurantEvent;
   String? _toastMessage;
   bool _driverFullScreenOnline = false;
+  bool _driverIsOnline = false;
+
+  int get _unreadInboxCount =>
+      _driverNotifications.where((n) => n['isRead'] != true).length;
 
   @override
   void initState() {
@@ -163,10 +168,12 @@ class _PartnerRootShellState extends State<PartnerRootShell>
         _apiClient.fetchProfile(),
         _apiClient.fetchBookings(),
         bootFuture,
+        _apiClient.fetchNotifications().catchError((_) => <Map<String, dynamic>>[]),
       ]);
       final profile = results[0] as CustomerProfile;
       final bookings = results[1] as List<ActivityBooking>;
       final boot = results[2] as BootstrapPayload?;
+      final notifications = results[3] as List<Map<String, dynamic>>;
       final effectiveRole = profile.role;
 
       final wasAlreadyAuthed = _authenticated;
@@ -175,14 +182,15 @@ class _PartnerRootShellState extends State<PartnerRootShell>
         if (boot != null) _locations = boot.locations;
         _profile = profile;
         _bookings = bookings;
+        _driverNotifications = notifications;
+        _driverIsOnline = profile.driverProfile?.isOnline ?? false;
         _authenticated = true;
         if (!wasAlreadyAuthed || preferredRole != null) {
           if (effectiveRole == 'merchant') {
             _activeTab = PartnerTab.restaurantOrders;
             _restaurantAccountSubView = 'overview';
           } else if (effectiveRole == 'driver') {
-            _activeTab = PartnerTab.driverDrive;
-            _driverAccountSubView = 'overview';
+            _activeTab = PartnerTab.driverHome;
           }
         }
       });
@@ -208,13 +216,17 @@ class _PartnerRootShellState extends State<PartnerRootShell>
       final results = await Future.wait([
         _apiClient.fetchProfile(),
         _apiClient.fetchBookings(),
+        _apiClient.fetchNotifications().catchError((_) => <Map<String, dynamic>>[]),
       ]);
       if (!mounted) return;
       final freshProfile = results[0] as CustomerProfile;
       final freshBookings = results[1] as List<ActivityBooking>;
+      final freshNotifications = results[2] as List<Map<String, dynamic>>;
       setState(() {
         _profile = freshProfile;
         _bookings = freshBookings;
+        _driverNotifications = freshNotifications;
+        _driverIsOnline = freshProfile.driverProfile?.isOnline ?? _driverIsOnline;
         _restaurantSignal++;
       });
     } catch (_) {}
@@ -354,6 +366,12 @@ class _PartnerRootShellState extends State<PartnerRootShell>
       },
       onNotificationNew: (notif) {
         if (!mounted) return;
+        setState(() {
+          _driverNotifications = [
+            Map<String, dynamic>.from(notif),
+            ..._driverNotifications,
+          ];
+        });
         final title = notif['title'] as String?;
         final body = notif['body'] as String?;
         final msg = [
@@ -419,7 +437,7 @@ class _PartnerRootShellState extends State<PartnerRootShell>
     }
 
     final hidePartnerBottomNav = _canAccessDriver &&
-        _activeTab == PartnerTab.driverDrive &&
+        _activeTab == PartnerTab.driverHome &&
         _driverFullScreenOnline;
 
     return Scaffold(
@@ -506,70 +524,73 @@ class _PartnerRootShellState extends State<PartnerRootShell>
 
     if (_canAccessDriver) {
       final resolvedDriverTab = switch (_activeTab) {
-        PartnerTab.driverDrive ||
+        PartnerTab.driverHome ||
+        PartnerTab.driverDiscover ||
         PartnerTab.driverEarnings ||
-        PartnerTab.driverTrips ||
-        PartnerTab.driverAccount =>
+        PartnerTab.driverInbox ||
+        PartnerTab.driverMenu =>
           _activeTab,
-        _ => PartnerTab.driverDrive,
+        _ => PartnerTab.driverHome,
       };
-      final idx = switch (resolvedDriverTab) {
-        PartnerTab.driverDrive => 0,
-        PartnerTab.driverEarnings => 1,
-        PartnerTab.driverTrips => 2,
-        PartnerTab.driverAccount => 3,
-        _ => 0,
+      final driverSubTab = switch (resolvedDriverTab) {
+        PartnerTab.driverHome => 'dashboard',
+        PartnerTab.driverDiscover => 'discover',
+        PartnerTab.driverEarnings => 'earnings',
+        PartnerTab.driverInbox => 'inbox',
+        PartnerTab.driverMenu => 'menu',
+        _ => 'dashboard',
       };
-      return IndexedStack(
-        index: idx,
-        children: [
-          DriverModeView(
-            apiClient: _apiClient,
-            socketService: _socketService,
-            locationService: _locationService,
-            profile: profile,
-            locations: _locations,
-            liveOfferSignal: _driverOfferSignal,
-            controlledSubTab: 'dashboard',
-            showTopNavBar: false,
-            onFullScreenModeChanged: (full) {
-              if (_driverFullScreenOnline != full && mounted) {
-                setState(() => _driverFullScreenOnline = full);
-              }
-            },
-            onNavigateToEarnings: () =>
-                setState(() => _activeTab = PartnerTab.driverEarnings),
-            onProfileUpdated: _loadPartnerWorkspace,
-            onBackHome: () =>
-                setState(() => _activeTab = PartnerTab.driverAccount),
-          ),
-          DriverModeView(
-            apiClient: _apiClient,
-            socketService: _socketService,
-            locationService: _locationService,
-            profile: profile,
-            locations: _locations,
-            liveOfferSignal: _driverOfferSignal,
-            controlledSubTab: 'earnings',
-            showTopNavBar: false,
-            onProfileUpdated: _loadPartnerWorkspace,
-            onBackHome: () =>
-                setState(() => _activeTab = PartnerTab.driverAccount),
-          ),
-          ActivityView(
-            bookings: _bookings,
-            currentLocation: _locations.isNotEmpty ? _locations.first : null,
-            isPartnerMode: true,
-            onCancelBooking: (id) async {
-              await _apiClient.cancelBooking(id);
-              await _loadPartnerWorkspace();
-            },
-            onRefreshBookings: _loadPartnerWorkspace,
-            onBookNewService: (_) =>
-                setState(() => _activeTab = PartnerTab.driverDrive),
-          ),
-          _buildDriverAccountTab(profile),
-        ],
+      return DriverModeView(
+        apiClient: _apiClient,
+        socketService: _socketService,
+        locationService: _locationService,
+        profile: profile,
+        locations: _locations,
+        bookings: _bookings,
+        notifications: _driverNotifications,
+        liveOfferSignal: _driverOfferSignal,
+        controlledSubTab: driverSubTab,
+        showTopNavBar: false,
+        onFullScreenModeChanged: (full) {
+          if (_driverFullScreenOnline != full && mounted) {
+            setState(() => _driverFullScreenOnline = full);
+          }
+        },
+        onOnlineStateChanged: (online) {
+          if (_driverIsOnline != online && mounted) {
+            setState(() => _driverIsOnline = online);
+          }
+        },
+        onNavigateToEarnings: () =>
+            setState(() => _activeTab = PartnerTab.driverEarnings),
+        onTabChangeRequested: (tabKey) {
+          final nextTab = switch (tabKey) {
+            'dashboard' || 'home' => PartnerTab.driverHome,
+            'discover' => PartnerTab.driverDiscover,
+            'earnings' => PartnerTab.driverEarnings,
+            'inbox' => PartnerTab.driverInbox,
+            'menu' => PartnerTab.driverMenu,
+            _ => _activeTab,
+          };
+          if (mounted) setState(() => _activeTab = nextTab);
+        },
+        onMarkNotificationsRead: () async {
+          if (_driverNotifications.any((n) => n['isRead'] != true)) {
+            setState(() {
+              _driverNotifications = _driverNotifications
+                  .map((n) => {...n, 'isRead': true})
+                  .toList();
+            });
+            await _apiClient.markNotificationsRead().catchError((_) {});
+          }
+        },
+        onCancelBooking: (id) async {
+          await _apiClient.cancelBooking(id);
+          await _loadPartnerWorkspace();
+        },
+        onSignOut: _signOutPartner,
+        onProfileUpdated: _loadPartnerWorkspace,
+        onBackHome: () => setState(() => _activeTab = PartnerTab.driverHome),
       );
     }
 
@@ -697,126 +718,6 @@ class _PartnerRootShellState extends State<PartnerRootShell>
               fontSize: 11,
               fontWeight: FontWeight.bold,
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDriverAccountTab(CustomerProfile profile) {
-    final l10n = LocaleController.instance;
-    if (_driverAccountSubView == 'preferences' ||
-        _driverAccountSubView == 'profile') {
-      return Column(
-        children: [
-          SafeArea(
-            bottom: false,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              color: AppTheme.cardSurface(context),
-              child: Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.arrow_back_rounded),
-                    onPressed: () =>
-                        setState(() => _driverAccountSubView = 'overview'),
-                  ),
-                  Text(
-                    _driverAccountSubView == 'preferences'
-                        ? 'Trip & Delivery Preferences'
-                        : 'Vehicle & Licence Profile',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w900,
-                      color: AppTheme.primaryText(context),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Expanded(
-            child: DriverModeView(
-              apiClient: _apiClient,
-              socketService: _socketService,
-              locationService: _locationService,
-              profile: profile,
-              locations: _locations,
-              liveOfferSignal: _driverOfferSignal,
-              controlledSubTab: _driverAccountSubView,
-              showTopNavBar: false,
-              onProfileUpdated: _loadPartnerWorkspace,
-              onBackHome: () =>
-                  setState(() => _driverAccountSubView = 'overview'),
-            ),
-          ),
-        ],
-      );
-    }
-
-    return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          _buildAccountHeaderCard(profile),
-          const SizedBox(height: 16),
-          ListTile(
-            tileColor: AppTheme.cardSurface(context),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-            leading: const Icon(
-              Icons.badge_rounded,
-              color: AppTheme.primaryBlue,
-            ),
-            title: Text(
-              'Vehicle, Licence & Verification',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: AppTheme.primaryText(context),
-              ),
-            ),
-            subtitle: Text(
-              profile.driverProfile != null
-                  ? '${profile.driverProfile!.vehicleName} (${profile.driverProfile!.plateNumber})'
-                  : 'Complete driver registration',
-            ),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => setState(() => _driverAccountSubView = 'profile'),
-          ),
-          const SizedBox(height: 10),
-          ListTile(
-            tileColor: AppTheme.cardSurface(context),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-            leading: const Icon(
-              Icons.tune_rounded,
-              color: AppTheme.primaryBlue,
-            ),
-            title: Text(
-              'Trip & Delivery Preferences',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: AppTheme.primaryText(context),
-              ),
-            ),
-            subtitle: const Text(
-              'Toggle Rides, Parcel Delivery & Food Delivery',
-            ),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => setState(() => _driverAccountSubView = 'preferences'),
-          ),
-          const SizedBox(height: 18),
-          OutlinedButton.icon(
-            onPressed: _signOutPartner,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: Colors.red,
-              side: const BorderSide(color: Colors.red),
-              padding: const EdgeInsets.symmetric(vertical: 12),
-            ),
-            icon: const Icon(Icons.logout, size: 16),
-            label: Text('${l10n.tr('sign_out')} Driver Account'),
           ),
         ],
       ),
@@ -984,10 +885,11 @@ class _PartnerRootShellState extends State<PartnerRootShell>
 
     final tabs = _canAccessDriver
         ? const <PartnerTab>[
-            PartnerTab.driverDrive,
+            PartnerTab.driverHome,
+            PartnerTab.driverDiscover,
             PartnerTab.driverEarnings,
-            PartnerTab.driverTrips,
-            PartnerTab.driverAccount,
+            PartnerTab.driverInbox,
+            PartnerTab.driverMenu,
           ]
         : const <PartnerTab>[
             PartnerTab.restaurantOrders,
@@ -1005,41 +907,47 @@ class _PartnerRootShellState extends State<PartnerRootShell>
         final target = tabs[idx];
         setState(() {
           _activeTab = target;
-          if (target == PartnerTab.driverAccount) {
-            _driverAccountSubView = 'overview';
-          }
           if (target == PartnerTab.restaurantAccount) {
             _restaurantAccountSubView = 'overview';
           }
         });
-        if (target == PartnerTab.driverTrips) {
-          unawaited(_loadPartnerWorkspace());
+        if (target == PartnerTab.driverInbox ||
+            target == PartnerTab.driverMenu ||
+            target == PartnerTab.driverHome) {
+          unawaited(_syncPartnerStateSilent());
         }
       },
       items: tabs.map((t) {
         switch (t) {
-          case PartnerTab.driverDrive:
+          case PartnerTab.driverHome:
             return const GlassNavDestination(
-              label: 'Drive',
-              icon: Icons.directions_car_rounded,
+              label: 'Home',
+              icon: Icons.home_rounded,
+              activeColor: AppTheme.primaryBlue,
+            );
+          case PartnerTab.driverDiscover:
+            return const GlassNavDestination(
+              label: 'Discover',
+              icon: Icons.explore_outlined,
               activeColor: AppTheme.primaryBlue,
             );
           case PartnerTab.driverEarnings:
             return const GlassNavDestination(
               label: 'Earnings',
-              icon: Icons.bar_chart_rounded,
+              icon: Icons.payments_outlined,
               activeColor: AppTheme.foodGreen,
             );
-          case PartnerTab.driverTrips:
-            return const GlassNavDestination(
-              label: 'Trips',
-              icon: Icons.assignment_rounded,
-              activeColor: AppTheme.savingsOrange,
+          case PartnerTab.driverInbox:
+            return GlassNavDestination(
+              label: 'Inbox',
+              icon: Icons.mail_outline_rounded,
+              activeColor: AppTheme.primaryBlue,
+              badgeCount: _unreadInboxCount,
             );
-          case PartnerTab.driverAccount:
+          case PartnerTab.driverMenu:
             return const GlassNavDestination(
-              label: 'Account',
-              icon: Icons.person_rounded,
+              label: 'Menu',
+              icon: Icons.menu_rounded,
               activeColor: AppTheme.darkNavy,
             );
           case PartnerTab.restaurantOrders:

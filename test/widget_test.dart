@@ -724,7 +724,7 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
 
-    // Driver login: sees Driver tabs ONLY (Drive, Earnings, Trips, Account; NO Restaurant controls)
+    // Driver login: sees PickMe/Uber video 5 Driver tabs ONLY (Home, Discover, Earnings, Inbox, Menu; NO Restaurant controls)
     await tester.pumpWidget(
       GoDudePartnerApp(
         key: const ValueKey('partner-driver-only'),
@@ -733,24 +733,42 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Drive'), findsOneWidget);
-    expect(find.text('Earnings'), findsOneWidget);
-    expect(find.text('Trips'), findsOneWidget);
-    expect(find.text('Account'), findsOneWidget);
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('Discover'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(GlassFloatingNavBar),
+        matching: find.text('Earnings'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Inbox'), findsOneWidget);
+    expect(find.text('Menu'), findsOneWidget);
     expect(find.text('Orders'), findsNothing);
-    expect(find.text('Menu'), findsNothing);
+
+    // Tapping Driver Discover tab opens Discover empty/opportunities view
+    await tester.tap(find.text('Discover'));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved'), findsOneWidget);
+    expect(find.text('Promotions'), findsOneWidget);
 
     // Tapping Driver Earnings tab opens dedicated Earnings & Wallet view
-    await tester.tap(find.text('Earnings'));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(GlassFloatingNavBar),
+        matching: find.text('Earnings'),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Earnings & Wallet'), findsOneWidget);
 
-    // Driver Account tab must NOT have any dual-partner switching or Restaurant controls
-    await tester.tap(find.text('Account'));
+    // Driver Menu tab opens structured Menu (and MUST NOT expose Restaurant switching)
+    await tester.tap(find.text('Menu'));
     await tester.pumpAndSettle();
     expect(find.text('Need Both Driver & Restaurant?'), findsNothing);
     expect(find.text('Vehicle, Licence & Verification'), findsOneWidget);
     expect(find.text('Trip & Delivery Preferences'), findsOneWidget);
+    expect(find.text('Trip History'), findsOneWidget);
 
     // Merchant login: sees Restaurant tabs ONLY (Orders, Menu, Earnings, Account; NO Driver controls)
     await tester.pumpWidget(
@@ -2496,7 +2514,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Switch to Earnings & Wallet
-    await tester.tap(find.text('Earnings'));
+    await tester.tap(find.text('Earnings').first);
     await tester.pumpAndSettle();
     expect(find.text('LKR 930.00'), findsOneWidget);
     expect(find.text('7 m'), findsOneWidget);
@@ -3470,6 +3488,43 @@ class _UberDriverFakeApiClient extends _FakeApiClient {
       };
 
   @override
+  Future<Map<String, dynamic>> fetchDriverDemandHeatmap({
+    double? lat,
+    double? lng,
+  }) async =>
+      {
+        'city': 'Colombo',
+        'activeRequestsTotal': 1,
+        'zones': [
+          {
+            'id': 'zone-1',
+            'area': 'Kollupitiya',
+            'city': 'Colombo',
+            'lat': 6.9147,
+            'lng': 79.8501,
+            'activeRequestsCount': 1,
+            'waitRangeLabel': '1-8 min',
+            'intensity': 0.6,
+          },
+        ],
+        'hourlyTrends': [
+          {'hour': 8, 'label': '8 AM', 'tripsCount': 2, 'avgEarningsLKR': 450},
+          {'hour': 18, 'label': '6 PM', 'tripsCount': 5, 'avgEarningsLKR': 620},
+        ],
+      };
+
+  @override
+  Future<Map<String, dynamic>> fetchDriverOpportunities({
+    bool savedOnly = false,
+    bool promotionsOnly = false,
+    String? dateKey,
+  }) async =>
+      {
+        'city': 'Colombo',
+        'opportunities': const [],
+      };
+
+  @override
   Future<Map<String, dynamic>> updateDriverPreferences({
     required bool acceptsRides,
     required bool acceptsParcels,
@@ -3671,13 +3726,24 @@ void _registerDriverFullScreenAndDropOffTests() {
     expect(find.text("You're online"), findsOneWidget);
     expect(find.textContaining('0% commission'), findsNothing);
 
-    // Tap expand list icon to slide up the bottom panel & reveal Driving Time + OFFLINE
+    // Tap Safety Shield to verify Safety Toolkit modal
+    await tester.tap(find.byIcon(Icons.shield_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('Safety Toolkit'), findsOneWidget);
+    expect(find.text('Emergency assistance'), findsOneWidget);
+    expect(find.text('Proof of trip status'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pumpAndSettle();
+
+    // Tap expand list icon to slide up the Trip Planner panel & reveal Driving Time + GO OFFLINE
     await tester.tap(find.byIcon(Icons.format_list_bulleted_rounded));
     await tester.pumpAndSettle();
 
+    expect(find.text('Trip Planner'), findsOneWidget);
+    expect(find.text('See Earnings Trends'), findsOneWidget);
     expect(find.text('See driving time'), findsOneWidget);
     expect(find.text('Waybill'), findsOneWidget);
-    expect(find.text('OFFLINE'), findsOneWidget);
+    expect(find.text('GO OFFLINE'), findsOneWidget);
     expect(find.textContaining('0% commission'), findsNothing);
 
     // Open Driving time screen and verify 12-hour & 6-hour policy cards
@@ -3692,18 +3758,18 @@ void _registerDriverFullScreenAndDropOffTests() {
     expect(find.text('Maximum Driving Time'), findsOneWidget);
     expect(find.text('6 Hours Offline'), findsOneWidget);
 
-    // Return to full-screen online map & tap OFFLINE button
+    // Return to full-screen online map & tap GO OFFLINE button
     await tester.tap(find.byIcon(Icons.arrow_back_rounded));
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.format_list_bulleted_rounded));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
-      find.text('OFFLINE'),
+      find.text('GO OFFLINE'),
       120,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('OFFLINE'));
+    await tester.tap(find.text('GO OFFLINE'));
     await tester.pumpAndSettle();
 
     expect(fullScreenStates.last, isFalse);

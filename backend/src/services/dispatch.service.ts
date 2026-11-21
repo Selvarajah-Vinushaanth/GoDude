@@ -42,6 +42,7 @@ import {
   recalculateManyDriversAvailability,
   syncDriverPoolSnapshot,
 } from './availability.service.js';
+import { recordCompletedTripDrivingSeconds } from './driving_time.service.js';
 
 function isDispatchableBookingStatus(serviceType: string, status: string): boolean {
   if (serviceType === 'Food Delivery') {
@@ -2487,6 +2488,11 @@ export async function completeRideTrip(params: {
        WHERE id = $1`,
       [b.driver_id]
     );
+    const drivingLimit = await recordCompletedTripDrivingSeconds(
+      client,
+      b.driver_id,
+      elapsedSeconds
+    );
     await releaseDriversToPool([b.driver_id], client);
 
     await captureBookingPayment(client, {
@@ -2506,10 +2512,31 @@ export async function completeRideTrip(params: {
       savingsPct: activeSavingsPct,
     });
 
-    return b;
+    return {
+      ...b,
+      drivingLimitReached: drivingLimit.limitReached,
+      offlineCooldownUntil: drivingLimit.offlineCooldownUntil,
+    };
   });
 
   await releaseDriversToPool([completed.driver_id]).catch(() => {});
+  if (completed.drivingLimitReached) {
+    await removeDriverFromGeoIndex(completed.driver_id, completed.driver_vehicle_type).catch(
+      () => {}
+    );
+    ioInstance?.to(`driver:${completed.driver_id}`).emit('driver:driving_limit_reached', {
+      driverId: completed.driver_id,
+      cooldownUntil: completed.offlineCooldownUntil?.toISOString() ?? null,
+    });
+    void notifyUser({
+      userId: params.driverUserId,
+      bookingId: completed.id,
+      roleTarget: 'driver',
+      eventType: 'driving_limit_reached',
+      title: '12-Hour Driving Limit Reached',
+      body: 'For your safety, you have been placed offline for a mandatory 6-hour rest period.',
+    });
+  }
 
   const apiBooking = (await getBookingByIdForApi(completed.id))!;
   ioInstance?.to(`booking:${completed.id}`).emit('booking:status:updated', apiBooking);

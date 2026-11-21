@@ -18,6 +18,8 @@ class DriverModeView extends StatefulWidget {
   final int liveOfferSignal;
   final String? controlledSubTab;
   final bool showTopNavBar;
+  final ValueChanged<bool>? onFullScreenModeChanged;
+  final VoidCallback? onNavigateToEarnings;
   final VoidCallback onProfileUpdated;
   final VoidCallback onBackHome;
 
@@ -31,6 +33,8 @@ class DriverModeView extends StatefulWidget {
     this.liveOfferSignal = 0,
     this.controlledSubTab,
     this.showTopNavBar = true,
+    this.onFullScreenModeChanged,
+    this.onNavigateToEarnings,
     required this.onProfileUpdated,
     required this.onBackHome,
   });
@@ -47,7 +51,7 @@ class _DriverModeViewState extends State<DriverModeView> {
 
   bool _isOnline = false;
   bool _isBusy = false;
-  String _driverSubTab = 'dashboard'; // 'dashboard' | 'earnings' | 'preferences' | 'profile'
+  String _driverSubTab = 'dashboard'; // 'dashboard' | 'earnings' | 'preferences' | 'profile' | 'driving_time'
   String? _statusMessage;
   GpsFix? _lastFix;
   String? _operatingCity;
@@ -77,6 +81,35 @@ class _DriverModeViewState extends State<DriverModeView> {
   List<Map<String, dynamic>> _tripBreakdown = const [];
   List<Map<String, dynamic>> _walletTransactions = const [];
 
+  // 12-hour driving time & 6-hour offline rest policy state (real backend values)
+  int _maxDrivingSeconds = 12 * 3600;
+  int _requiredOfflineSeconds = 6 * 3600;
+  int _drivingSecondsUsed = 0;
+  int _drivingSecondsRemaining = 12 * 3600;
+  int _offlineSecondsRemaining = 0;
+  bool _isDrivingCooldownActive = false;
+
+  // Full-screen online map & swipe-up sheet controller
+  final DraggableScrollableController _onlineSheetController =
+      DraggableScrollableController();
+  bool _onlineSheetExpanded = false;
+  int _mapRecenterSignal = 0;
+  bool? _lastReportedFullScreen;
+
+  void _syncFullScreenCallback() {
+    final isFullScreen = widget.profile.driverProfile != null &&
+        _isOnline &&
+        (widget.profile.driverProfile?.isApprovedForWork ?? false) &&
+        _driverSubTab == 'dashboard';
+    if (_lastReportedFullScreen == isFullScreen) return;
+    _lastReportedFullScreen = isFullScreen;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        widget.onFullScreenModeChanged?.call(isFullScreen);
+      }
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -104,6 +137,7 @@ class _DriverModeViewState extends State<DriverModeView> {
       }
       unawaited(_refreshDriverWallet());
     }
+    _syncFullScreenCallback();
     _refreshDriverRequests();
     int tick = 0;
     _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
@@ -150,6 +184,45 @@ class _DriverModeViewState extends State<DriverModeView> {
     return netLkr < 0 ? '-LKR $absFormatted.00' : 'LKR $absFormatted.00';
   }
 
+  String _formatDrivingHrMin(int totalSeconds) {
+    final safe = totalSeconds < 0 ? 0 : totalSeconds;
+    if (safe <= 0) return '0 min';
+    final totalMins = (safe / 60).ceil();
+    final hrs = totalMins ~/ 60;
+    final mins = totalMins % 60;
+    if (hrs <= 0) return '$mins min';
+    return '$hrs hr $mins min';
+  }
+
+  void _applyDrivingTimeMap(Map<String, dynamic> dt) {
+    _maxDrivingSeconds =
+        (dt['maxDrivingSeconds'] as num?)?.toInt() ?? _maxDrivingSeconds;
+    _requiredOfflineSeconds =
+        (dt['requiredOfflineSeconds'] as num?)?.toInt() ??
+            _requiredOfflineSeconds;
+    _drivingSecondsUsed =
+        (dt['drivingSecondsUsed'] as num?)?.toInt() ?? _drivingSecondsUsed;
+    _drivingSecondsRemaining =
+        (dt['drivingSecondsRemaining'] as num?)?.toInt() ??
+            (_maxDrivingSeconds - _drivingSecondsUsed)
+                .clamp(0, _maxDrivingSeconds);
+    _offlineSecondsRemaining =
+        (dt['offlineSecondsRemaining'] as num?)?.toInt() ?? 0;
+    _isDrivingCooldownActive =
+        dt['isCooldownActive'] as bool? ?? (_offlineSecondsRemaining > 0);
+  }
+
+  Future<void> _refreshDrivingTime() async {
+    try {
+      final res = await widget.apiClient.fetchDriverDrivingTime();
+      if (!mounted) return;
+      final dt = res['drivingTime'];
+      if (dt is Map) {
+        setState(() => _applyDrivingTimeMap(Map<String, dynamic>.from(dt)));
+      }
+    } catch (_) {}
+  }
+
   Future<void> _refreshDriverWallet() async {
     try {
       final w = await widget.apiClient.fetchDriverWallet();
@@ -160,6 +233,9 @@ class _DriverModeViewState extends State<DriverModeView> {
       final weekly = w['weeklyEarnings'] is Map
           ? Map<String, dynamic>.from(w['weeklyEarnings'] as Map)
           : const <String, dynamic>{};
+      final drivingTimeRaw = w['drivingTime'] is Map
+          ? Map<String, dynamic>.from(w['drivingTime'] as Map)
+          : null;
       setState(() {
         _walletBalanceLKR = bal;
         _pendingSavingsDebtLKR = debt;
@@ -170,6 +246,9 @@ class _DriverModeViewState extends State<DriverModeView> {
             w['acceptsDeliveries'] as bool? ?? _acceptsDeliveries;
         _onlineSecondsToday =
             (w['onlineSecondsToday'] as num?)?.toInt() ?? _onlineSecondsToday;
+        if (drivingTimeRaw != null) {
+          _applyDrivingTimeMap(drivingTimeRaw);
+        }
         if (weekly.isNotEmpty) {
           _weekLabel =
               (weekly['weekLabel'] as String?) ?? _computeCurrentWeekLabel();
@@ -408,6 +487,7 @@ class _DriverModeViewState extends State<DriverModeView> {
       _refreshDriverRequests();
       unawaited(_refreshDriverWallet());
     }
+    _syncFullScreenCallback();
   }
 
   Future<void> _startLiveGpsStream() async {
@@ -450,6 +530,7 @@ class _DriverModeViewState extends State<DriverModeView> {
   void dispose() {
     _pollTimer?.cancel();
     _waitTickTimer?.cancel();
+    _onlineSheetController.dispose();
     widget.locationService.stopLiveStream();
     _vehicleNameController.dispose();
     _plateController.dispose();
@@ -544,14 +625,24 @@ class _DriverModeViewState extends State<DriverModeView> {
       if (mounted) {
         setState(() {
           _isOnline = value;
+          if (value) {
+            _driverSubTab = 'dashboard';
+            _onlineSheetExpanded = false;
+          }
           _statusMessage = value
               ? 'You are ONLINE and broadcasting live GPS${_operatingCity != null ? ' ($_operatingCity)' : ''}.'
               : 'You are OFFLINE.';
         });
+        _syncFullScreenCallback();
       }
+      unawaited(_refreshDriverWallet());
       widget.onProfileUpdated();
     } catch (e) {
-      if (mounted) setState(() => _statusMessage = e.toString());
+      if (mounted) {
+        setState(() =>
+            _statusMessage = e.toString().replaceFirst('Exception: ', ''));
+        unawaited(_refreshDrivingTime());
+      }
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }
@@ -570,6 +661,7 @@ class _DriverModeViewState extends State<DriverModeView> {
       if (_isOnline && fresh == false) {
         unawaited(_sendPeriodicGpsHeartbeat());
       }
+      final hadUrgent = _activeTrip != null || _pendingOffers.isNotEmpty;
       setState(() {
         _pendingOffers = (res['offers'] as List<dynamic>? ?? [])
             .map((e) => Map<String, dynamic>.from(e as Map))
@@ -579,6 +671,22 @@ class _DriverModeViewState extends State<DriverModeView> {
                 Map<String, dynamic>.from(res['activeTrip'] as Map))
             : null;
       });
+      final hasUrgentNow = _activeTrip != null || _pendingOffers.isNotEmpty;
+      if (hasUrgentNow && !hadUrgent && _isOnline) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted &&
+              _onlineSheetController.isAttached &&
+              _onlineSheetController.size < 0.45) {
+            unawaited(
+              _onlineSheetController.animateTo(
+                0.62,
+                duration: const Duration(milliseconds: 280),
+                curve: Curves.easeOutCubic,
+              ),
+            );
+          }
+        });
+      }
       _syncWaitTimerTicker();
     } catch (_) {}
   }
@@ -1635,6 +1743,24 @@ class _DriverModeViewState extends State<DriverModeView> {
           ],
         ),
         const SizedBox(height: 14),
+        if (!_isOnline) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFEDD5),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Text(
+              'You can go online by selecting available services',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF7C2D12),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           decoration: BoxDecoration(
@@ -1809,6 +1935,17 @@ class _DriverModeViewState extends State<DriverModeView> {
     final hasDriverProfile = widget.profile.driverProfile != null;
     final isOnlineEffective =
         _isOnline && (widget.profile.driverProfile?.isApprovedForWork ?? false);
+    _syncFullScreenCallback();
+
+    if (hasDriverProfile && _driverSubTab == 'driving_time') {
+      return _buildDrivingTimeScreen(context);
+    }
+
+    if (hasDriverProfile &&
+        isOnlineEffective &&
+        _driverSubTab == 'dashboard') {
+      return _buildOnlineFullScreenView(context);
+    }
 
     return SingleChildScrollView(
       padding: const EdgeInsets.only(bottom: 120),
@@ -2424,10 +2561,45 @@ class _DriverModeViewState extends State<DriverModeView> {
                         const SizedBox(height: 12),
                         Builder(builder: (ctx) {
                           final drv = widget.profile.driverProfile!;
-                          final canToggle = !_isBusy && drv.isApprovedForWork;
+                          final blockedByDrivingRest =
+                              !_isOnline && _isDrivingCooldownActive;
+                          final canToggle = !_isBusy &&
+                              drv.isApprovedForWork &&
+                              !blockedByDrivingRest;
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              if (blockedByDrivingRest)
+                                Container(
+                                  margin: const EdgeInsets.only(bottom: 10),
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFEF2F2),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                        color: const Color(0xFFFCA5A5)),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.hourglass_bottom_rounded,
+                                        size: 18,
+                                        color: Color(0xFFDC2626),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          '12-hour driving limit reached. Mandatory 6-hour rest remaining: ${_formatDrivingHrMin(_offlineSecondsRemaining)}.',
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFF991B1B),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               if (!drv.isApprovedForWork)
                                 Container(
                                   margin: const EdgeInsets.only(bottom: 10),
@@ -2487,12 +2659,15 @@ class _DriverModeViewState extends State<DriverModeView> {
                                       const EdgeInsets.symmetric(vertical: 14),
                                   shape: const StadiumBorder(),
                                 ),
-                                icon: Icon(
-                                  _isOnline && drv.isApprovedForWork
-                                      ? Icons.power_settings_new_rounded
-                                      : Icons.adjust_rounded,
-                                  size: 18,
-                                ),
+                                icon: _isOnline && drv.isApprovedForWork
+                                    ? const Icon(
+                                        Icons.power_settings_new_rounded,
+                                        size: 18,
+                                      )
+                                    : const _SteeringWheelIcon(
+                                        size: 18,
+                                        color: Colors.white,
+                                      ),
                                 label: Text(
                                   _isOnline && drv.isApprovedForWork
                                       ? 'Go Offline'
@@ -2506,6 +2681,50 @@ class _DriverModeViewState extends State<DriverModeView> {
                             ],
                           );
                         }),
+                        const SizedBox(height: 10),
+                        // Driving time shortcut (12h max driving / 6h offline rest)
+                        InkWell(
+                          onTap: () {
+                            setState(() => _driverSubTab = 'driving_time');
+                            unawaited(_refreshDrivingTime());
+                          },
+                          borderRadius: BorderRadius.circular(14),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: AppTheme.softSurface(context),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                  color: AppTheme.subtleBorder(context)),
+                            ),
+                            child: Row(
+                              children: [
+                                _SteeringWheelIcon(
+                                  size: 18,
+                                  color: AppTheme.primaryText(context),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    _isDrivingCooldownActive
+                                        ? 'See driving time · Rest ${_formatDrivingHrMin(_offlineSecondsRemaining)}'
+                                        : 'See driving time · ${_formatDrivingHrMin(_drivingSecondsRemaining)} left',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppTheme.primaryText(context),
+                                    ),
+                                  ),
+                                ),
+                                const Icon(Icons.chevron_right_rounded,
+                                    size: 18),
+                              ],
+                            ),
+                          ),
+                        ),
                         const SizedBox(height: 10),
                         // Net Wallet Balance & Today's Earnings Strip (Screenshot 4 integration)
                         InkWell(
@@ -2732,617 +2951,12 @@ class _DriverModeViewState extends State<DriverModeView> {
 
                   // Active Trip Card
                   if (_activeTrip != null) ...[
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: AppTheme.darkNavy,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  'Active ${_activeTrip!.serviceType} · ${_activeTrip!.id} (${_activeTrip!.status})',
-                                  style: const TextStyle(
-                                      color: AppTheme.skyBlue,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w900),
-                                ),
-                              ),
-                              if (_activeTrip!.isReturnTrip)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: AppTheme.foodYellow,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: const Text(
-                                    '⇄ RETURN TRIP',
-                                    style: TextStyle(
-                                      fontSize: 9.5,
-                                      fontWeight: FontWeight.w900,
-                                      color: AppTheme.slate950,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'Outbound: ${_activeTrip!.pickupAddress} → ${_activeTrip!.destinationAddress}',
-                            style: const TextStyle(
-                                color: Colors.white, fontSize: 12),
-                          ),
-                          if (_activeTrip!.isReturnTrip) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              'Return: ${_activeTrip!.returnPickupAddress ?? _activeTrip!.destinationAddress} → ${_activeTrip!.returnDestinationAddress ?? _activeTrip!.pickupAddress}',
-                              style: const TextStyle(
-                                color: Color(0xFFBAE6FD),
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            Text(
-                              'Outbound: ${_activeTrip!.outboundDistanceKm.toStringAsFixed(1)} km (LKR ${formatLKR(_activeTrip!.outboundFareLKR)}) · Return: ${_activeTrip!.returnDistanceKm.toStringAsFixed(1)} km (LKR ${formatLKR(_activeTrip!.returnFareLKR)})',
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 10,
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 8),
-                          Text(
-                            'Distance: ${_activeTrip!.distanceKm.toStringAsFixed(2)} km · Fare: LKR ${formatLKR(_activeTrip!.totalPaidLKR)}',
-                            style: const TextStyle(
-                                color: AppTheme.foodYellow,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w900),
-                          ),
-                        if (_activeTrip!.serviceType == 'Parcel Delivery' &&
-                            _activeTrip!.parcelDetails != null) ...[
-                          const SizedBox(height: 8),
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.08),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '${_activeTrip!.parcelDetails!['parcelCategory']} · ${_activeTrip!.parcelDetails!['parcelCount']}x · ${_activeTrip!.parcelDetails!['weightKg']} kg${_activeTrip!.parcelDetails!['isFragile'] == true ? " · FRAGILE" : ""}',
-                                  style: const TextStyle(
-                                    color: AppTheme.foodYellow,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Sender: ${_activeTrip!.parcelDetails!['senderName']} (${_activeTrip!.parcelDetails!['senderPhone']})',
-                                  style: const TextStyle(
-                                      color: Colors.white, fontSize: 11),
-                                ),
-                                Text(
-                                  'Recipient: ${_activeTrip!.parcelDetails!['recipientName']} (${_activeTrip!.parcelDetails!['recipientPhone']})',
-                                  style: const TextStyle(
-                                      color: Colors.white, fontSize: 11),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                        if (_activeTrip!.pickupLat != null &&
-                            _activeTrip!.pickupLng != null) ...[
-                          const SizedBox(height: 10),
-                          LiveRouteMap(
-                            height: 180,
-                            origin: SriLankaLocation(
-                              id: 'drv-pickup-${_activeTrip!.id}',
-                              name: _activeTrip!.pickupAddress,
-                              area: '',
-                              city: 'Sri Lanka',
-                              address: _activeTrip!.pickupAddress,
-                              lat: _activeTrip!.pickupLat!,
-                              lng: _activeTrip!.pickupLng!,
-                            ),
-                            destination: _activeTrip!.destLat != null &&
-                                    _activeTrip!.destLng != null
-                                ? SriLankaLocation(
-                                    id: 'drv-dest-${_activeTrip!.id}',
-                                    name: _activeTrip!.destinationAddress,
-                                    area: '',
-                                    city: 'Sri Lanka',
-                                    address: _activeTrip!.destinationAddress,
-                                    lat: _activeTrip!.destLat!,
-                                    lng: _activeTrip!.destLng!,
-                                  )
-                                : null,
-                            vehicleType: _vehicleType,
-                            distanceKm: _activeTrip!.distanceKm,
-                            etaMins: _activeTrip!.etaMins,
-                            isFlexibleMode:
-                                _activeTrip!.bookingMode == 'flexible',
-                            isTripActive: _activeTrip!.status == 'On the Way',
-                            routePolyline: _activeTrip!.routePolyline,
-                            returnPolyline: _activeTrip!.isReturnTrip
-                                ? _activeTrip!.returnRoutePolyline
-                                : const [],
-                            liveDriverPosition: _lastFix?.toCoord(),
-                          ),
-                        ],
-                        if (_activeTrip!.isReturnTrip) ...[
-                          const SizedBox(height: 10),
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: AppTheme.primaryBlue.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: AppTheme.skyBlue.withValues(alpha: 0.35),
-                              ),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'RETURN TRIP · ${_activeTrip!.returnMode == 'scheduled_return' ? 'SCHEDULED' : 'WAIT & RETURN'} · LEG: ${_activeTrip!.currentLeg.toUpperCase()}',
-                                  style: const TextStyle(
-                                    color: AppTheme.skyBlue,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  'Return: ${_activeTrip!.returnPickupAddress ?? _activeTrip!.destinationAddress} → ${_activeTrip!.returnDestinationAddress ?? _activeTrip!.pickupAddress}',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 11,
-                                  ),
-                                ),
-                                if (_activeTrip!.waitSeconds > 0 || _activeTrip!.waitFeeLKR > 0)
-                                  Text(
-                                    'Wait Charged: ${_activeTrip!.waitSeconds ~/ 60}m ${_activeTrip!.waitSeconds % 60}s (LKR ${formatLKR(_activeTrip!.waitFeeLKR)}) · Rate: LKR ${_activeTrip!.perMinWaitLKR}/min',
-                                    style: const TextStyle(
-                                      color: AppTheme.foodYellow,
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  )
-                                else
-                                  Text(
-                                    'Waiting rate at Stop: LKR ${_activeTrip!.perMinWaitLKR}/min (manual driver timer)',
-                                    style: const TextStyle(
-                                      color: Colors.white70,
-                                      fontSize: 10,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 12),
-                        if (_activeTrip!.status == 'Rider Assigned')
-                          ElevatedButton(
-                            onPressed:
-                                _isBusy ? null : () => _advanceTrip('arrive'),
-                            style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.primaryBlue,
-                                foregroundColor: Colors.white),
-                            child: Text(
-                              _activeTrip!.serviceType == 'Food Delivery'
-                                  ? 'Arrived at Restaurant'
-                                  : 'Arrived at Pickup',
-                            ),
-                          )
-                        else if (_activeTrip!.status == 'Arrived')
-                          ElevatedButton(
-                            onPressed:
-                                _isBusy ? null : () => _advanceTrip('start'),
-                            style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.foodGreen,
-                                foregroundColor: Colors.white),
-                            child: Text(
-                              _activeTrip!.serviceType == 'Food Delivery'
-                                  ? 'Confirm Food Collected (Out for Delivery)'
-                                  : _activeTrip!.serviceType ==
-                                          'Parcel Delivery'
-                                      ? 'Confirm Parcel Collected (In Transit)'
-                                      : 'Start Trip (Begin GPS Meter)',
-                            ),
-                          )
-                        else if (_activeTrip!.status == 'On the Way') ...[
-                          if (_activeTrip!.serviceType == 'Parcel Delivery' &&
-                              _activeTrip!.parcelDetails != null &&
-                              _activeTrip!.parcelDetails!['arrivedAtDestAt'] ==
-                                  null) ...[
-                            ElevatedButton(
-                              onPressed: _isBusy
-                                  ? null
-                                  : () => _advanceTrip('arrived_dest'),
-                              style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppTheme.primaryBlue,
-                                  foregroundColor: Colors.white),
-                              child: const Text('Arrived at Destination'),
-                            ),
-                            const SizedBox(height: 8),
-                          ],
-                          ElevatedButton(
-                            onPressed: _isBusy
-                                ? null
-                                : () => _advanceTrip(
-                                      _activeTrip!.isReturnTrip &&
-                                              _activeTrip!.currentLeg == 'outbound'
-                                          ? 'complete_outbound'
-                                          : 'complete',
-                                    ),
-                            style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.savingsOrange,
-                                foregroundColor: Colors.white),
-                            child: Text(
-                              _activeTrip!.serviceType == 'Food Delivery'
-                                  ? 'Confirm Food Delivered'
-                                  : _activeTrip!.serviceType ==
-                                          'Parcel Delivery'
-                                      ? 'Verify OTP & Confirm Parcel Delivered'
-                                      : (_activeTrip!.isReturnTrip &&
-                                              _activeTrip!.currentLeg == 'outbound')
-                                          ? (_activeTrip!.returnMode ==
-                                                  'scheduled_return'
-                                              ? 'Complete Outbound Leg (Release Until Return)'
-                                              : 'Complete Outbound & Start Return Wait')
-                                          : (_activeTrip!.isReturnTrip &&
-                                                  _activeTrip!.currentLeg ==
-                                                      'return')
-                                              ? 'Complete Return Trip & Settle Fare'
-                                              : 'Complete Trip & Settle Fare',
-                            ),
-                          ),
-                          if (_activeTrip!.serviceType == 'Parcel Delivery' &&
-                              _activeTrip!.parcelDetails != null) ...[
-                            const SizedBox(height: 8),
-                            OutlinedButton(
-                              onPressed:
-                                  _isBusy ? null : () => _advanceTrip('fail'),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: Colors.amberAccent,
-                                side:
-                                    const BorderSide(color: Colors.amberAccent),
-                              ),
-                              child: const Text(
-                                  'Report Delivery Issue / Return to Sender'),
-                            ),
-                          ],
-                        ] else if (_activeTrip!.status == 'Waiting for Return') ...[
-                          Container(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.08),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: _activeTrip!.waitStartedAt != null
-                                    ? AppTheme.foodYellow
-                                    : AppTheme.skyBlue.withValues(alpha: 0.4),
-                              ),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        _activeTrip!.waitStartedAt == null
-                                            ? 'Arrived at Stop Location'
-                                            : 'WAIT TIMER RUNNING',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w900,
-                                          color: _activeTrip!.waitStartedAt != null
-                                              ? AppTheme.foodYellow
-                                              : AppTheme.skyBlue,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      'LKR ${_activeTrip!.perMinWaitLKR}/min',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.white70,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                if (_activeTrip!.waitStartedAt == null)
-                                  const Text(
-                                    'Tap "Start Waiting Timer" while waiting for the passenger at the Stop location. Charges calculate automatically on Start Return.',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: Colors.white70,
-                                    ),
-                                  )
-                                else ...[
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Text(
-                                        '${(_liveWaitSeconds ~/ 60).toString().padLeft(2, '0')}:${(_liveWaitSeconds % 60).toString().padLeft(2, '0')}',
-                                        style: const TextStyle(
-                                          fontSize: 24,
-                                          fontWeight: FontWeight.w900,
-                                          color: AppTheme.foodYellow,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Flexible(
-                                        child: Text(
-                                          'Est. Wait Fee: LKR ${formatLKR(((_liveWaitSeconds / 60.0) * _activeTrip!.perMinWaitLKR).round())}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          textAlign: TextAlign.right,
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w900,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                          if (_activeTrip!.waitStartedAt == null) ...[
-                            ElevatedButton.icon(
-                              onPressed: _isBusy
-                                  ? null
-                                  : () => _advanceTrip('start_wait'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.foodYellow,
-                                foregroundColor: AppTheme.slate950,
-                              ),
-                              icon: const Icon(Icons.timer_rounded, size: 18),
-                              label: const Text(
-                                'Start Waiting Timer',
-                                style: TextStyle(fontWeight: FontWeight.w900),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                          ],
-                          ElevatedButton.icon(
-                            onPressed: _isBusy
-                                ? null
-                                : () => _advanceTrip('start_return'),
-                            style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.foodGreen,
-                                foregroundColor: Colors.white),
-                            icon: const Icon(Icons.u_turn_left_rounded, size: 18),
-                            label: Text(
-                              _activeTrip!.waitStartedAt != null
-                                  ? 'Stop Waiting & Start Return Trip'
-                                  : 'Start Return Trip (Leg 2)',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w900),
-                            ),
-                          ),
-                        ] else if (_activeTrip!.status == 'Return Initiated' ||
-                            _activeTrip!.status == 'Delivery Failed')
-                          ElevatedButton(
-                            onPressed: _isBusy
-                                ? null
-                                : () => _advanceTrip('return_complete'),
-                            style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.primaryBlue,
-                                foregroundColor: Colors.white),
-                            child: const Text('Confirm Returned to Sender'),
-                          ),
-                        if (_activeTrip!.status == 'Rider Assigned' ||
-                            _activeTrip!.status == 'Arrived') ...[
-                          const SizedBox(height: 8),
-                          OutlinedButton(
-                            onPressed: _isBusy ? null : _cancelAssignedTrip,
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.redAccent,
-                              side: const BorderSide(color: Colors.redAccent),
-                            ),
-                            child: const Text('Release & Reassign to Another Driver'),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                ],
-
-                // Incoming Ride Requests
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Incoming Ride Requests',
-                        style: TextStyle(
-                            fontSize: 14, fontWeight: FontWeight.w900),
-                      ),
-                    ),
-                    TextButton.icon(
-                      onPressed: _refreshDriverRequests,
-                      icon: const Icon(Icons.refresh, size: 16),
-                      label: const Text('Refresh'),
-                    ),
+                    _buildActiveTripCard(context),
+                    const SizedBox(height: 16),
                   ],
-                ),
-                if (_pendingOffers.isEmpty)
-                  GlassCard(
-                    padding: const EdgeInsets.all(20),
-                    borderRadius: 18,
-                    child: Text(
-                      _isOnline
-                          ? 'Listening for nearby passenger, parcel & food delivery requests...'
-                          : 'Go ONLINE above to receive ride requests.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                          fontSize: 12, color: AppTheme.mutedText(context)),
-                    ),
-                  )
-                else
-                  ..._pendingOffers.map((o) {
-                    final id = o['id'] as String;
-                    final svc = (o['serviceType'] as String? ?? 'Ride').trim();
-                    final svcColor = svc == 'Food Delivery'
-                        ? AppTheme.foodGreen
-                        : svc == 'Parcel Delivery'
-                            ? AppTheme.savingsOrange
-                            : AppTheme.primaryBlue;
-                    final distKm = (o['distanceToPickupKm'] as num?)?.toDouble();
-                    final expiresRaw = o['expiresAt'] as String?;
-                    DateTime? expiresDt;
-                    if (expiresRaw != null) {
-                      expiresDt = DateTime.tryParse(expiresRaw);
-                    }
-                    final remainingSec = expiresDt
-                        ?.difference(DateTime.now())
-                        .inSeconds
-                        .clamp(0, 999);
-                    return GlassCard(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      padding: const EdgeInsets.all(14),
-                      borderRadius: 20,
-                      borderColor: svcColor.withValues(alpha: 0.55),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Expanded(
-                                child: Row(
-                                  children: [
-                                    Flexible(
-                                      child: Text(
-                                        '${o['serviceType']} · $id',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w900),
-                                      ),
-                                    ),
-                                    if (o['tripType'] == 'return') ...[
-                                      const SizedBox(width: 6),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 6, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: AppTheme.primaryBlue
-                                              .withValues(alpha: 0.14),
-                                          borderRadius:
-                                              BorderRadius.circular(6),
-                                        ),
-                                        child: const Text(
-                                          '⇄ Return Trip',
-                                          style: TextStyle(
-                                            fontSize: 9.5,
-                                            fontWeight: FontWeight.w900,
-                                            color: AppTheme.primaryBlue,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                              if (distKm != null || remainingSec != null)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFDBEAFE),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    [
-                                      if (distKm != null)
-                                        '${distKm.toStringAsFixed(1)} km',
-                                      if (remainingSec != null) '${remainingSec}s',
-                                    ].join(' · '),
-                                    style: const TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                      color: Color(0xFF1D4ED8),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                          Text(
-                            '${o['pickupAddress']} → ${o['destinationAddress']}',
-                            style: TextStyle(
-                                fontSize: 11,
-                                color: AppTheme.secondaryText(context)),
-                          ),
-                          if (o['tripType'] == 'return') ...[
-                            const SizedBox(height: 3),
-                            Text(
-                              'Return: ${o['returnPickupAddress'] ?? o['destinationAddress']} → ${o['returnDestinationAddress'] ?? o['pickupAddress']} (${o['outboundDistanceKm'] ?? o['distanceKm']} km + ${o['returnDistanceKm'] ?? 0} km)',
-                              style: const TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.primaryBlue,
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              Expanded(
-                                flex: 2,
-                                child: ElevatedButton(
-                                  onPressed:
-                                      _isBusy ? null : () => _acceptOffer(id),
-                                  style: ElevatedButton.styleFrom(
-                                      backgroundColor: AppTheme.foodGreen,
-                                      foregroundColor: Colors.white),
-                                  child: Text(
-                                      'Accept (LKR ${formatLKR((o['totalPaidLKR'] as num?) ?? (o['estimatedFareLKR'] as num?) ?? 0)})'),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: OutlinedButton(
-                                  onPressed:
-                                      _isBusy ? null : () => _rejectOffer(id),
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: Colors.red,
-                                    side: const BorderSide(color: Colors.red),
-                                  ),
-                                  child: const Text('Decline'),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    );
-                  }),
+
+                  // Incoming Ride Requests
+                  _buildPendingOffersSection(context),
                 ],
               ],
             ),
@@ -3351,4 +2965,1645 @@ class _DriverModeViewState extends State<DriverModeView> {
       ),
     );
   }
+
+  SriLankaLocation _currentDriverMapOrigin() {
+    final fallbackLoc = widget.locations.isNotEmpty
+        ? widget.locations.first
+        : const SriLankaLocation(
+            id: 'driver-default',
+            name: 'Colombo City Center',
+            area: 'Colombo',
+            city: 'Colombo',
+            address: 'Colombo, Sri Lanka',
+            lat: 6.9271,
+            lng: 79.8612,
+          );
+    final driverLoc = _lastFix != null && _gpsIssue == null
+        ? SriLankaLocation(
+            id: 'driver-live',
+            name: _operatingCity ?? 'Live GPS Position',
+            area: _operatingCity ?? 'Sri Lanka',
+            city: _operatingCity ?? 'Colombo',
+            address:
+                'GPS: ${_lastFix!.lat.toStringAsFixed(4)}, ${_lastFix!.lng.toStringAsFixed(4)}',
+            lat: _lastFix!.lat,
+            lng: _lastFix!.lng,
+          )
+        : fallbackLoc;
+    return _activeTrip?.pickupLat != null && _activeTrip?.pickupLng != null
+        ? SriLankaLocation(
+            id: 'trip-pickup',
+            name: _activeTrip!.pickupAddress,
+            area: _operatingCity ?? 'Pickup',
+            city: _operatingCity ?? 'Sri Lanka',
+            address: _activeTrip!.pickupAddress,
+            lat: _activeTrip!.pickupLat!,
+            lng: _activeTrip!.pickupLng!,
+          )
+        : driverLoc;
+  }
+
+  SriLankaLocation? _currentDriverMapDest() {
+    if (_activeTrip?.destLat != null && _activeTrip?.destLng != null) {
+      return SriLankaLocation(
+        id: 'trip-dest',
+        name: _activeTrip!.destinationAddress,
+        area: 'Drop-off',
+        city: _operatingCity ?? 'Sri Lanka',
+        address: _activeTrip!.destinationAddress,
+        lat: _activeTrip!.destLat!,
+        lng: _activeTrip!.destLng!,
+      );
+    }
+    return null;
+  }
+
+  void _toggleOnlineSheetExtent() {
+    if (!_onlineSheetController.isAttached) return;
+    final target = _onlineSheetExpanded ? 0.14 : 0.62;
+    unawaited(
+      _onlineSheetController.animateTo(
+        target,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      ),
+    );
+  }
+
+  void _openEarningsFromOnlineMap() {
+    if (widget.onNavigateToEarnings != null) {
+      widget.onNavigateToEarnings!();
+    } else {
+      setState(() => _driverSubTab = 'earnings');
+      unawaited(_refreshDriverWallet());
+    }
+  }
+
+  void _openWaybillSheet(BuildContext context) {
+    final drv = widget.profile.driverProfile;
+    final trip = _activeTrip;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppTheme.cardSurface(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppTheme.subtleBorder(ctx),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'GO dUDe Digital Waybill',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
+                    color: AppTheme.primaryText(ctx),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _earningsStatRow(ctx, 'Driver Partner', widget.profile.fullName),
+                const SizedBox(height: 6),
+                _earningsStatRow(
+                  ctx,
+                  'Vehicle',
+                  '${drv?.vehicleName ?? ''} (${drv?.plateNumber ?? ''})',
+                ),
+                const SizedBox(height: 6),
+                _earningsStatRow(
+                  ctx,
+                  'Licence',
+                  (drv?.licenseNumber.isNotEmpty ?? false)
+                      ? drv!.licenseNumber
+                      : 'Verified on File',
+                ),
+                const Divider(height: 22),
+                if (trip != null) ...[
+                  _earningsStatRow(ctx, 'Active Trip ID', trip.id),
+                  const SizedBox(height: 6),
+                  _earningsStatRow(ctx, 'Service', trip.serviceType),
+                  const SizedBox(height: 6),
+                  _earningsStatRow(ctx, 'Status', trip.status),
+                  const SizedBox(height: 6),
+                  _earningsStatRow(
+                    ctx,
+                    'Route',
+                    '${trip.pickupAddress} → ${trip.destinationAddress}',
+                  ),
+                  const SizedBox(height: 6),
+                  _earningsStatRow(
+                    ctx,
+                    'Estimated Fare',
+                    'LKR ${formatLKR(trip.totalPaidLKR)}',
+                  ),
+                ] else ...[
+                  _earningsStatRow(ctx, 'Today Trips', '$_todayTripsCount'),
+                  const SizedBox(height: 6),
+                  _earningsStatRow(
+                    ctx,
+                    'Today Earnings',
+                    'LKR ${formatLKR(_todayEarningsLKR)}.00',
+                  ),
+                  const SizedBox(height: 6),
+                  _earningsStatRow(
+                    ctx,
+                    'Driving Time Remaining',
+                    _formatDrivingHrMin(_drivingSecondsRemaining),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                ElevatedButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.darkNavy,
+                    foregroundColor: Colors.white,
+                    shape: const StadiumBorder(),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  child: const Text(
+                    'Close Waybill',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildOnlineFullScreenView(BuildContext context) {
+    final hasUrgentWork = _activeTrip != null || _pendingOffers.isNotEmpty;
+    final initialExtent = hasUrgentWork ? 0.62 : 0.14;
+
+    return Stack(
+      children: [
+        // 1. Full-Screen Live Google Map
+        Positioned.fill(
+          child: LiveRouteMap(
+            height: double.infinity,
+            borderRadius: 0,
+            showOverlays: false,
+            showZoomControls: false,
+            recenterSignal: _mapRecenterSignal,
+            origin: _currentDriverMapOrigin(),
+            destination: _currentDriverMapDest(),
+            liveDriverPosition: _lastFix != null
+                ? LatLngCoord(lat: _lastFix!.lat, lng: _lastFix!.lng)
+                : null,
+            isTripActive: _activeTrip != null,
+            vehicleType: _vehicleType,
+            distanceKm: _activeTrip?.distanceKm ?? 0,
+            etaMins: _activeTrip?.etaMins ?? 0,
+            isFlexibleMode: _activeTrip == null,
+            routePolyline: _activeTrip?.routePolyline ?? const [],
+            returnPolyline: _activeTrip?.isReturnTrip == true
+                ? _activeTrip!.returnRoutePolyline
+                : const [],
+          ),
+        ),
+
+        // 2. Top Floating Overlay Bar (Menu/Home, Black Earnings Pill + TODAY, GPS Recenter)
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      // Left Home / Menu Circle Button
+                      _floatingMapCircleButton(
+                        tooltip: 'Driver Menu',
+                        icon: Icons.home_outlined,
+                        iconColor: AppTheme.slate900,
+                        onTap: () => _openDriverMenuSheet(context),
+                      ),
+                      // Center Black Earnings Pill + TODAY chip (matching Reference Images 3 & 5)
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Material(
+                            color: Colors.black,
+                            elevation: 6,
+                            shape: const StadiumBorder(),
+                            child: InkWell(
+                              onTap: _openEarningsFromOnlineMap,
+                              customBorder: const StadiumBorder(),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 18,
+                                  vertical: 9,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Text(
+                                      'LKR ',
+                                      style: TextStyle(
+                                        color: Color(0xFF22C55E),
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w900,
+                                        letterSpacing: 0.2,
+                                      ),
+                                    ),
+                                    Text(
+                                      '${formatLKR(_todayEarningsLKR)}.00',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    const Icon(
+                                      Icons.keyboard_arrow_down_rounded,
+                                      color: Colors.white70,
+                                      size: 18,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(8),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x22000000),
+                                  blurRadius: 6,
+                                  offset: Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: const Text(
+                              'TODAY',
+                              style: TextStyle(
+                                color: AppTheme.slate900,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.6,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      // Right GPS Recenter / Refresh Circle Button
+                      _floatingMapCircleButton(
+                        tooltip: 'Recenter GPS',
+                        icon: Icons.my_location_rounded,
+                        iconColor: AppTheme.slate900,
+                        onTap: () {
+                          setState(() => _mapRecenterSignal++);
+                          unawaited(_acquireAndSyncGps(showErrors: false));
+                          unawaited(_refreshDriverRequests());
+                        },
+                      ),
+                    ],
+                  ),
+                  if (_statusMessage != null &&
+                      !_statusMessage!.startsWith('You are ONLINE'))
+                    Container(
+                      margin: const EdgeInsets.only(top: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTheme.darkNavy.withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _statusMessage!,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          InkWell(
+                            onTap: () =>
+                                setState(() => _statusMessage = null),
+                            child: const Icon(
+                              Icons.close_rounded,
+                              color: Colors.white70,
+                              size: 16,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+
+        // 3. Floating Bottom-Left Shield (Driving Time Safety) & Bottom-Right Earnings Chart
+        if (!_onlineSheetExpanded && !hasUrgentWork) ...[
+          Positioned(
+            left: 16,
+            bottom: 122,
+            child: _floatingMapCircleButton(
+              tooltip: 'Driving Time & Safety',
+              icon: Icons.shield_outlined,
+              iconColor: AppTheme.primaryBlue,
+              onTap: () {
+                setState(() => _driverSubTab = 'driving_time');
+                unawaited(_refreshDrivingTime());
+              },
+            ),
+          ),
+          Positioned(
+            right: 16,
+            bottom: 122,
+            child: _floatingMapCircleButton(
+              tooltip: 'Earnings Summary',
+              icon: Icons.bar_chart_rounded,
+              iconColor: AppTheme.slate900,
+              onTap: _openEarningsFromOnlineMap,
+            ),
+          ),
+        ],
+
+        // 4. Smooth Swipe-Up Online Bottom Panel (PickMe / Uber Driver experience)
+        NotificationListener<DraggableScrollableNotification>(
+          onNotification: (notification) {
+            final nowExpanded = notification.extent > 0.28;
+            if (nowExpanded != _onlineSheetExpanded && mounted) {
+              setState(() => _onlineSheetExpanded = nowExpanded);
+            }
+            return false;
+          },
+          child: DraggableScrollableSheet(
+            controller: _onlineSheetController,
+            initialChildSize: initialExtent,
+            minChildSize: 0.14,
+            maxChildSize: 0.88,
+            snap: true,
+            snapSizes: const [0.14, 0.62, 0.88],
+            builder: (ctx, scrollController) {
+              return Container(
+                decoration: BoxDecoration(
+                  color: AppTheme.cardSurface(ctx),
+                  borderRadius:
+                      const BorderRadius.vertical(top: Radius.circular(24)),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x28000000),
+                      blurRadius: 18,
+                      offset: Offset(0, -4),
+                    ),
+                  ],
+                ),
+                child: ListView(
+                  controller: scrollController,
+                  padding: const EdgeInsets.fromLTRB(0, 10, 0, 28),
+                  children: [
+                    // Drag Handle + Top Bar (Preferences | You're online | Expand List)
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _toggleOnlineSheetExtent,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Center(
+                            child: Container(
+                              width: 42,
+                              height: 4.5,
+                              decoration: BoxDecoration(
+                                color: AppTheme.subtleBorder(ctx),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                            child: Row(
+                              children: [
+                                IconButton(
+                                  tooltip: 'Trip Preferences',
+                                  onPressed: () => setState(
+                                      () => _driverSubTab = 'preferences'),
+                                  icon: Icon(
+                                    Icons.tune_rounded,
+                                    size: 24,
+                                    color: AppTheme.primaryText(ctx),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        _activeTrip != null
+                                            ? 'Active Trip · ${_activeTrip!.status}'
+                                            : "You're online",
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          fontSize: 19,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppTheme.primaryText(ctx),
+                                        ),
+                                      ),
+                                      if (!_onlineSheetExpanded &&
+                                          !hasUrgentWork)
+                                        Text(
+                                          'Swipe up for Driving Time & Go Offline',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppTheme.mutedText(ctx),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: _onlineSheetExpanded
+                                      ? 'Collapse Panel'
+                                      : 'Expand Panel',
+                                  onPressed: _toggleOnlineSheetExtent,
+                                  icon: Icon(
+                                    Icons.format_list_bulleted_rounded,
+                                    size: 24,
+                                    color: AppTheme.primaryText(ctx),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    const Divider(height: 1),
+
+                    // Active Trip & Incoming Offers (when present)
+                    if (_activeTrip != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                        child: _buildActiveTripCard(ctx),
+                      ),
+
+                    if (_pendingOffers.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                        child: _buildPendingOffersSection(ctx),
+                      ),
+
+                    // "See driving time" Row (matching Reference Image 2, excluding crossed-out promo banner!)
+                    InkWell(
+                      onTap: () {
+                        setState(() => _driverSubTab = 'driving_time');
+                        unawaited(_refreshDrivingTime());
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 18,
+                        ),
+                        child: Row(
+                          children: [
+                            _SteeringWheelIcon(
+                              size: 24,
+                              color: AppTheme.primaryText(ctx),
+                            ),
+                            const SizedBox(width: 18),
+                            Expanded(
+                              child: Text(
+                                'See driving time',
+                                style: TextStyle(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.primaryText(ctx),
+                                ),
+                              ),
+                            ),
+                            Text(
+                              _formatDrivingHrMin(_drivingSecondsRemaining),
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.secondaryText(ctx),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 20,
+                              color: AppTheme.mutedText(ctx),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    const Padding(
+                      padding: EdgeInsets.only(left: 62),
+                      child: Divider(height: 1),
+                    ),
+
+                    // Centered Waybill Link (matching Reference Image 2)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      child: Center(
+                        child: TextButton(
+                          onPressed: () => _openWaybillSheet(ctx),
+                          child: const Text(
+                            'Waybill',
+                            style: TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.primaryBlue,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    const SizedBox(height: 24),
+                    const Divider(height: 1),
+                    const SizedBox(height: 18),
+
+                    // Bottom Action Dock: Preferences | Large Circular OFFLINE Stop-Hand Button | Refresh/Search
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 28),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          IconButton(
+                            tooltip: 'Preferences',
+                            onPressed: () => setState(
+                                () => _driverSubTab = 'preferences'),
+                            icon: Icon(
+                              Icons.tune_rounded,
+                              size: 28,
+                              color: AppTheme.primaryText(ctx),
+                            ),
+                          ),
+                          Semantics(
+                            button: true,
+                            label: 'Go Offline',
+                            child: InkWell(
+                              onTap: _isBusy ? null : () => _toggleOnline(false),
+                              borderRadius: BorderRadius.circular(56),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 78,
+                                    height: 78,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: _isBusy
+                                          ? const Color(0xFFD1D5DB)
+                                          : const Color(0xFFDC2626),
+                                      boxShadow: const [
+                                        BoxShadow(
+                                          color: Color(0x33DC2626),
+                                          blurRadius: 12,
+                                          offset: Offset(0, 4),
+                                        ),
+                                      ],
+                                    ),
+                                    padding: const EdgeInsets.all(6),
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.78),
+                                          width: 2.2,
+                                        ),
+                                      ),
+                                      child: const Center(
+                                        child: Icon(
+                                          Icons.pan_tool_rounded,
+                                          color: Colors.white,
+                                          size: 32,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'OFFLINE',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.8,
+                                      color: AppTheme.secondaryText(ctx),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Refresh Nearby Requests',
+                            onPressed: () {
+                              setState(() => _mapRecenterSignal++);
+                              unawaited(_acquireAndSyncGps(showErrors: false));
+                              unawaited(_refreshDriverRequests());
+                            },
+                            icon: Icon(
+                              Icons.search_rounded,
+                              size: 28,
+                              color: AppTheme.primaryText(ctx),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _floatingMapCircleButton({
+    required String tooltip,
+    required IconData icon,
+    required Color iconColor,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.white,
+      elevation: 5,
+      shape: const CircleBorder(),
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: Tooltip(
+          message: tooltip,
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: Icon(icon, color: iconColor, size: 24),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDrivingTimeScreen(BuildContext context) {
+    final offlineProgress = _requiredOfflineSeconds > 0
+        ? (_offlineSecondsRemaining / _requiredOfflineSeconds).clamp(0.0, 1.0)
+        : 0.0;
+    final drivingProgress = _maxDrivingSeconds > 0
+        ? (_drivingSecondsRemaining / _maxDrivingSeconds).clamp(0.0, 1.0)
+        : 1.0;
+
+    return ColoredBox(
+      color: AppTheme.cardSurface(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Pure Black Top Header matching Reference Image 4
+          Container(
+            color: Colors.black,
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 10, 16, 14),
+                child: Row(
+                  children: [
+                    IconButton(
+                      onPressed: () =>
+                          setState(() => _driverSubTab = 'dashboard'),
+                      icon: const Icon(
+                        Icons.arrow_back_rounded,
+                        color: Colors.white,
+                        size: 24,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    const Text(
+                      'Driving time',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 21,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.only(bottom: 120),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    color: AppTheme.softSurface(context),
+                    padding: const EdgeInsets.fromLTRB(14, 16, 14, 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Combined Status Card (Offline time remaining + Driving time available)
+                        Container(
+                          decoration: BoxDecoration(
+                            color: AppTheme.cardSurface(context),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: AppTheme.subtleBorder(context),
+                            ),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x0E000000),
+                                blurRadius: 10,
+                                offset: Offset(0, 3),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            children: [
+                              // Row 1: Offline time remaining
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                    16, 18, 16, 16),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    Container(
+                                      width: 40,
+                                      height: 40,
+                                      decoration: const BoxDecoration(
+                                        color: AppTheme.primaryBlue,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(
+                                        Icons.history_rounded,
+                                        color: Colors.white,
+                                        size: 22,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 16),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            _formatDrivingHrMin(
+                                                _offlineSecondsRemaining),
+                                            style: TextStyle(
+                                              fontSize: 19,
+                                              fontWeight: FontWeight.w800,
+                                              color:
+                                                  AppTheme.primaryText(context),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            'Offline time remaining',
+                                            style: TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w500,
+                                              color: AppTheme.secondaryText(
+                                                  context),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 12),
+                                          ClipRRect(
+                                            borderRadius:
+                                                BorderRadius.circular(4),
+                                            child: LinearProgressIndicator(
+                                              value: offlineProgress,
+                                              minHeight: 3.5,
+                                              backgroundColor:
+                                                  const Color(0xFFE5E7EB),
+                                              valueColor:
+                                                  const AlwaysStoppedAnimation<
+                                                      Color>(
+                                                AppTheme.primaryBlue,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+
+                              const Divider(height: 1),
+
+                              // Row 2: Driving time available (12 hr 0 min max)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                    16, 18, 16, 18),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    Container(
+                                      width: 40,
+                                      height: 40,
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.softSurface(context),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: Center(
+                                        child: _SteeringWheelIcon(
+                                          size: 20,
+                                          color: AppTheme.secondaryText(context),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 16),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            _formatDrivingHrMin(
+                                                _drivingSecondsRemaining),
+                                            style: TextStyle(
+                                              fontSize: 19,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppTheme.secondaryText(
+                                                  context),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            'Driving time available',
+                                            style: TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w500,
+                                              color: AppTheme.secondaryText(
+                                                  context),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 12),
+                                          ClipRRect(
+                                            borderRadius:
+                                                BorderRadius.circular(4),
+                                            child: LinearProgressIndicator(
+                                              value: drivingProgress,
+                                              minHeight: 3.5,
+                                              backgroundColor:
+                                                  const Color(0xFFE5E7EB),
+                                              valueColor:
+                                                  const AlwaysStoppedAnimation<
+                                                      Color>(
+                                                AppTheme.foodGreen,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        const SizedBox(height: 18),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Text(
+                            'Driving Time Policy',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.secondaryText(context),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // Policy Copy Sections matching Reference Image 4
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 22, 18, 20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Maximum Driving Time',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.primaryText(context),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          "In order to ensure your safety, 12 is the upper cap of hours that you can drive using the GO dUDe App. If you're offline, or stopped between trips, the time is not counted toward the 12-hour limit.",
+                          style: TextStyle(
+                            fontSize: 15,
+                            height: 1.5,
+                            color: AppTheme.primaryText(context),
+                          ),
+                        ),
+                        const SizedBox(height: 26),
+                        Text(
+                          '6 Hours Offline',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.primaryText(context),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          "After being offline for 6 hours, you'll be able to go back online to receive new GO dUDe trips.",
+                          style: TextStyle(
+                            fontSize: 15,
+                            height: 1.5,
+                            color: AppTheme.primaryText(context),
+                          ),
+                        ),
+                        const SizedBox(height: 26),
+                        Text(
+                          'Time To Recharge',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.primaryText(context),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Taking time to rest throughout the day is important to your health and safety, and helps keep every ride and delivery safe for everyone on the road.',
+                          style: TextStyle(
+                            fontSize: 15,
+                            height: 1.5,
+                            color: AppTheme.primaryText(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActiveTripCard(BuildContext context) {
+    final trip = _activeTrip!;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppTheme.darkNavy,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  'Active ${trip.serviceType} · ${trip.id} (${trip.status})',
+                  style: const TextStyle(
+                    color: AppTheme.skyBlue,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+              if (trip.isReturnTrip)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppTheme.foodYellow,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Text(
+                    '⇄ RETURN TRIP',
+                    style: TextStyle(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w900,
+                      color: AppTheme.slate950,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Outbound: ${trip.pickupAddress} → ${trip.destinationAddress}',
+            style: const TextStyle(color: Colors.white, fontSize: 12),
+          ),
+          if (trip.isReturnTrip) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Return: ${trip.returnPickupAddress ?? trip.destinationAddress} → ${trip.returnDestinationAddress ?? trip.pickupAddress}',
+              style: const TextStyle(
+                color: Color(0xFFBAE6FD),
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            Text(
+              'Outbound: ${trip.outboundDistanceKm.toStringAsFixed(1)} km (LKR ${formatLKR(trip.outboundFareLKR)}) · Return: ${trip.returnDistanceKm.toStringAsFixed(1)} km (LKR ${formatLKR(trip.returnFareLKR)})',
+              style: const TextStyle(color: Colors.white70, fontSize: 10),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Text(
+            'Distance: ${trip.distanceKm.toStringAsFixed(2)} km · Fare: LKR ${formatLKR(trip.totalPaidLKR)}',
+            style: const TextStyle(
+              color: AppTheme.foodYellow,
+              fontSize: 14,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          if (trip.serviceType == 'Parcel Delivery' &&
+              trip.parcelDetails != null) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${trip.parcelDetails!['parcelCategory']} · ${trip.parcelDetails!['parcelCount']}x · ${trip.parcelDetails!['weightKg']} kg${trip.parcelDetails!['isFragile'] == true ? " · FRAGILE" : ""}',
+                    style: const TextStyle(
+                      color: AppTheme.foodYellow,
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Sender: ${trip.parcelDetails!['senderName']} (${trip.parcelDetails!['senderPhone']})',
+                    style: const TextStyle(color: Colors.white, fontSize: 11),
+                  ),
+                  Text(
+                    'Recipient: ${trip.parcelDetails!['recipientName']} (${trip.parcelDetails!['recipientPhone']})',
+                    style: const TextStyle(color: Colors.white, fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (trip.isReturnTrip) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppTheme.primaryBlue.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: AppTheme.skyBlue.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'RETURN TRIP · ${trip.returnMode == 'scheduled_return' ? 'SCHEDULED' : 'WAIT & RETURN'} · LEG: ${trip.currentLeg.toUpperCase()}',
+                    style: const TextStyle(
+                      color: AppTheme.skyBlue,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    'Return: ${trip.returnPickupAddress ?? trip.destinationAddress} → ${trip.returnDestinationAddress ?? trip.pickupAddress}',
+                    style: const TextStyle(color: Colors.white, fontSize: 11),
+                  ),
+                  if (trip.waitSeconds > 0 || trip.waitFeeLKR > 0)
+                    Text(
+                      'Wait Charged: ${trip.waitSeconds ~/ 60}m ${trip.waitSeconds % 60}s (LKR ${formatLKR(trip.waitFeeLKR)}) · Rate: LKR ${trip.perMinWaitLKR}/min',
+                      style: const TextStyle(
+                        color: AppTheme.foodYellow,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    )
+                  else
+                    Text(
+                      'Waiting rate at Stop: LKR ${trip.perMinWaitLKR}/min (manual driver timer)',
+                      style:
+                          const TextStyle(color: Colors.white70, fontSize: 10),
+                    ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          if (trip.status == 'Rider Assigned')
+            ElevatedButton(
+              onPressed: _isBusy ? null : () => _advanceTrip('arrive'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryBlue,
+                foregroundColor: Colors.white,
+              ),
+              child: Text(
+                trip.serviceType == 'Food Delivery'
+                    ? 'Arrived at Restaurant'
+                    : 'Arrived at Pickup',
+              ),
+            )
+          else if (trip.status == 'Arrived')
+            ElevatedButton(
+              onPressed: _isBusy ? null : () => _advanceTrip('start'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.foodGreen,
+                foregroundColor: Colors.white,
+              ),
+              child: Text(
+                trip.serviceType == 'Food Delivery'
+                    ? 'Confirm Food Collected (Out for Delivery)'
+                    : trip.serviceType == 'Parcel Delivery'
+                        ? 'Confirm Parcel Collected (In Transit)'
+                        : 'Start Trip (Begin GPS Meter)',
+              ),
+            )
+          else if (trip.status == 'On the Way') ...[
+            if (trip.serviceType == 'Parcel Delivery' &&
+                trip.parcelDetails != null &&
+                trip.parcelDetails!['arrivedAtDestAt'] == null) ...[
+              ElevatedButton(
+                onPressed: _isBusy ? null : () => _advanceTrip('arrived_dest'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryBlue,
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('Arrived at Destination'),
+              ),
+              const SizedBox(height: 8),
+            ],
+            ElevatedButton(
+              onPressed: _isBusy
+                  ? null
+                  : () => _advanceTrip(
+                        trip.isReturnTrip && trip.currentLeg == 'outbound'
+                            ? 'complete_outbound'
+                            : 'complete',
+                      ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.savingsOrange,
+                foregroundColor: Colors.white,
+              ),
+              child: Text(
+                trip.serviceType == 'Food Delivery'
+                    ? 'Confirm Food Delivered'
+                    : trip.serviceType == 'Parcel Delivery'
+                        ? 'Verify OTP & Confirm Parcel Delivered'
+                        : (trip.isReturnTrip && trip.currentLeg == 'outbound')
+                            ? (trip.returnMode == 'scheduled_return'
+                                ? 'Complete Outbound Leg (Release Until Return)'
+                                : 'Complete Outbound & Start Return Wait')
+                            : (trip.isReturnTrip && trip.currentLeg == 'return')
+                                ? 'Complete Return Trip & Settle Fare'
+                                : 'Complete Trip & Settle Fare',
+              ),
+            ),
+            if (trip.serviceType == 'Parcel Delivery' &&
+                trip.parcelDetails != null) ...[
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: _isBusy ? null : () => _advanceTrip('fail'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.amberAccent,
+                  side: const BorderSide(color: Colors.amberAccent),
+                ),
+                child: const Text('Report Delivery Issue / Return to Sender'),
+              ),
+            ],
+          ] else if (trip.status == 'Waiting for Return') ...[
+            Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: trip.waitStartedAt != null
+                      ? AppTheme.foodYellow
+                      : AppTheme.skyBlue.withValues(alpha: 0.4),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          trip.waitStartedAt == null
+                              ? 'Arrived at Stop Location'
+                              : 'WAIT TIMER RUNNING',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w900,
+                            color: trip.waitStartedAt != null
+                                ? AppTheme.foodYellow
+                                : AppTheme.skyBlue,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'LKR ${trip.perMinWaitLKR}/min',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white70,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  if (trip.waitStartedAt == null)
+                    const Text(
+                      'Tap "Start Waiting Timer" while waiting for the passenger at the Stop location. Charges calculate automatically on Start Return.',
+                      style: TextStyle(fontSize: 11, color: Colors.white70),
+                    )
+                  else ...[
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          '${(_liveWaitSeconds ~/ 60).toString().padLeft(2, '0')}:${(_liveWaitSeconds % 60).toString().padLeft(2, '0')}',
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w900,
+                            color: AppTheme.foodYellow,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            'Est. Wait Fee: LKR ${formatLKR(((_liveWaitSeconds / 60.0) * trip.perMinWaitLKR).round())}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.right,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w900,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (trip.waitStartedAt == null) ...[
+              ElevatedButton.icon(
+                onPressed: _isBusy ? null : () => _advanceTrip('start_wait'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.foodYellow,
+                  foregroundColor: AppTheme.slate950,
+                ),
+                icon: const Icon(Icons.timer_rounded, size: 18),
+                label: const Text(
+                  'Start Waiting Timer',
+                  style: TextStyle(fontWeight: FontWeight.w900),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+            ElevatedButton.icon(
+              onPressed: _isBusy ? null : () => _advanceTrip('start_return'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.foodGreen,
+                foregroundColor: Colors.white,
+              ),
+              icon: const Icon(Icons.u_turn_left_rounded, size: 18),
+              label: Text(
+                trip.waitStartedAt != null
+                    ? 'Stop Waiting & Start Return Trip'
+                    : 'Start Return Trip (Leg 2)',
+                style: const TextStyle(fontWeight: FontWeight.w900),
+              ),
+            ),
+          ] else if (trip.status == 'Return Initiated' ||
+              trip.status == 'Delivery Failed')
+            ElevatedButton(
+              onPressed:
+                  _isBusy ? null : () => _advanceTrip('return_complete'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.primaryBlue,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Confirm Returned to Sender'),
+            ),
+          if (trip.status == 'Rider Assigned' || trip.status == 'Arrived') ...[
+            const SizedBox(height: 8),
+            OutlinedButton(
+              onPressed: _isBusy ? null : _cancelAssignedTrip,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.redAccent,
+                side: const BorderSide(color: Colors.redAccent),
+              ),
+              child: const Text('Release & Reassign to Another Driver'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPendingOffersSection(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Expanded(
+              child: Text(
+                'Incoming Ride Requests',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900),
+              ),
+            ),
+            TextButton.icon(
+              onPressed: _refreshDriverRequests,
+              icon: const Icon(Icons.refresh, size: 16),
+              label: const Text('Refresh'),
+            ),
+          ],
+        ),
+        if (_pendingOffers.isEmpty)
+          GlassCard(
+            padding: const EdgeInsets.all(20),
+            borderRadius: 18,
+            child: Text(
+              _isOnline
+                  ? 'Listening for nearby passenger, parcel & food delivery requests...'
+                  : 'Go ONLINE above to receive ride requests.',
+              textAlign: TextAlign.center,
+              style:
+                  TextStyle(fontSize: 12, color: AppTheme.mutedText(context)),
+            ),
+          )
+        else
+          ..._pendingOffers.map((o) {
+            final id = o['id'] as String;
+            final svc = (o['serviceType'] as String? ?? 'Ride').trim();
+            final svcColor = svc == 'Food Delivery'
+                ? AppTheme.foodGreen
+                : svc == 'Parcel Delivery'
+                    ? AppTheme.savingsOrange
+                    : AppTheme.primaryBlue;
+            final distKm = (o['distanceToPickupKm'] as num?)?.toDouble();
+            final expiresRaw = o['expiresAt'] as String?;
+            DateTime? expiresDt;
+            if (expiresRaw != null) {
+              expiresDt = DateTime.tryParse(expiresRaw);
+            }
+            final remainingSec = expiresDt
+                ?.difference(DateTime.now())
+                .inSeconds
+                .clamp(0, 999);
+            return GlassCard(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(14),
+              borderRadius: 20,
+              borderColor: svcColor.withValues(alpha: 0.55),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                '${o['serviceType']} · $id',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                            if (o['tripType'] == 'return') ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.primaryBlue
+                                      .withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: const Text(
+                                  '⇄ Return Trip',
+                                  style: TextStyle(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w900,
+                                    color: AppTheme.primaryBlue,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      if (distKm != null || remainingSec != null)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFDBEAFE),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            [
+                              if (distKm != null)
+                                '${distKm.toStringAsFixed(1)} km',
+                              if (remainingSec != null) '${remainingSec}s',
+                            ].join(' · '),
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF1D4ED8),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  Text(
+                    '${o['pickupAddress']} → ${o['destinationAddress']}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: AppTheme.secondaryText(context),
+                    ),
+                  ),
+                  if (o['tripType'] == 'return') ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      'Return: ${o['returnPickupAddress'] ?? o['destinationAddress']} → ${o['returnDestinationAddress'] ?? o['pickupAddress']} (${o['outboundDistanceKm'] ?? o['distanceKm']} km + ${o['returnDistanceKm'] ?? 0} km)',
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.primaryBlue,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: ElevatedButton(
+                          onPressed: _isBusy ? null : () => _acceptOffer(id),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppTheme.foodGreen,
+                            foregroundColor: Colors.white,
+                          ),
+                          child: Text(
+                            'Accept (LKR ${formatLKR((o['totalPaidLKR'] as num?) ?? (o['estimatedFareLKR'] as num?) ?? 0)})',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: _isBusy ? null : () => _rejectOffer(id),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.red,
+                            side: const BorderSide(color: Colors.red),
+                          ),
+                          child: const Text('Decline'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          }),
+      ],
+    );
+  }
+}
+
+class _SteeringWheelIcon extends StatelessWidget {
+  final double size;
+  final Color color;
+
+  const _SteeringWheelIcon({
+    required this.size,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(
+        painter: _SteeringWheelPainter(color: color),
+      ),
+    );
+  }
+}
+
+class _SteeringWheelPainter extends CustomPainter {
+  final Color color;
+
+  const _SteeringWheelPainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = size.width * 0.44;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = size.width * 0.1
+      ..strokeCap = StrokeCap.round;
+
+    // Outer wheel ring
+    canvas.drawCircle(center, radius, stroke);
+    // Center hub
+    canvas.drawCircle(center, radius * 0.22, stroke);
+    // Left, right, and bottom spokes
+    canvas.drawLine(
+      Offset(center.dx - radius * 0.94, center.dy - radius * 0.08),
+      Offset(center.dx - radius * 0.22, center.dy - radius * 0.02),
+      stroke,
+    );
+    canvas.drawLine(
+      Offset(center.dx + radius * 0.22, center.dy - radius * 0.02),
+      Offset(center.dx + radius * 0.94, center.dy - radius * 0.08),
+      stroke,
+    );
+    canvas.drawLine(
+      Offset(center.dx, center.dy + radius * 0.22),
+      Offset(center.dx, center.dy + radius * 0.94),
+      stroke,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _SteeringWheelPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

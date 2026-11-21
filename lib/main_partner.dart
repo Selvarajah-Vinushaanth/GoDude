@@ -106,6 +106,7 @@ class _PartnerRootShellState extends State<PartnerRootShell>
   int _restaurantSignal = 0;
   Map<String, dynamic>? _latestRestaurantEvent;
   String? _toastMessage;
+  bool _driverFullScreenOnline = false;
 
   @override
   void initState() {
@@ -417,6 +418,10 @@ class _PartnerRootShellState extends State<PartnerRootShell>
       );
     }
 
+    final hidePartnerBottomNav = _canAccessDriver &&
+        _activeTab == PartnerTab.driverDrive &&
+        _driverFullScreenOnline;
+
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: Stack(
@@ -429,7 +434,8 @@ class _PartnerRootShellState extends State<PartnerRootShell>
               child: _renderTab(),
             ),
           ),
-          Positioned(left: 0, right: 0, bottom: 0, child: _buildBottomNav()),
+          if (!hidePartnerBottomNav)
+            Positioned(left: 0, right: 0, bottom: 0, child: _buildBottomNav()),
           if (_toastMessage != null)
             Positioned(
               top: 14,
@@ -526,6 +532,13 @@ class _PartnerRootShellState extends State<PartnerRootShell>
             liveOfferSignal: _driverOfferSignal,
             controlledSubTab: 'dashboard',
             showTopNavBar: false,
+            onFullScreenModeChanged: (full) {
+              if (_driverFullScreenOnline != full && mounted) {
+                setState(() => _driverFullScreenOnline = full);
+              }
+            },
+            onNavigateToEarnings: () =>
+                setState(() => _activeTab = PartnerTab.driverEarnings),
             onProfileUpdated: _loadPartnerWorkspace,
             onBackHome: () =>
                 setState(() => _activeTab = PartnerTab.driverAccount),

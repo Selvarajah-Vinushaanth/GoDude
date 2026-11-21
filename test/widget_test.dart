@@ -3330,6 +3330,8 @@ void main() {
     expect(find.text('All Restaurants'), findsOneWidget);
     expect(find.textContaining('Menu Dishes'), findsOneWidget);
   });
+
+  _registerDriverFullScreenAndDropOffTests();
 }
 
 class _DiscoveryFakeApiClient extends _FakeApiClient {
@@ -3447,6 +3449,27 @@ class _UberDriverFakeApiClient extends _FakeApiClient {
       };
 
   @override
+  Future<void> setDriverAvailability({
+    required bool isOnline,
+    double? lat,
+    double? lng,
+    double? accuracyM,
+  }) async {}
+
+  @override
+  Future<Map<String, dynamic>> fetchDriverDrivingTime() async => {
+        'drivingTime': {
+          'maxDrivingSeconds': 43200,
+          'requiredOfflineSeconds': 21600,
+          'drivingSecondsUsed': 0,
+          'drivingSecondsRemaining': 43200,
+          'offlineSecondsRemaining': 0,
+          'isCooldownActive': false,
+          'canGoOnline': true,
+        },
+      };
+
+  @override
   Future<Map<String, dynamic>> updateDriverPreferences({
     required bool acceptsRides,
     required bool acceptsParcels,
@@ -3517,4 +3540,238 @@ class _WaitingTripFakeApiClient extends _FakeApiClient {
         'pendingSavingsDebtLKR': 0,
         'transactions': const [],
       };
+}
+
+class _DropOffRaceFakeApiClient extends _FakeApiClient {
+  final Completer<SriLankaLocation> firstReverseGeocode =
+      Completer<SriLankaLocation>();
+  int _revCalls = 0;
+
+  @override
+  Future<SriLankaLocation> reverseGeocode(double lat, double lng) async {
+    _revCalls++;
+    if (_revCalls == 1) {
+      return firstReverseGeocode.future;
+    }
+    // Simulate backend returning a catalog hub id ('loc-kollupitiya') with slightly shifted coords
+    return const SriLankaLocation(
+      id: 'loc-kollupitiya',
+      name: 'Near Kollupitiya Lane',
+      area: 'Colombo 03',
+      city: 'Colombo',
+      address: 'Near Kollupitiya Lane, Colombo',
+      lat: 6.9147,
+      lng: 79.8501,
+    );
+  }
+
+  @override
+  Future<List<SriLankaLocation>> searchLocations(String query) async {
+    if (query.toLowerCase().contains('galle')) {
+      return const [
+        SriLankaLocation(
+          id: 'custom-galle-fort',
+          name: 'Galle Face Hotel',
+          area: 'Colombo 03',
+          city: 'Colombo',
+          address: 'Galle Road, Colombo 03',
+          lat: 6.9204,
+          lng: 79.8465,
+        ),
+      ];
+    }
+    return const [];
+  }
+}
+
+void _registerDriverFullScreenAndDropOffTests() {
+  testWidgets(
+      'DriverModeView switches to full-screen online map, expands swipe-up panel without commission promo, opens Driving time, and goes offline',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final fullScreenStates = <bool>[];
+    final fakeLoc = _FakeLocationService(
+      initialResult: GpsFixResult(
+        fix: const GpsFix(
+          lat: 6.9147,
+          lng: 79.8501,
+          accuracyM: 12,
+          speedKmh: 0,
+          heading: 0,
+        ),
+        status: GpsFixStatus.ok,
+      ),
+    );
+    addTearDown(fakeLoc.disposeFake);
+
+    final driverProfile = CustomerProfile(
+      id: 'usr-drv-fs',
+      accountId: 'GD-DRV-77',
+      fullName: 'Nuwan Silva',
+      phone: '+94771112233',
+      email: 'nuwan@godude.lk',
+      role: 'driver',
+      memberSince: 'Nov 2026',
+      monthsActive: 1,
+      rating: 4.92,
+      selectedLocationId: 'loc-kollupitiya',
+      savedAddresses: const [],
+      bankAccounts: const [],
+      driverProfile: DriverProfileInfo(
+        id: 'drv-fs-1',
+        vehicleType: VehicleTypeId.bike,
+        vehicleName: 'Honda Dio',
+        plateNumber: 'WP BGH-1234',
+        licenseNumber: 'B-8877665',
+        isOnline: false,
+        isAvailable: false,
+        isVerified: true,
+        vehicleApproved: true,
+        rating: 4.92,
+        totalTrips: 15,
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: Scaffold(
+          body: DriverModeView(
+            apiClient: _UberDriverFakeApiClient(),
+            socketService: SocketService(),
+            locationService: fakeLoc,
+            profile: driverProfile,
+            locations: _testLocations,
+            showTopNavBar: false,
+            onFullScreenModeChanged: fullScreenStates.add,
+            onProfileUpdated: () {},
+            onBackHome: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text("You're offline"), findsOneWidget);
+    expect(find.text('Go Online'), findsOneWidget);
+    expect(fullScreenStates.last, isFalse);
+
+    // Tap Go Online -> immediately enters full-screen online mode
+    await tester.tap(find.text('Go Online'));
+    await tester.pumpAndSettle();
+
+    expect(fullScreenStates.last, isTrue);
+    expect(find.text('TODAY'), findsOneWidget);
+    expect(find.text("You're online"), findsOneWidget);
+    expect(find.textContaining('0% commission'), findsNothing);
+
+    // Tap expand list icon to slide up the bottom panel & reveal Driving Time + OFFLINE
+    await tester.tap(find.byIcon(Icons.format_list_bulleted_rounded));
+    await tester.pumpAndSettle();
+
+    expect(find.text('See driving time'), findsOneWidget);
+    expect(find.text('Waybill'), findsOneWidget);
+    expect(find.text('OFFLINE'), findsOneWidget);
+    expect(find.textContaining('0% commission'), findsNothing);
+
+    // Open Driving time screen and verify 12-hour & 6-hour policy cards
+    await tester.tap(find.text('See driving time'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Driving time'), findsOneWidget);
+    expect(find.text('Offline time remaining'), findsOneWidget);
+    expect(find.text('Driving time available'), findsOneWidget);
+    expect(find.text('0 min'), findsOneWidget);
+    expect(find.text('12 hr 0 min'), findsOneWidget);
+    expect(find.text('Maximum Driving Time'), findsOneWidget);
+    expect(find.text('6 Hours Offline'), findsOneWidget);
+
+    // Return to full-screen online map & tap OFFLINE button
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.format_list_bulleted_rounded));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('OFFLINE'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OFFLINE'));
+    await tester.pumpAndSettle();
+
+    expect(fullScreenStates.last, isFalse);
+    expect(find.text("You're offline"), findsOneWidget);
+    expect(find.text('Go Online'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'PickDropView locks selected drop-off against stale async reverseGeocode and background GPS updates',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 920);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final raceApi = _DropOffRaceFakeApiClient();
+    SriLankaLocation currentLoc = _testLocations.first;
+    late StateSetter outerSetState;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.lightTheme,
+        home: StatefulBuilder(
+          builder: (ctx, setState) {
+            outerSetState = setState;
+            return Scaffold(
+              body: PickDropView(
+                initialMode: 'p2p',
+                initialIsParcel: false,
+                locations: _testLocations,
+                currentLocation: currentLoc,
+                vehicles: _testVehicles,
+                apiClient: raceApi,
+                onBookingCreated: (_) {},
+                onBackHome: () {},
+                onGoToActivity: () {},
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Select drop-off via search: 'Galle Face Hotel'
+    final dropField = find.widgetWithText(TextField, 'Where are you going?');
+    expect(dropField, findsOneWidget);
+    await tester.enterText(dropField, 'Galle');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Galle Face Hotel').first);
+    await tester.pumpAndSettle();
+
+    // Advance to route view & confirm 'Galle Face Hotel' is locked as drop-off
+    expect(find.textContaining('Galle Face Hotel'), findsWidgets);
+
+    // Even if background GPS updates widget.currentLocation to match another hub,
+    // the user's selected drop-off must NEVER change!
+    outerSetState(() {
+      currentLoc = _testLocations[1];
+    });
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Galle Face Hotel'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
 }

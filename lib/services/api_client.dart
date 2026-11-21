@@ -983,6 +983,10 @@ class ApiClient {
     return _request('GET', '/api/driver/wallet');
   }
 
+  Future<Map<String, dynamic>> fetchDriverDrivingTime() {
+    return _request('GET', '/api/driver/driving-time');
+  }
+
   Future<Map<String, dynamic>> updateDriverPreferences({
     required bool acceptsRides,
     required bool acceptsParcels,

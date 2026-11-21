@@ -31,6 +31,10 @@ import {
   syncDriverPoolSnapshot,
   UnifiedDriverState,
 } from '../services/availability.service.js';
+import {
+  computeDrivingTimeSnapshot,
+  formatDurationHrMin,
+} from '../services/driving_time.service.js';
 
 export const driverRouter = Router();
 driverRouter.use(requireAuth, requireRole('driver', 'admin'));
@@ -167,14 +171,21 @@ driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
       id: string;
       vehicle_type: string;
       driver_state: string;
+      is_online: boolean;
       is_verified: boolean;
       vehicle_approved: boolean;
       current_lat: number | null;
       current_lng: number | null;
       is_location_fresh: boolean;
+      driving_seconds_used: number;
+      last_offline_at: Date | null;
+      offline_cooldown_until: Date | null;
+      driving_limit_reached_at: Date | null;
     }>(
-      `SELECT id, vehicle_type, driver_state, is_verified, vehicle_approved, current_lat, current_lng,
-              (last_location_at IS NOT NULL AND last_location_at >= NOW() - ($2 || ' seconds')::interval) AS is_location_fresh
+      `SELECT id, vehicle_type, driver_state, is_online, is_verified, vehicle_approved, current_lat, current_lng,
+              (last_location_at IS NOT NULL AND last_location_at >= NOW() - ($2 || ' seconds')::interval) AS is_location_fresh,
+              COALESCE(driving_seconds_used, 0) AS driving_seconds_used,
+              last_offline_at, offline_cooldown_until, driving_limit_reached_at
        FROM drivers
        WHERE user_id = $1
        LIMIT 1`,
@@ -190,6 +201,16 @@ driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
       res.status(403).json({
         error:
           'Your driver & vehicle account is pending admin approval. You can go online once approved by GoDude Admin.',
+      });
+      return;
+    }
+
+    const preDrivingSnapshot = computeDrivingTimeSnapshot(existing);
+    if (data.isOnline && preDrivingSnapshot.isCooldownActive) {
+      res.status(403).json({
+        error: `You have reached the 12-hour maximum driving limit. Rest offline for ${formatDurationHrMin(preDrivingSnapshot.offlineSecondsRemaining)} before going back online.`,
+        code: 'DRIVING_TIME_LIMIT_REACHED',
+        drivingTime: preDrivingSnapshot,
       });
       return;
     }
@@ -252,6 +273,8 @@ driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
         timeZone: 'Asia/Colombo',
       }).format(new Date());
 
+      const shouldResetDrivingTime = Boolean(data.isOnline && preDrivingSnapshot.needsReset);
+
       await client.query(
         `UPDATE drivers
          SET is_online = $2,
@@ -267,6 +290,22 @@ driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
                ELSE NULL
              END,
              online_stats_date = $7,
+             driving_seconds_used = CASE
+               WHEN $8 = TRUE THEN 0
+               ELSE COALESCE(driving_seconds_used, 0)
+             END,
+             offline_cooldown_until = CASE
+               WHEN $8 = TRUE THEN NULL
+               ELSE offline_cooldown_until
+             END,
+             driving_limit_reached_at = CASE
+               WHEN $8 = TRUE THEN NULL
+               ELSE driving_limit_reached_at
+             END,
+             last_offline_at = CASE
+               WHEN $2 = FALSE THEN CASE WHEN is_online = TRUE THEN NOW() ELSE COALESCE(last_offline_at, NOW()) END
+               ELSE last_offline_at
+             END,
              current_lat = COALESCE($3, current_lat),
              current_lng = COALESCE($4, current_lng),
              last_location_accuracy_m = COALESCE($5, last_location_accuracy_m),
@@ -294,6 +333,7 @@ driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
           data.accuracyM ?? null,
           derivedCity,
           colomboToday,
+          shouldResetDrivingTime,
         ]
       );
 
@@ -310,10 +350,20 @@ driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
       }
 
       const recalc = await recalculateDriverAvailability(existing.id, client);
-      const cityRes = await client.query<{ operating_city: string }>(
-        'SELECT operating_city FROM drivers WHERE id = $1',
+      const metaRes = await client.query<{
+        operating_city: string;
+        is_online: boolean;
+        driving_seconds_used: number;
+        last_offline_at: Date | null;
+        offline_cooldown_until: Date | null;
+        driving_limit_reached_at: Date | null;
+      }>(
+        `SELECT operating_city, is_online, COALESCE(driving_seconds_used, 0) AS driving_seconds_used,
+                last_offline_at, offline_cooldown_until, driving_limit_reached_at
+         FROM drivers WHERE id = $1`,
         [existing.id]
       );
+      const metaRow = metaRes.rows[0];
       return {
         id: existing.id,
         vehicle_type: recalc?.vehicleType ?? existing.vehicle_type,
@@ -322,9 +372,12 @@ driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
         driver_state: recalc?.driverState ?? (data.isOnline ? 'AVAILABLE' : 'OFFLINE'),
         active_booking_id: recalc?.activeBookingId ?? null,
         active_service_type: recalc?.activeServiceType ?? null,
-        operating_city: cityRes.rows[0]?.operating_city ?? derivedCity ?? '',
+        operating_city: metaRow?.operating_city ?? derivedCity ?? '',
         current_lat: recalc?.currentLat ?? resolvedLat,
         current_lng: recalc?.currentLng ?? resolvedLng,
+        drivingTime: metaRow
+          ? computeDrivingTimeSnapshot(metaRow)
+          : preDrivingSnapshot,
       };
     });
 
@@ -363,6 +416,7 @@ driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
       activeServiceType: driver.active_service_type,
       operatingCity: driver.operating_city,
       driverId: driver.id,
+      drivingTime: driver.drivingTime,
     });
   } catch (err) {
     const msg =
@@ -873,6 +927,10 @@ driverRouter.get('/wallet', async (req: AuthenticatedRequest, res) => {
       online_stats_date: string | null;
       total_trips: number;
       rating: string;
+      driving_seconds_used: number;
+      last_offline_at: Date | null;
+      offline_cooldown_until: Date | null;
+      driving_limit_reached_at: Date | null;
     }>(
       `SELECT id, wallet_balance_lkr, pending_savings_debt_lkr,
               COALESCE(accepts_rides, TRUE) AS accepts_rides,
@@ -883,7 +941,11 @@ driverRouter.get('/wallet', async (req: AuthenticatedRequest, res) => {
               online_session_started_at,
               online_stats_date,
               total_trips,
-              rating
+              rating,
+              COALESCE(driving_seconds_used, 0) AS driving_seconds_used,
+              last_offline_at,
+              offline_cooldown_until,
+              driving_limit_reached_at
        FROM drivers
        WHERE user_id = $1
        LIMIT 1`,
@@ -932,7 +994,7 @@ driverRouter.get('/wallet', async (req: AuthenticatedRequest, res) => {
       return `${y}-${m}-${day}`;
     });
 
-    const [txRes, completedRes] = await Promise.all([
+    const [txRes, completedRes, activeTripRes] = await Promise.all([
       query<{
         id: string;
         booking_id: string | null;
@@ -979,7 +1041,35 @@ driverRouter.get('/wallet', async (req: AuthenticatedRequest, res) => {
          LIMIT 60`,
         [drv.id]
       ),
+      query<{ started_at: Date | null }>(
+        `SELECT started_at
+         FROM bookings
+         WHERE driver_id = $1
+           AND status = 'On the Way'
+           AND started_at IS NOT NULL
+         ORDER BY started_at ASC
+         LIMIT 1`,
+        [drv.id]
+      ),
     ]);
+
+    const drivingTime = computeDrivingTimeSnapshot(drv, {
+      activeTripStartedAt: activeTripRes.rows[0]?.started_at ?? null,
+    });
+    if (
+      drivingTime.needsReset &&
+      (Number(drv.driving_seconds_used ?? 0) > 0 || drv.offline_cooldown_until != null)
+    ) {
+      await query(
+        `UPDATE drivers
+         SET driving_seconds_used = 0,
+             offline_cooldown_until = NULL,
+             driving_limit_reached_at = NULL,
+             updated_at = NOW()
+         WHERE id = $1`,
+        [drv.id]
+      ).catch(() => {});
+    }
 
     const dailyMap = new Map<string, number>();
     for (const k of weekDateKeys) dailyMap.set(k, 0);
@@ -1048,6 +1138,7 @@ driverRouter.get('/wallet', async (req: AuthenticatedRequest, res) => {
       acceptsParcels: Boolean(drv.accepts_parcels),
       acceptsDeliveries: Boolean(drv.accepts_deliveries),
       onlineSecondsToday,
+      drivingTime,
       weeklyEarnings: {
         weekLabel,
         totalLKR: weeklyTotalLKR,
@@ -1082,6 +1173,64 @@ driverRouter.get('/wallet', async (req: AuthenticatedRequest, res) => {
   } catch (err) {
     res.status(400).json({
       error: err instanceof Error ? err.message : 'Failed to load driver wallet',
+    });
+  }
+});
+
+driverRouter.get('/driving-time', async (req: AuthenticatedRequest, res) => {
+  try {
+    const dRes = await query<{
+      id: string;
+      is_online: boolean;
+      driving_seconds_used: number;
+      last_offline_at: Date | null;
+      offline_cooldown_until: Date | null;
+      driving_limit_reached_at: Date | null;
+    }>(
+      `SELECT id, is_online,
+              COALESCE(driving_seconds_used, 0) AS driving_seconds_used,
+              last_offline_at, offline_cooldown_until, driving_limit_reached_at
+       FROM drivers
+       WHERE user_id = $1
+       LIMIT 1`,
+      [req.user!.sub]
+    );
+    const drv = dRes.rows[0];
+    if (!drv) {
+      res.status(404).json({ error: 'Driver profile not found.' });
+      return;
+    }
+    const activeTripRes = await query<{ started_at: Date | null }>(
+      `SELECT started_at
+       FROM bookings
+       WHERE driver_id = $1
+         AND status = 'On the Way'
+         AND started_at IS NOT NULL
+       ORDER BY started_at ASC
+       LIMIT 1`,
+      [drv.id]
+    );
+    const drivingTime = computeDrivingTimeSnapshot(drv, {
+      activeTripStartedAt: activeTripRes.rows[0]?.started_at ?? null,
+    });
+    if (
+      drivingTime.needsReset &&
+      (Number(drv.driving_seconds_used ?? 0) > 0 || drv.offline_cooldown_until != null)
+    ) {
+      await query(
+        `UPDATE drivers
+         SET driving_seconds_used = 0,
+             offline_cooldown_until = NULL,
+             driving_limit_reached_at = NULL,
+             updated_at = NOW()
+         WHERE id = $1`,
+        [drv.id]
+      );
+    }
+    res.json({ drivingTime });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to load driving time',
     });
   }
 });

@@ -12,6 +12,7 @@ import {
   releaseDriversToPool,
 } from './dispatch.service.js';
 import { assertValidGpsCoordinates, computeRoute } from './geo.service.js';
+import { recordCompletedTripDrivingSeconds } from './driving_time.service.js';
 import { notifyUser } from './notification.service.js';
 import {
   captureBookingPayment,
@@ -1191,6 +1192,11 @@ async function completeParcelDeliveryInner(params: {
       `UPDATE drivers SET total_trips = total_trips + 1, updated_at = NOW() WHERE id = $1`,
       [b.driver_id]
     );
+    const drivingLimit = await recordCompletedTripDrivingSeconds(
+      client,
+      b.driver_id,
+      elapsedSeconds
+    );
     await releaseDriversToPool([b.driver_id], client);
 
     const savingsPct = Math.max(0, Math.min(100, Number(cfg.savings_pct ?? 10)));
@@ -1218,7 +1224,12 @@ async function completeParcelDeliveryInner(params: {
       notes: `Delivered successfully (OTP verified). Rider earnings: LKR ${riderEarnings}.`,
     });
 
-    return { ok: true as const, completed: b };
+    return {
+      ok: true as const,
+      completed: b,
+      drivingLimitReached: drivingLimit.limitReached,
+      offlineCooldownUntil: drivingLimit.offlineCooldownUntil,
+    };
   });
 }
 
@@ -1238,6 +1249,22 @@ export async function completeParcelDelivery(params: {
   const completed = result.completed;
 
   await releaseDriversToPool([completed.driver_id]).catch(() => { });
+  if (result.drivingLimitReached) {
+    getSocketIo()
+      ?.to(`driver:${completed.driver_id}`)
+      .emit('driver:driving_limit_reached', {
+        driverId: completed.driver_id,
+        cooldownUntil: result.offlineCooldownUntil?.toISOString() ?? null,
+      });
+    void notifyUser({
+      userId: params.driverUserId,
+      bookingId: completed.id,
+      roleTarget: 'driver',
+      eventType: 'driving_limit_reached',
+      title: '12-Hour Driving Limit Reached',
+      body: 'For your safety, you have been placed offline for a mandatory 6-hour rest period.',
+    });
+  }
 
   const apiBooking = (await getBookingByIdForApi(completed.id))!;
   const io = getSocketIo();

@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+    show Factory, TargetPlatform, defaultTargetPlatform, kIsWeb;
+import 'package:flutter/gestures.dart'
+    show EagerGestureRecognizer, OneSequenceGestureRecognizer;
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gmap;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -93,6 +95,9 @@ class _PickDropViewState extends State<PickDropView> {
   bool _hasManualOriginOverride = false;
   bool _returnDropOverriddenByUser = false;
   final bool _mapPinSetsOrigin = false;
+  int _pickupGeocodeSeq = 0;
+  int _destGeocodeSeq = 0;
+  int _returnDestGeocodeSeq = 0;
 
   // Inline search state for PickMe Stage 1
   final TextEditingController _pickupFieldController = TextEditingController();
@@ -260,7 +265,13 @@ class _PickDropViewState extends State<PickDropView> {
     if (locationChanged && !_hasManualOriginOverride) {
       setState(() {
         _originId = newLoc.id;
-        if (_destinationId == _originId && widget.locations.length > 1) {
+        // Never overwrite an explicitly selected drop-off/stop location when background GPS updates pickup!
+        final hasExplicitDrop = _hasSelectedStopOrDrop ||
+            _customDestLocation != null ||
+            _customDestPin != null;
+        if (!hasExplicitDrop &&
+            _destinationId == _originId &&
+            widget.locations.length > 1) {
           _destinationId = widget.locations
               .firstWhere((l) => l.id != _originId,
                   orElse: () => widget.locations.last)
@@ -730,24 +741,45 @@ class _PickDropViewState extends State<PickDropView> {
   }) async {
     final api = widget.apiClient;
     if (api == null) return;
+    final int seq = isReturnDrop
+        ? ++_returnDestGeocodeSeq
+        : (isPickup ? ++_pickupGeocodeSeq : ++_destGeocodeSeq);
     try {
-      final resolved = await api.reverseGeocode(lat, lng);
+      final resolvedRaw = await api.reverseGeocode(lat, lng);
       if (!mounted) return;
+      // Guard against stale out-of-order async reverse-geocode responses overwriting a newer selection!
+      final isStillLatest = isReturnDrop
+          ? seq == _returnDestGeocodeSeq
+          : (isPickup ? seq == _pickupGeocodeSeq : seq == _destGeocodeSeq);
+      if (!isStillLatest) return;
+
+      // Always preserve the exact tapped/pinned coordinates so reverse geocoding never jumps the marker!
+      final pinnedResolved = SriLankaLocation(
+        id: 'pin-${lat.toStringAsFixed(5)}-${lng.toStringAsFixed(5)}',
+        name: resolvedRaw.name,
+        area: resolvedRaw.area,
+        city: resolvedRaw.city,
+        address: resolvedRaw.address,
+        lat: lat,
+        lng: lng,
+      );
+
       setState(() {
         if (isReturnDrop) {
-          _customReturnDestLocation = resolved;
+          _customReturnDestLocation = pinnedResolved;
           _returnDropOverriddenByUser = true;
-          _dropFieldController.text = resolved.name;
+          _dropFieldController.text = pinnedResolved.name;
         } else if (isPickup) {
-          _customOriginLocation = resolved;
+          _customOriginLocation = pinnedResolved;
           _syncPickupTextFromOrigin();
         } else {
-          _customDestLocation = resolved;
+          _customDestPin = LatLngCoord(lat: lat, lng: lng);
+          _customDestLocation = pinnedResolved;
           _hasSelectedStopOrDrop = true;
           if (_isReturnTrip) {
-            _stopFieldController.text = resolved.name;
+            _stopFieldController.text = pinnedResolved.name;
           } else {
-            _dropFieldController.text = resolved.name;
+            _dropFieldController.text = pinnedResolved.name;
           }
         }
       });
@@ -843,16 +875,29 @@ class _PickDropViewState extends State<PickDropView> {
     bool autoAdvanceToMap = true,
   }) async {
     unawaited(_saveRecentLocation(picked));
-    final inCatalog = widget.locations.any((l) => l.id == picked.id);
+    // Only bind to a catalog hub ID if BOTH the ID AND coordinates match;
+    // otherwise keep the user's exact coordinates in _customOriginLocation / _customDestLocation
+    // so pinned points near a catalog hub never jump/snap away.
+    SriLankaLocation? catalogMatch;
+    for (final l in widget.locations) {
+      if (l.id == picked.id) {
+        catalogMatch = l;
+        break;
+      }
+    }
+    final matchesExactCatalogCoords = catalogMatch != null &&
+        (catalogMatch.lat - picked.lat).abs() < 0.00015 &&
+        (catalogMatch.lng - picked.lng).abs() < 0.00015;
 
     setState(() {
       _showInlineResults = false;
       _inlineSuggestions = [];
 
       if (field == _RideLocationField.pickup) {
+        _pickupGeocodeSeq++; // Cancel any in-flight pickup reverse-geocode
         _hasManualOriginOverride = true;
         _gpsOriginOverride = null;
-        if (inCatalog) {
+        if (matchesExactCatalogCoords) {
           _originId = picked.id;
           _customOriginLocation = null;
         } else {
@@ -865,8 +910,9 @@ class _PickDropViewState extends State<PickDropView> {
         }
       } else if (field == _RideLocationField.stop ||
           (field == _RideLocationField.drop && !_isReturnTrip)) {
+        _destGeocodeSeq++; // Cancel any in-flight drop-off reverse-geocode so it cannot overwrite this choice!
         _customDestPin = null;
-        if (inCatalog) {
+        if (matchesExactCatalogCoords) {
           _destinationId = picked.id;
           _customDestLocation = null;
         } else {
@@ -883,6 +929,7 @@ class _PickDropViewState extends State<PickDropView> {
         }
       } else {
         // Explicit Drop override in Return trip
+        _returnDestGeocodeSeq++; // Cancel any in-flight return-drop reverse-geocode
         _customReturnDestLocation = picked;
         _returnDropOverriddenByUser = true;
         _dropFieldController.text = picked.name;
@@ -1189,6 +1236,9 @@ class _PickDropViewState extends State<PickDropView> {
     );
     var resolvedPlace = currentSeed();
     bool resolving = false;
+    bool isDraggingMap = false;
+    bool skipNextCameraIdle = false;
+    int modalGeocodeSeq = 0;
     Timer? geocodeDebounce;
     gmap.GoogleMapController? modalMapCtrl;
 
@@ -1197,31 +1247,43 @@ class _PickDropViewState extends State<PickDropView> {
         ({SriLankaLocation location, _RideLocationField field})>(
       context: context,
       isScrollControlled: true,
+      enableDrag: false,
       useSafeArea: true,
       backgroundColor: AppTheme.cardSurface(context),
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setModalState) {
             void updatePin(double lat, double lng) {
+              final seq = ++modalGeocodeSeq;
               setModalState(() {
                 pinCoord = LatLngCoord(lat: lat, lng: lng);
+                isDraggingMap = false;
                 resolving = widget.apiClient != null;
               });
               geocodeDebounce?.cancel();
               if (widget.apiClient != null) {
                 geocodeDebounce =
-                    Timer(const Duration(milliseconds: 300), () async {
+                    Timer(const Duration(milliseconds: 280), () async {
                   try {
                     final geo =
                         await widget.apiClient!.reverseGeocode(lat, lng);
-                    if (ctx.mounted) {
+                    if (ctx.mounted && seq == modalGeocodeSeq) {
                       setModalState(() {
-                        resolvedPlace = geo;
+                        // Lock coordinates to exact pinCoord so marker & address never jump
+                        resolvedPlace = SriLankaLocation(
+                          id: 'pin-${lat.toStringAsFixed(5)}-${lng.toStringAsFixed(5)}',
+                          name: geo.name,
+                          area: geo.area,
+                          city: geo.city,
+                          address: geo.address,
+                          lat: lat,
+                          lng: lng,
+                        );
                         resolving = false;
                       });
                     }
                   } catch (_) {
-                    if (ctx.mounted) {
+                    if (ctx.mounted && seq == modalGeocodeSeq) {
                       setModalState(() {
                         resolvedPlace = SriLankaLocation(
                           id: 'pin-${lat.toStringAsFixed(5)}-${lng.toStringAsFixed(5)}',
@@ -1272,6 +1334,8 @@ class _PickDropViewState extends State<PickDropView> {
                           Positioned.fill(
                             child: LiveRouteMap(
                               height: double.infinity,
+                              borderRadius: 0,
+                              showOverlays: false,
                               origin: SriLankaLocation(
                                 id: 'map-picker-origin',
                                 name: resolvedPlace.name,
@@ -1295,11 +1359,29 @@ class _PickDropViewState extends State<PickDropView> {
                               initialCameraPosition: gmap.CameraPosition(
                                 target:
                                     gmap.LatLng(pinCoord.lat, pinCoord.lng),
-                                zoom: 16,
+                                zoom: 16.2,
                               ),
+                              gestureRecognizers: <Factory<
+                                  OneSequenceGestureRecognizer>>{
+                                Factory<OneSequenceGestureRecognizer>(
+                                  EagerGestureRecognizer.new,
+                                ),
+                              },
+                              scrollGesturesEnabled: true,
+                              zoomGesturesEnabled: true,
+                              rotateGesturesEnabled: true,
+                              tiltGesturesEnabled: true,
                               myLocationButtonEnabled: false,
                               zoomControlsEnabled: false,
+                              compassEnabled: true,
                               onMapCreated: (c) => modalMapCtrl = c,
+                              onCameraMoveStarted: () {
+                                geocodeDebounce?.cancel();
+                                modalGeocodeSeq++;
+                                if (!isDraggingMap) {
+                                  setModalState(() => isDraggingMap = true);
+                                }
+                              },
                               onCameraMove: (pos) {
                                 pinCoord = LatLngCoord(
                                   lat: pos.target.latitude,
@@ -1307,9 +1389,17 @@ class _PickDropViewState extends State<PickDropView> {
                                 );
                               },
                               onCameraIdle: () {
+                                if (skipNextCameraIdle) {
+                                  skipNextCameraIdle = false;
+                                  if (isDraggingMap) {
+                                    setModalState(() => isDraggingMap = false);
+                                  }
+                                  return;
+                                }
                                 updatePin(pinCoord.lat, pinCoord.lng);
                               },
                               onTap: (pt) {
+                                skipNextCameraIdle = true;
                                 modalMapCtrl?.animateCamera(
                                   gmap.CameraUpdate.newLatLng(pt),
                                 );
@@ -1318,52 +1408,63 @@ class _PickDropViewState extends State<PickDropView> {
                             ),
                           ),
 
-                        // Center crosshair pin & blue pill ("Meet your driver here")
+                        // Center crosshair pin & blue pill ("Meet your driver here") with smooth lift while dragging
                         Center(
                           child: IgnorePointer(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 14, vertical: 7),
-                                  decoration: BoxDecoration(
-                                    color: AppTheme.primaryBlue,
-                                    borderRadius: BorderRadius.circular(20),
-                                    boxShadow: const [
-                                      BoxShadow(
-                                        color: Color(0x33000000),
-                                        blurRadius: 8,
-                                        offset: Offset(0, 3),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 140),
+                              curve: Curves.easeOut,
+                              transform: Matrix4.translationValues(
+                                0,
+                                isDraggingMap ? -12 : 0,
+                                0,
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 14, vertical: 7),
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.primaryBlue,
+                                      borderRadius: BorderRadius.circular(20),
+                                      boxShadow: const [
+                                        BoxShadow(
+                                          color: Color(0x33000000),
+                                          blurRadius: 8,
+                                          offset: Offset(0, 3),
+                                        ),
+                                      ],
+                                    ),
+                                    child: Text(
+                                      isDraggingMap
+                                          ? 'Release to pin here'
+                                          : pillText,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
                                       ),
-                                    ],
-                                  ),
-                                  child: Text(
-                                    pillText,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w800,
                                     ),
                                   ),
-                                ),
-                                Container(
-                                  width: 2.5,
-                                  height: 14,
-                                  color: Colors.black,
-                                ),
-                                Container(
-                                  width: 14,
-                                  height: 14,
-                                  decoration: BoxDecoration(
+                                  Container(
+                                    width: 2.5,
+                                    height: 14,
                                     color: Colors.black,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                        color: Colors.white, width: 3),
                                   ),
-                                ),
-                                const SizedBox(height: 36),
-                              ],
+                                  Container(
+                                    width: 14,
+                                    height: 14,
+                                    decoration: BoxDecoration(
+                                      color: Colors.black,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                          color: Colors.white, width: 3),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 36),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -1394,6 +1495,8 @@ class _PickDropViewState extends State<PickDropView> {
                                         selected: targetField ==
                                             _RideLocationField.pickup,
                                         onTap: () {
+                                          modalGeocodeSeq++;
+                                          skipNextCameraIdle = true;
                                           setModalState(() {
                                             targetField =
                                                 _RideLocationField.pickup;
@@ -1401,6 +1504,7 @@ class _PickDropViewState extends State<PickDropView> {
                                             pinCoord = LatLngCoord(
                                                 lat: seed.lat, lng: seed.lng);
                                             resolvedPlace = seed;
+                                            resolving = false;
                                           });
                                           modalMapCtrl?.animateCamera(
                                             gmap.CameraUpdate.newLatLng(
@@ -1417,6 +1521,8 @@ class _PickDropViewState extends State<PickDropView> {
                                           selected: targetField ==
                                               _RideLocationField.stop,
                                           onTap: () {
+                                            modalGeocodeSeq++;
+                                            skipNextCameraIdle = true;
                                             setModalState(() {
                                               targetField =
                                                   _RideLocationField.stop;
@@ -1425,6 +1531,7 @@ class _PickDropViewState extends State<PickDropView> {
                                                   lat: seed.lat,
                                                   lng: seed.lng);
                                               resolvedPlace = seed;
+                                              resolving = false;
                                             });
                                             modalMapCtrl?.animateCamera(
                                               gmap.CameraUpdate.newLatLng(
@@ -1441,6 +1548,8 @@ class _PickDropViewState extends State<PickDropView> {
                                         selected: targetField ==
                                             _RideLocationField.drop,
                                         onTap: () {
+                                          modalGeocodeSeq++;
+                                          skipNextCameraIdle = true;
                                           setModalState(() {
                                             targetField =
                                                 _RideLocationField.drop;
@@ -1448,6 +1557,7 @@ class _PickDropViewState extends State<PickDropView> {
                                             pinCoord = LatLngCoord(
                                                 lat: seed.lat, lng: seed.lng);
                                             resolvedPlace = seed;
+                                            resolving = false;
                                           });
                                           modalMapCtrl?.animateCamera(
                                             gmap.CameraUpdate.newLatLng(
@@ -1465,33 +1575,90 @@ class _PickDropViewState extends State<PickDropView> {
                           ),
                         ),
 
-                        // Bottom-right GPS recenter button
-                        if (widget.locationService != null)
-                          Positioned(
-                            right: 14,
-                            bottom: 14,
-                            child: CircleAvatar(
-                              backgroundColor: Colors.white,
-                              child: IconButton(
-                                tooltip: 'Use Live GPS',
-                                icon: const Icon(Icons.my_location_rounded,
-                                    color: AppTheme.primaryBlue),
-                                onPressed: () async {
-                                  final fix = await widget.locationService!
-                                      .getCurrentFix();
-                                  if (fix != null) {
-                                    modalMapCtrl?.animateCamera(
-                                      gmap.CameraUpdate.newLatLngZoom(
-                                        gmap.LatLng(fix.lat, fix.lng),
-                                        16,
+                        // Bottom-right zoom + GPS recenter controls
+                        Positioned(
+                          right: 14,
+                          bottom: 14,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (!_isAutomatedTest && !_useDesktopStaticMap) ...[
+                                Container(
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(14),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Color(0x22000000),
+                                        blurRadius: 8,
                                       ),
-                                    );
-                                    updatePin(fix.lat, fix.lng);
-                                  }
-                                },
-                              ),
-                            ),
+                                    ],
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        tooltip: 'Zoom In',
+                                        constraints: const BoxConstraints(
+                                          minWidth: 40,
+                                          minHeight: 40,
+                                        ),
+                                        icon: const Icon(Icons.add,
+                                            size: 20, color: AppTheme.slate900),
+                                        onPressed: () {
+                                          skipNextCameraIdle = true;
+                                          modalMapCtrl?.animateCamera(
+                                            gmap.CameraUpdate.zoomIn(),
+                                          );
+                                        },
+                                      ),
+                                      const Divider(height: 1, thickness: 1),
+                                      IconButton(
+                                        tooltip: 'Zoom Out',
+                                        constraints: const BoxConstraints(
+                                          minWidth: 40,
+                                          minHeight: 40,
+                                        ),
+                                        icon: const Icon(Icons.remove,
+                                            size: 20, color: AppTheme.slate900),
+                                        onPressed: () {
+                                          skipNextCameraIdle = true;
+                                          modalMapCtrl?.animateCamera(
+                                            gmap.CameraUpdate.zoomOut(),
+                                          );
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                              ],
+                              if (widget.locationService != null)
+                                CircleAvatar(
+                                  backgroundColor: Colors.white,
+                                  child: IconButton(
+                                    tooltip: 'Use Live GPS',
+                                    icon: const Icon(Icons.my_location_rounded,
+                                        color: AppTheme.primaryBlue),
+                                    onPressed: () async {
+                                      final fix = await widget.locationService!
+                                          .getCurrentFix();
+                                      if (fix != null) {
+                                        skipNextCameraIdle = true;
+                                        modalMapCtrl?.animateCamera(
+                                          gmap.CameraUpdate.newLatLngZoom(
+                                            gmap.LatLng(fix.lat, fix.lng),
+                                            16.2,
+                                          ),
+                                        );
+                                        updatePin(fix.lat, fix.lng);
+                                      }
+                                    },
+                                  ),
+                                ),
+                            ],
                           ),
+                        ),
                       ],
                     ),
                   ),
@@ -1559,12 +1726,23 @@ class _PickDropViewState extends State<PickDropView> {
                         ),
                         const SizedBox(height: 12),
                         ElevatedButton(
-                          onPressed: resolving
+                          onPressed: (resolving || isDraggingMap)
                               ? null
-                              : () => Navigator.of(ctx).pop((
-                                    location: resolvedPlace,
+                              : () {
+                                  final exactConfirmed = SriLankaLocation(
+                                    id: resolvedPlace.id,
+                                    name: resolvedPlace.name,
+                                    area: resolvedPlace.area,
+                                    city: resolvedPlace.city,
+                                    address: resolvedPlace.address,
+                                    lat: pinCoord.lat,
+                                    lng: pinCoord.lng,
+                                  );
+                                  Navigator.of(ctx).pop((
+                                    location: exactConfirmed,
                                     field: targetField,
-                                  )),
+                                  ));
+                                },
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppTheme.primaryBlue,
                             foregroundColor: Colors.white,

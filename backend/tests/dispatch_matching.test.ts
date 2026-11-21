@@ -863,3 +863,131 @@ test('Scenario 12: Online driver polling /requests keepalive & availability togg
   assert.equal(reqKeepalive.status, 200);
   assert.equal(reqKeepalive.json.isLocationFresh, true);
 });
+
+test('Scenario 21: 12-hour max driving time & 6-hour mandatory offline rest enforcement', async () => {
+  const cust = await createUser('customer', 'Driving Limit Customer');
+  const drv = await createOnlineDriver({
+    name: 'Long Shift Driver',
+    vehicleType: 'tuktuk',
+    lat: 9.6615,
+    lng: 80.0255,
+  });
+
+  // Fresh driver starts with full 12 hr (43200s) driving time and 0s offline cooldown
+  const initialDt = await api('/api/driver/driving-time', { token: drv.token });
+  assert.equal(initialDt.status, 200);
+  const dt0 = initialDt.json.drivingTime as {
+    maxDrivingSeconds: number;
+    requiredOfflineSeconds: number;
+    drivingSecondsRemaining: number;
+    offlineSecondsRemaining: number;
+    isCooldownActive: boolean;
+  };
+  assert.equal(dt0.maxDrivingSeconds, 43200);
+  assert.equal(dt0.requiredOfflineSeconds, 21600);
+  assert.equal(dt0.drivingSecondsRemaining, 43200);
+  assert.equal(dt0.offlineSecondsRemaining, 0);
+  assert.equal(dt0.isCooldownActive, false);
+
+  // Simulate driver has accumulated 11h 55m (42900s) of prior active trip driving
+  await query(
+    `UPDATE drivers SET driving_seconds_used = 42900 WHERE id = $1`,
+    [drv.driverId]
+  );
+
+  // Create and complete a ride whose active trip lasted 10 minutes (600s) -> pushes total over 12h
+  const ride = await api('/api/rides', {
+    method: 'POST',
+    token: cust.token,
+    body: {
+      bookingMode: 'p2p',
+      isParcel: false,
+      vehicleType: 'tuktuk',
+      pickupAddress: 'Hospital Rd, Jaffna',
+      pickupLat: 9.6615,
+      pickupLng: 80.0255,
+      destinationAddress: 'Nallur Kovil',
+      destLat: 9.6744,
+      destLng: 80.0294,
+      paymentMethod: 'Cash',
+    },
+  });
+  assert.equal(ride.status, 201);
+  const bookingId = (ride.json.booking as { id: string }).id;
+
+  assert.equal(
+    (await api(`/api/driver/rides/${bookingId}/accept`, { method: 'POST', token: drv.token })).status,
+    200
+  );
+  assert.equal(
+    (await api(`/api/driver/rides/${bookingId}/arrive`, { method: 'POST', token: drv.token })).status,
+    200
+  );
+  assert.equal(
+    (await api(`/api/driver/rides/${bookingId}/start`, { method: 'POST', token: drv.token })).status,
+    200
+  );
+  // Backdate started_at by 10 minutes so active trip duration pushes driver past 12h cap
+  await query(
+    `UPDATE bookings SET started_at = NOW() - INTERVAL '10 minutes' WHERE id = $1`,
+    [bookingId]
+  );
+
+  const compRes = await api(`/api/driver/rides/${bookingId}/complete`, {
+    method: 'POST',
+    token: drv.token,
+    body: { paymentMethod: 'Cash' },
+  });
+  assert.equal(compRes.status, 200);
+
+  // Driver must now be automatically placed OFFLINE with a 6-hour mandatory rest cooldown
+  const dtAfter = await api('/api/driver/driving-time', { token: drv.token });
+  assert.equal(dtAfter.status, 200);
+  const dt1 = dtAfter.json.drivingTime as {
+    drivingSecondsUsed: number;
+    drivingSecondsRemaining: number;
+    offlineSecondsRemaining: number;
+    isCooldownActive: boolean;
+    canGoOnline: boolean;
+  };
+  assert.equal(dt1.drivingSecondsUsed, 43200);
+  assert.equal(dt1.drivingSecondsRemaining, 0);
+  assert.equal(dt1.isCooldownActive, true);
+  assert.equal(dt1.canGoOnline, false);
+  assert.ok(dt1.offlineSecondsRemaining > 21000 && dt1.offlineSecondsRemaining <= 21600);
+
+  // Attempting to go back online during 6-hour cooldown must be rejected with 403
+  const blockedOnline = await api('/api/driver/availability', {
+    method: 'PATCH',
+    token: drv.token,
+    body: { isOnline: true, lat: 9.6615, lng: 80.0255 },
+  });
+  assert.equal(blockedOnline.status, 403);
+  assert.equal(blockedOnline.json.code, 'DRIVING_TIME_LIMIT_REACHED');
+
+  // After 6 hours offline cooldown elapses, driver automatically resets to 12 hr 0 min and can go online
+  await query(
+    `UPDATE drivers
+     SET offline_cooldown_until = NOW() - INTERVAL '1 minute',
+         last_offline_at = NOW() - INTERVAL '6 hours 1 minute'
+     WHERE id = $1`,
+    [drv.driverId]
+  );
+
+  const onlineAfterRest = await api('/api/driver/availability', {
+    method: 'PATCH',
+    token: drv.token,
+    body: { isOnline: true, lat: 9.6615, lng: 80.0255 },
+  });
+  assert.equal(onlineAfterRest.status, 200);
+  const dtReset = onlineAfterRest.json.drivingTime as {
+    drivingSecondsUsed: number;
+    drivingSecondsRemaining: number;
+    offlineSecondsRemaining: number;
+    isCooldownActive: boolean;
+  };
+  assert.equal(dtReset.drivingSecondsUsed, 0);
+  assert.equal(dtReset.drivingSecondsRemaining, 43200);
+  assert.equal(dtReset.offlineSecondsRemaining, 0);
+  assert.equal(dtReset.isCooldownActive, false);
+});

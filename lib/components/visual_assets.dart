@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+    show Factory, TargetPlatform, defaultTargetPlatform, kIsWeb;
+import 'package:flutter/gestures.dart'
+    show EagerGestureRecognizer, OneSequenceGestureRecognizer;
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gmap;
 import 'package:http/http.dart' as http;
@@ -450,6 +452,10 @@ class LiveRouteMap extends StatefulWidget {
   final LatLngCoord? liveDriverPosition;
   final void Function(LatLngCoord coord)? onTapMap;
   final double height;
+  final double borderRadius;
+  final bool showOverlays;
+  final bool showZoomControls;
+  final int recenterSignal;
   final bool? forceVectorFallback;
 
   const LiveRouteMap({
@@ -470,6 +476,10 @@ class LiveRouteMap extends StatefulWidget {
     this.liveDriverPosition,
     this.onTapMap,
     this.height = 220,
+    this.borderRadius = 20,
+    this.showOverlays = true,
+    this.showZoomControls = true,
+    this.recenterSignal = 0,
     this.forceVectorFallback,
   });
 
@@ -485,6 +495,9 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
   List<gmap.LatLng>? _fetchedDriverRoad;
 
   double _desktopZoomOffset = 0;
+  bool _userInteractedWithCamera = false;
+  bool _programmaticCameraMove = false;
+  Timer? _programmaticMoveResetTimer;
 
   bool get _isAutomatedTest {
     if (widget.forceVectorFallback != null) return widget.forceVectorFallback!;
@@ -509,15 +522,41 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
   @override
   void didUpdateWidget(covariant LiveRouteMap oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.origin.lat != widget.origin.lat ||
-        oldWidget.origin.lng != widget.origin.lng ||
-        oldWidget.destination?.lat != widget.destination?.lat ||
-        oldWidget.destination?.lng != widget.destination?.lng ||
+    final originChanged =
+        (oldWidget.origin.lat - widget.origin.lat).abs() > 0.00005 ||
+            (oldWidget.origin.lng - widget.origin.lng).abs() > 0.00005;
+    final destChanged =
+        ((oldWidget.destination?.lat ?? -999) - (widget.destination?.lat ?? -999))
+                .abs() >
+            0.00005 ||
+            ((oldWidget.destination?.lng ?? -999) -
+                    (widget.destination?.lng ?? -999))
+                .abs() >
+                0.00005;
+    final returnDestChanged = ((oldWidget.returnDestination?.lat ?? -999) -
+                (widget.returnDestination?.lat ?? -999))
+            .abs() >
+        0.00005 ||
+        ((oldWidget.returnDestination?.lng ?? -999) -
+                (widget.returnDestination?.lng ?? -999))
+            .abs() >
+            0.00005;
+    final endpointsChanged = originChanged || destChanged || returnDestChanged;
+    final polyChanged =
         oldWidget.routePolyline.length != widget.routePolyline.length ||
-        oldWidget.returnPolyline.length != widget.returnPolyline.length ||
+            oldWidget.returnPolyline.length != widget.returnPolyline.length;
+    final driverChanged =
         oldWidget.liveDriverPosition?.lat != widget.liveDriverPosition?.lat ||
-        oldWidget.liveDriverPosition?.lng != widget.liveDriverPosition?.lng) {
+            oldWidget.liveDriverPosition?.lng != widget.liveDriverPosition?.lng;
+    final recenterRequested = widget.recenterSignal != oldWidget.recenterSignal;
+
+    if (endpointsChanged || polyChanged || driverChanged) {
       _syncLiveRoadGeometry();
+    }
+    if (endpointsChanged || recenterRequested) {
+      _userInteractedWithCamera = false;
+      _fitCameraBounds();
+    } else if (polyChanged && !_userInteractedWithCamera) {
       _fitCameraBounds();
     }
   }
@@ -980,10 +1019,11 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
         ),
     ];
 
+    _markProgrammaticCameraMove();
     if (coords.length < 2) {
       unawaited(
         ctrl
-            .animateCamera(gmap.CameraUpdate.newLatLngZoom(coords.first, 14.4))
+            .animateCamera(gmap.CameraUpdate.newLatLngZoom(coords.first, 15.0))
             .catchError((_) {}),
       );
       return;
@@ -1003,7 +1043,7 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
     if ((maxLat - minLat).abs() < 0.0005 && (maxLng - minLng).abs() < 0.0005) {
       unawaited(
         ctrl
-            .animateCamera(gmap.CameraUpdate.newLatLngZoom(coords.first, 14.4))
+            .animateCamera(gmap.CameraUpdate.newLatLngZoom(coords.first, 15.0))
             .catchError((_) {}),
       );
       return;
@@ -1015,13 +1055,22 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
     );
     unawaited(
       ctrl
-          .animateCamera(gmap.CameraUpdate.newLatLngBounds(bounds, 44))
+          .animateCamera(gmap.CameraUpdate.newLatLngBounds(bounds, 48))
           .catchError((_) {}),
     );
   }
 
+  void _markProgrammaticCameraMove() {
+    _programmaticCameraMove = true;
+    _programmaticMoveResetTimer?.cancel();
+    _programmaticMoveResetTimer = Timer(const Duration(milliseconds: 650), () {
+      _programmaticCameraMove = false;
+    });
+  }
+
   @override
   void dispose() {
+    _programmaticMoveResetTimer?.cancel();
     _mapController?.dispose();
     super.dispose();
   }
@@ -1176,21 +1225,26 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
         ),
     };
 
+    final radius = widget.borderRadius;
     return Container(
       height: height,
       decoration: BoxDecoration(
         color: AppTheme.softSurface(context),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.subtleBorder(context)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0A000000),
-            blurRadius: 10,
-            offset: Offset(0, 4),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(radius),
+        border: radius > 0
+            ? Border.all(color: AppTheme.subtleBorder(context))
+            : null,
+        boxShadow: radius > 0
+            ? const [
+                BoxShadow(
+                  color: Color(0x0A000000),
+                  blurRadius: 10,
+                  offset: Offset(0, 4),
+                ),
+              ]
+            : null,
       ),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: radius > 0 ? Clip.antiAlias : Clip.none,
       child: Stack(
         children: [
           if (_isAutomatedTest)
@@ -1224,14 +1278,28 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
               child: gmap.GoogleMap(
                 initialCameraPosition: gmap.CameraPosition(
                   target: centerLatLng,
-                  zoom: destLatLng != null && !isFlexibleMode ? 13.4 : 14.4,
+                  zoom: destLatLng != null && !isFlexibleMode ? 13.6 : 15.0,
                 ),
+                gestureRecognizers: <Factory<OneSequenceGestureRecognizer>>{
+                  Factory<OneSequenceGestureRecognizer>(
+                    EagerGestureRecognizer.new,
+                  ),
+                },
+                scrollGesturesEnabled: true,
+                zoomGesturesEnabled: true,
+                rotateGesturesEnabled: true,
+                tiltGesturesEnabled: true,
                 polylines: mapPolylines,
                 markers: mapMarkers,
                 myLocationButtonEnabled: false,
-                zoomControlsEnabled: true,
+                zoomControlsEnabled: false,
                 mapToolbarEnabled: false,
                 compassEnabled: true,
+                onCameraMoveStarted: () {
+                  if (!_programmaticCameraMove) {
+                    _userInteractedWithCamera = true;
+                  }
+                },
                 onMapCreated: (ctrl) {
                   _mapController = ctrl;
                   _fitCameraBounds();
@@ -1247,122 +1315,190 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
               ),
             ),
 
-          // Top left Live GPS badge
-          Positioned(
-            top: 10,
-            left: 10,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: AppTheme.darkNavy.withValues(alpha: 0.88),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      color: isTripActive
-                          ? const Color(0xFF4ADE80)
-                          : AppTheme.skyBlue,
-                      shape: BoxShape.circle,
+          // Smooth floating zoom & recenter controls on native GoogleMap
+          if (!_isAutomatedTest &&
+              !_useDesktopStaticMap &&
+              widget.showOverlays &&
+              widget.showZoomControls)
+            Positioned(
+              right: 10,
+              top: onTapMap != null ? 44 : 10,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: AppTheme.cardSurface(context).withValues(alpha: 0.94),
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: const [
+                    BoxShadow(color: Color(0x1F000000), blurRadius: 8),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    InkWell(
+                      onTap: () {
+                        _markProgrammaticCameraMove();
+                        _mapController
+                            ?.animateCamera(gmap.CameraUpdate.zoomIn())
+                            .catchError((_) {});
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.all(7),
+                        child: Icon(Icons.add,
+                            size: 17, color: AppTheme.primaryText(context)),
+                      ),
                     ),
+                    const Divider(height: 1, thickness: 1),
+                    InkWell(
+                      onTap: () {
+                        _markProgrammaticCameraMove();
+                        _mapController
+                            ?.animateCamera(gmap.CameraUpdate.zoomOut())
+                            .catchError((_) {});
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.all(7),
+                        child: Icon(Icons.remove,
+                            size: 17, color: AppTheme.primaryText(context)),
+                      ),
+                    ),
+                    const Divider(height: 1, thickness: 1),
+                    InkWell(
+                      onTap: () {
+                        _userInteractedWithCamera = false;
+                        _fitCameraBounds();
+                      },
+                      child: const Padding(
+                        padding: EdgeInsets.all(7),
+                        child: Icon(Icons.my_location_rounded,
+                            size: 16, color: AppTheme.primaryBlue),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+          if (widget.showOverlays) ...[
+            // Top left Live GPS badge
+            Positioned(
+              top: 10,
+              left: 10,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppTheme.darkNavy.withValues(alpha: 0.88),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: isTripActive
+                            ? const Color(0xFF4ADE80)
+                            : AppTheme.skyBlue,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    const Text(
+                      'Live GPS',
+                      style: TextStyle(
+                        color: AppTheme.skyBlue,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const Text(
+                      ' · ',
+                      style: TextStyle(color: Colors.white, fontSize: 11),
+                    ),
+                    Text(
+                      '${origin.city} Map',
+                      style: const TextStyle(color: Colors.white, fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            if (onTapMap != null)
+              Positioned(
+                top: 10,
+                right: 10,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color:
+                        AppTheme.cardSurface(context).withValues(alpha: 0.92),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppTheme.subtleBorder(context)),
                   ),
-                  const SizedBox(width: 6),
-                  const Text(
-                    'Live GPS',
+                  child: Text(
+                    'Tap map to pin',
                     style: TextStyle(
-                      color: AppTheme.skyBlue,
-                      fontSize: 11,
+                      color: AppTheme.primaryText(context),
+                      fontSize: 10,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  const Text(
-                    ' · ',
-                    style: TextStyle(color: Colors.white, fontSize: 11),
-                  ),
-                  Text(
-                    '${origin.city} Map',
-                    style: const TextStyle(color: Colors.white, fontSize: 11),
-                  ),
-                ],
+                ),
               ),
-            ),
-          ),
 
-          if (onTapMap != null)
+            // Bottom Route Summary Bar
             Positioned(
-              top: 10,
+              left: 10,
               right: 10,
+              bottom: 10,
               child: Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
-                  color: AppTheme.cardSurface(context).withValues(alpha: 0.92),
-                  borderRadius: BorderRadius.circular(8),
+                  color: AppTheme.cardSurface(context).withValues(alpha: 0.95),
+                  borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: AppTheme.subtleBorder(context)),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x10000000),
+                      blurRadius: 6,
+                      offset: Offset(0, 2),
+                    ),
+                  ],
                 ),
-                child: Text(
-                  'Tap map to pin',
-                  style: TextStyle(
-                    color: AppTheme.primaryText(context),
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ),
-
-          // Bottom Route Summary Bar
-          Positioned(
-            left: 10,
-            right: 10,
-            bottom: 10,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: AppTheme.cardSurface(context).withValues(alpha: 0.95),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppTheme.subtleBorder(context)),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x10000000),
-                    blurRadius: 6,
-                    offset: Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      widget.isReturnTrip && !isFlexibleMode
-                          ? '${origin.name.split('·')[0].trim()} → ${destination?.name.split('·')[0].trim() ?? "Stop"} → ${(widget.returnDestination ?? origin).name.split('·')[0].trim()}'
-                          : '${origin.name.split('·')[0].trim()} → ${isFlexibleMode ? (isTripActive ? "GPS Metered Trip" : "Flexible Open Destination") : (destination?.name.split('·')[0].trim() ?? "Destination")}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.primaryText(context),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        widget.isReturnTrip && !isFlexibleMode
+                            ? '${origin.name.split('·')[0].trim()} → ${destination?.name.split('·')[0].trim() ?? "Stop"} → ${(widget.returnDestination ?? origin).name.split('·')[0].trim()}'
+                            : '${origin.name.split('·')[0].trim()} → ${isFlexibleMode ? (isTripActive ? "GPS Metered Trip" : "Flexible Open Destination") : (destination?.name.split('·')[0].trim() ?? "Destination")}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.primaryText(context),
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '${distanceKm.toStringAsFixed(1)} km · $etaMins min',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      color: AppTheme.primaryBlue,
+                    const SizedBox(width: 8),
+                    Text(
+                      '${distanceKm.toStringAsFixed(1)} km · $etaMins min',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.primaryBlue,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
+          ],
         ],
       ),
     );

@@ -43,7 +43,7 @@ test('Socket.IO delivers real-time driver & restaurant approval events and recon
     sub: '00000000-0000-4000-8000-000000000099',
     accountId: 'GD-TEST-RT',
     phone: '+94779990000',
-    role: 'partner',
+    role: 'driver',
   });
 
   const sock = clientIo(url, {

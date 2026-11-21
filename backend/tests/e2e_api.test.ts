@@ -726,15 +726,18 @@ test('Closed restaurants disappear from customer catalog in real time and reject
   }
 });
 
-test('Partner role isolation blocks driver/merchant cross-access until Dual Partner Mode is enabled', async () => {
+test('Strict portal isolation prevents cross-access between Driver and Restaurant accounts and blocks dual-partner switching', async () => {
   const drvPhone = sharedDriverPhone;
   const drvToken = sharedDriverToken;
+  const merchToken = sharedMerchantToken;
 
   // Driver cannot access Restaurant Partner routes
   const drvToMerchant = await api('/api/merchant/restaurant', { token: drvToken });
   assert.equal(drvToMerchant.status, 403);
+  const drvToMerchantEarnings = await api('/api/merchant/earnings', { token: drvToken });
+  assert.equal(drvToMerchantEarnings.status, 403);
 
-  // Existing Driver logging in while picking Merchant role is rejected with clear message
+  // Existing Driver logging in while picking Merchant role is rejected cleanly
   const crossOtp = await api('/api/auth/request-otp', {
     method: 'POST',
     body: { phone: drvPhone },
@@ -747,34 +750,28 @@ test('Partner role isolation blocks driver/merchant cross-access until Dual Part
   assert.equal(crossLogin.status, 400);
 
   // Separate Merchant cannot access Driver Partner routes
-  const merchToken = sharedMerchantToken;
   const merchToDriver = await api('/api/driver/requests', { token: merchToken });
   assert.equal(merchToDriver.status, 403);
 
-  // Customer cannot self-enable Dual Partner Mode
-  const custDualAttempt = await api('/api/me/enable-dual-partner', {
-    method: 'POST',
-    token: sharedCustomerToken,
-  });
-  assert.equal(custDualAttempt.status, 403);
+  // Dual Partner switching is disabled for all roles (customer, driver, merchant)
+  for (const token of [sharedCustomerToken, drvToken, merchToken]) {
+    const dualAttempt = await api('/api/me/enable-dual-partner', {
+      method: 'POST',
+      token,
+    });
+    assert.equal(dualAttempt.status, 403);
+  }
 
-  // Driver explicitly enables Dual Partner Mode -> now accesses both Driver and Restaurant APIs
-  const upgradeRes = await api('/api/me/enable-dual-partner', {
-    method: 'POST',
-    token: drvToken,
-  });
-  assert.equal(upgradeRes.status, 200);
-  assert.equal((upgradeRes.json.profile as { role: string }).role, 'partner');
-
-  const dualMerchant = await api('/api/merchant/restaurant', { token: drvToken });
-  assert.equal(dualMerchant.status, 200);
-  const dualDriver = await api('/api/driver/requests', { token: drvToken });
-  assert.equal(dualDriver.status, 200);
+  // Driver and Merchant cannot access Admin routes
+  const drvAdminAttempt = await api('/api/admin/overview', { token: drvToken });
+  assert.equal(drvAdminAttempt.status, 403);
+  const merchAdminAttempt = await api('/api/admin/overview', { token: merchToken });
+  assert.equal(merchAdminAttempt.status, 403);
 });
 
 test('Driver registration without licenseNumber, location search/reverse geocode, Parcel Delivery, 3-party Food Delivery, Cancellations, Coupons & Admin Dashboard', async () => {
   const custToken = sharedCustomerToken;
-  const drvToken = sharedDriverToken; // Already upgraded to 'partner' in previous test
+  const drvToken = sharedDriverToken;
   const merchToken = sharedMerchantToken;
 
   // 1. Driver registration with empty licenseNumber ("") succeeds (regression test for screenshot bug)
@@ -917,6 +914,20 @@ test('Driver registration without licenseNumber, location search/reverse geocode
   assert.equal(drvFoodDeliver.status, 200);
   assert.equal((drvFoodDeliver.json.booking as { status: string }).status, 'Delivered');
 
+  // Verify Restaurant Earnings reflects the completed food order with real PostgreSQL data
+  const merchEarnRes = await api('/api/merchant/earnings', { token: merchToken });
+  assert.equal(merchEarnRes.status, 200);
+  const weekly = merchEarnRes.json.weeklyEarnings as {
+    ordersCount: number;
+    grossSalesLKR: number;
+    totalLKR: number;
+    dailyBars: Array<{ amountLKR: number }>;
+  };
+  assert.ok(weekly.ordersCount >= 1);
+  assert.ok(weekly.grossSalesLKR > 0);
+  assert.ok(weekly.totalLKR > 0);
+  assert.equal(weekly.dailyBars.length, 7);
+
   // 5. Offers & Coupon Validation + Admin Operations Dashboard
   const pubOffer = await api('/api/offers', {
     method: 'POST',
@@ -952,18 +963,19 @@ test('Driver registration without licenseNumber, location search/reverse geocode
   });
   assert.equal(valLow.status, 400);
 
-  // Admin overview blocked for customer, allowed for Dual Partner/Admin
+  // Admin overview blocked for customer, allowed strictly for Admin
   const custAdminAttempt = await api('/api/admin/overview', { token: custToken });
   assert.equal(custAdminAttempt.status, 403);
 
-  const adminOverview = await api('/api/admin/overview', { token: drvToken });
+  const adminToken = await getAdminToken();
+  const adminOverview = await api('/api/admin/overview', { token: adminToken });
   assert.equal(adminOverview.status, 200);
   assert.ok((adminOverview.json.metrics as Record<string, unknown>).revenue);
 
   // Clean up test offer via Admin DELETE so catalog stays clean
   const delOffer = await api(`/api/admin/offers/${offerId}`, {
     method: 'DELETE',
-    token: drvToken,
+    token: adminToken,
   });
   assert.equal(delOffer.status, 200);
 

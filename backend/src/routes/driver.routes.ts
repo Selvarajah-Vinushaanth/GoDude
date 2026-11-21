@@ -33,7 +33,7 @@ import {
 } from '../services/availability.service.js';
 
 export const driverRouter = Router();
-driverRouter.use(requireAuth, requireRole('driver', 'partner', 'admin'));
+driverRouter.use(requireAuth, requireRole('driver', 'admin'));
 
 function formatRouteError(err: unknown, fallback: string): string {
   if (err instanceof z.ZodError) {

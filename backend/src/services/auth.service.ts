@@ -163,13 +163,18 @@ function resolveExistingUserRole(
   if (currentRole === 'customer') {
     return requestedRole;
   }
-  if (currentRole === 'partner' || currentRole === 'admin' || currentRole === requestedRole) {
+  if (currentRole === 'admin' || currentRole === requestedRole) {
     return currentRole;
+  }
+  if (currentRole === 'partner') {
+    throw new Error(
+      'Driver and Restaurant portals are strictly separated. Sign in using a dedicated Driver Partner or Restaurant Partner account.'
+    );
   }
   const registeredLabel =
     currentRole === 'driver' ? 'Driver Partner' : 'Restaurant Partner';
   throw new Error(
-    `This account is registered as a ${registeredLabel}. Sign in under ${registeredLabel}, use a separate phone/Google account, or enable Dual Partner Mode in Account settings.`
+    `This account is registered as a ${registeredLabel}. Sign in under ${registeredLabel} or use a separate phone/Google account.`
   );
 }
 

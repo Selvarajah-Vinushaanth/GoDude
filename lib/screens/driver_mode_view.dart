@@ -16,6 +16,8 @@ class DriverModeView extends StatefulWidget {
   final CustomerProfile profile;
   final List<SriLankaLocation> locations;
   final int liveOfferSignal;
+  final String? controlledSubTab;
+  final bool showTopNavBar;
   final VoidCallback onProfileUpdated;
   final VoidCallback onBackHome;
 
@@ -27,6 +29,8 @@ class DriverModeView extends StatefulWidget {
     required this.profile,
     required this.locations,
     this.liveOfferSignal = 0,
+    this.controlledSubTab,
+    this.showTopNavBar = true,
     required this.onProfileUpdated,
     required this.onBackHome,
   });
@@ -77,6 +81,9 @@ class _DriverModeViewState extends State<DriverModeView> {
   void initState() {
     super.initState();
     _weekLabel = _computeCurrentWeekLabel();
+    if (widget.controlledSubTab != null && widget.controlledSubTab!.isNotEmpty) {
+      _driverSubTab = widget.controlledSubTab!;
+    }
     final d = widget.profile.driverProfile;
     if (d != null) {
       _vehicleType = d.vehicleType;
@@ -347,6 +354,14 @@ class _DriverModeViewState extends State<DriverModeView> {
   @override
   void didUpdateWidget(covariant DriverModeView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.controlledSubTab != null &&
+        widget.controlledSubTab != oldWidget.controlledSubTab &&
+        widget.controlledSubTab != _driverSubTab) {
+      setState(() => _driverSubTab = widget.controlledSubTab!);
+      if (widget.controlledSubTab == 'earnings') {
+        unawaited(_refreshDriverWallet());
+      }
+    }
     final oldDriver = oldWidget.profile.driverProfile;
     final newDriver = widget.profile.driverProfile;
     final wasApproved = oldDriver?.isApprovedForWork ?? false;
@@ -1797,23 +1812,25 @@ class _DriverModeViewState extends State<DriverModeView> {
               children: [
                 Row(
                   children: [
-                    InkWell(
-                      onTap: () => _openDriverMenuSheet(context),
-                      borderRadius: BorderRadius.circular(24),
-                      child: Container(
-                        padding: const EdgeInsets.all(9),
-                        decoration: BoxDecoration(
-                          color: AppTheme.softSurface(context),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          Icons.menu_rounded,
-                          size: 20,
-                          color: AppTheme.primaryText(context),
+                    if (widget.showTopNavBar) ...[
+                      InkWell(
+                        onTap: () => _openDriverMenuSheet(context),
+                        borderRadius: BorderRadius.circular(24),
+                        child: Container(
+                          padding: const EdgeInsets.all(9),
+                          decoration: BoxDecoration(
+                            color: AppTheme.softSurface(context),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            Icons.menu_rounded,
+                            size: 20,
+                            color: AppTheme.primaryText(context),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
+                      const SizedBox(width: 10),
+                    ],
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1821,13 +1838,23 @@ class _DriverModeViewState extends State<DriverModeView> {
                           Text(
                             !hasDriverProfile
                                 ? 'Driver Partner'
-                                : isOnlineEffective
-                                    ? "You're online"
-                                    : "You're offline",
+                                : !widget.showTopNavBar &&
+                                        _driverSubTab == 'earnings'
+                                    ? 'Earnings & Wallet'
+                                    : !widget.showTopNavBar &&
+                                            _driverSubTab == 'preferences'
+                                        ? 'Trip Preferences'
+                                        : !widget.showTopNavBar &&
+                                                _driverSubTab == 'profile'
+                                            ? 'Driver Account & Vehicle'
+                                            : isOnlineEffective
+                                                ? "You're online"
+                                                : "You're offline",
                             style: TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.w900,
-                              color: isOnlineEffective
+                              color: (_driverSubTab == 'dashboard' &&
+                                      isOnlineEffective)
                                   ? AppTheme.foodGreen
                                   : AppTheme.primaryText(context),
                             ),
@@ -1835,9 +1862,18 @@ class _DriverModeViewState extends State<DriverModeView> {
                           Text(
                             !hasDriverProfile
                                 ? 'Complete vehicle & licence setup'
-                                : isOnlineEffective
-                                    ? 'Looking for nearby trips'
-                                    : 'Ready to go?',
+                                : !widget.showTopNavBar &&
+                                        _driverSubTab == 'earnings'
+                                    ? 'Live weekly earnings & commission wallet'
+                                    : !widget.showTopNavBar &&
+                                            _driverSubTab == 'preferences'
+                                        ? 'Select rides, parcel & food deliveries'
+                                        : !widget.showTopNavBar &&
+                                                _driverSubTab == 'profile'
+                                            ? 'Documents, vehicle & compliance'
+                                            : isOnlineEffective
+                                                ? 'Looking for nearby trips'
+                                                : 'Ready to go?',
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
@@ -1848,49 +1884,52 @@ class _DriverModeViewState extends State<DriverModeView> {
                       ),
                     ),
                     if (hasDriverProfile) ...[
-                      InkWell(
-                        onTap: () {
-                          setState(() => _driverSubTab = 'earnings');
-                          unawaited(_refreshDriverWallet());
-                        },
-                        borderRadius: BorderRadius.circular(24),
-                        child: Container(
-                          padding: const EdgeInsets.all(9),
-                          decoration: BoxDecoration(
-                            color: AppTheme.softSurface(context),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            Icons.account_balance_wallet_outlined,
-                            size: 19,
-                            color: _netBalanceLKR < 0
-                                ? const Color(0xFFDC2626)
-                                : AppTheme.primaryBlue,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      InkWell(
-                        onTap: () =>
-                            setState(() => _driverSubTab = 'preferences'),
-                        borderRadius: BorderRadius.circular(24),
-                        child: Container(
-                          padding: const EdgeInsets.all(9),
-                          decoration: BoxDecoration(
-                            color: AppTheme.softSurface(context),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            Icons.tune_rounded,
-                            size: 19,
-                            color: AppTheme.primaryText(context),
+                      if (widget.showTopNavBar) ...[
+                        InkWell(
+                          onTap: () {
+                            setState(() => _driverSubTab = 'earnings');
+                            unawaited(_refreshDriverWallet());
+                          },
+                          borderRadius: BorderRadius.circular(24),
+                          child: Container(
+                            padding: const EdgeInsets.all(9),
+                            decoration: BoxDecoration(
+                              color: AppTheme.softSurface(context),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              Icons.account_balance_wallet_outlined,
+                              size: 19,
+                              color: _netBalanceLKR < 0
+                                  ? const Color(0xFFDC2626)
+                                  : AppTheme.primaryBlue,
+                            ),
                           ),
                         ),
-                      ),
+                        const SizedBox(width: 8),
+                      ],
+                      if (_driverSubTab != 'preferences')
+                        InkWell(
+                          onTap: () =>
+                              setState(() => _driverSubTab = 'preferences'),
+                          borderRadius: BorderRadius.circular(24),
+                          child: Container(
+                            padding: const EdgeInsets.all(9),
+                            decoration: BoxDecoration(
+                              color: AppTheme.softSurface(context),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              Icons.tune_rounded,
+                              size: 19,
+                              color: AppTheme.primaryText(context),
+                            ),
+                          ),
+                        ),
                     ],
                   ],
                 ),
-                if (hasDriverProfile) ...[
+                if (hasDriverProfile && widget.showTopNavBar) ...[
                   const SizedBox(height: 12),
                   Container(
                     padding: const EdgeInsets.all(4),

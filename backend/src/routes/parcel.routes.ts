@@ -169,7 +169,7 @@ parcelRouter.get('/:id/history', requireAuth, async (req: AuthenticatedRequest, 
      LEFT JOIN drivers d ON d.id = b.driver_id
      WHERE b.id = $1
        AND b.service_type = 'Parcel Delivery'
-       AND (b.customer_id = $2 OR d.user_id = $2 OR $3 IN ('admin', 'partner'))
+       AND (b.customer_id = $2 OR d.user_id = $2 OR $3 = 'admin')
      LIMIT 1`,
     [bookingId, req.user!.sub, req.user!.role]
   );
@@ -191,7 +191,7 @@ const pickupConfirmSchema = z.object({
 parcelRouter.post(
   '/:id/pickup-confirm',
   requireAuth,
-  requireRole('driver', 'partner', 'admin'),
+  requireRole('driver', 'admin'),
   otpAttemptLimiter,
   async (req: AuthenticatedRequest, res) => {
     try {
@@ -213,7 +213,7 @@ parcelRouter.post(
 parcelRouter.post(
   '/:id/arrived-destination',
   requireAuth,
-  requireRole('driver', 'partner', 'admin'),
+  requireRole('driver', 'admin'),
   async (req: AuthenticatedRequest, res) => {
     try {
       const booking = await markParcelArrivedAtDestination({
@@ -240,7 +240,7 @@ const deliverConfirmSchema = z.object({
 parcelRouter.post(
   '/:id/deliver-confirm',
   requireAuth,
-  requireRole('driver', 'partner', 'admin'),
+  requireRole('driver', 'admin'),
   otpAttemptLimiter,
   async (req: AuthenticatedRequest, res) => {
     try {
@@ -267,7 +267,7 @@ const deliveryFailedSchema = z.object({
 parcelRouter.post(
   '/:id/delivery-failed',
   requireAuth,
-  requireRole('driver', 'partner', 'admin'),
+  requireRole('driver', 'admin'),
   async (req: AuthenticatedRequest, res) => {
     try {
       const data = deliveryFailedSchema.parse(req.body ?? {});
@@ -289,7 +289,7 @@ parcelRouter.post(
 parcelRouter.post(
   '/:id/return-complete',
   requireAuth,
-  requireRole('driver', 'partner', 'admin'),
+  requireRole('driver', 'admin'),
   async (req: AuthenticatedRequest, res) => {
     try {
       const notes = (req.body as { notes?: string })?.notes;

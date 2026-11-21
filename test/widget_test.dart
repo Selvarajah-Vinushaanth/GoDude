@@ -112,6 +112,8 @@ class _FakeApiClient extends ApiClient {
   final bool authenticated;
   final String role;
   final List<Restaurant> restaurants;
+  int rideBookingCalls = 0;
+  int parcelBookingCalls = 0;
 
   _FakeApiClient({
     this.authenticated = true,
@@ -155,7 +157,230 @@ class _FakeApiClient extends ApiClient {
         selectedLocationId: _testLocations.first.id,
         savedAddresses: [],
         bankAccounts: [],
+        driverProfile: role == 'driver'
+            ? DriverProfileInfo(
+                id: 'drv-fixture',
+                vehicleType: VehicleTypeId.tuktuk,
+                vehicleName: 'Bajaj RE',
+                plateNumber: 'WP ABC-1234',
+                licenseNumber: 'DL-12345',
+                isVerified: true,
+                vehicleApproved: true,
+                isOnline: false,
+                isAvailable: true,
+                operatingCity: 'Colombo',
+                rating: 4.9,
+                totalTrips: 12,
+              )
+            : null,
       );
+
+  @override
+  Future<Map<String, dynamic>> fetchDriverWallet() async => {
+        'walletBalanceLKR': 1500,
+        'pendingSavingsDebtLKR': 0,
+        'netBalanceLKR': 1500,
+        'weeklyEarnings': {
+          'weekLabel': 'Nov 16 - Nov 22',
+          'totalLKR': 4500,
+          'tripsCount': 5,
+          'todayTripsCount': 2,
+          'todayEarningsLKR': 1800,
+          'onlineSecondsToday': 600,
+          'dailyBars': const [
+            {'label': 'M', 'amountLKR': 1200},
+            {'label': 'T', 'amountLKR': 1500},
+            {'label': 'W', 'amountLKR': 0},
+            {'label': 'T', 'amountLKR': 0},
+            {'label': 'F', 'amountLKR': 1800},
+            {'label': 'S', 'amountLKR': 0},
+            {'label': 'S', 'amountLKR': 0},
+          ],
+        },
+        'tripBreakdown': const [],
+        'transactions': const [],
+      };
+
+  @override
+  Future<Map<String, dynamic>> fetchMerchantRestaurant() async => {
+        'restaurant': {
+          'id': 'rest-fixture',
+          'name': 'Fixture Colombo Kitchen',
+          'tagline': 'Fresh Sri Lankan Meals',
+          'city': 'Colombo',
+          'address': 'Colombo 03',
+          'lat': 6.9147,
+          'lng': 79.8501,
+          'rating': 4.8,
+          'reviewCount': 42,
+          'deliveryTimeMins': 25,
+          'deliveryFeeLKR': 200,
+          'distanceKm': 1.8,
+          'isOpen': true,
+          'storeStatus': 'OPEN',
+          'approvalStatus': 'approved',
+          'deliveryRadiusKm': 8.0,
+          'minOrderLKR': 500,
+          'prepTimeMins': 20,
+          'contactPhone': '+94771234567',
+          'featuredPromo': '',
+          'cuisineTags': const ['Sri Lankan'],
+          'bannerColor': '#16A34A',
+          'illustrationType': 'kottu',
+        },
+      };
+
+  @override
+  Future<List<ActivityBooking>> fetchMerchantOrders({String? status}) async =>
+      const [];
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchMerchantMenu() async => const [];
+
+  @override
+  Future<Map<String, dynamic>> fetchMerchantEarnings() async => {
+        'restaurantId': 'rest-fixture',
+        'restaurantName': 'Fixture Colombo Kitchen',
+        'commissionPct': 15.0,
+        'weeklyEarnings': {
+          'weekLabel': 'Nov 16 - Nov 22',
+          'totalLKR': 8500,
+          'grossSalesLKR': 10000,
+          'commissionLKR': 1500,
+          'ordersCount': 4,
+          'todayOrdersCount': 1,
+          'todayEarningsLKR': 2125,
+          'totalOrdersAllTime': 12,
+          'rating': 4.8,
+          'dailyBars': const [
+            {'label': 'M', 'amountLKR': 2125},
+            {'label': 'T', 'amountLKR': 2125},
+            {'label': 'W', 'amountLKR': 2125},
+            {'label': 'T', 'amountLKR': 2125},
+            {'label': 'F', 'amountLKR': 0},
+            {'label': 'S', 'amountLKR': 0},
+            {'label': 'S', 'amountLKR': 0},
+          ],
+        },
+        'orderBreakdown': const [
+          {
+            'id': 'ORD-GD-7001',
+            'title': 'Fixture Colombo Kitchen',
+            'paymentMethod': 'Card (PayHere)',
+            'grossFoodLKR': 2500,
+            'commissionLKR': 375,
+            'netEarningsLKR': 2125,
+          },
+        ],
+      };
+
+  @override
+  Future<ActivityBooking> createRideBooking({
+    required String bookingMode,
+    required bool isParcel,
+    String tripType = 'one_way',
+    String returnMode = 'wait_and_return',
+    int waitMinutes = 0,
+    required VehicleTypeId vehicleType,
+    required String pickupAddress,
+    required double pickupLat,
+    required double pickupLng,
+    String? destinationAddress,
+    double? destLat,
+    double? destLng,
+    String? returnPickupAddress,
+    double? returnPickupLat,
+    double? returnPickupLng,
+    String? returnDestinationAddress,
+    double? returnDestLat,
+    double? returnDestLng,
+    String? returnScheduledAt,
+    String? parcelNote,
+    required String paymentMethod,
+    String? promoCode,
+    String? idempotencyKey,
+  }) async {
+    rideBookingCalls++;
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    return ActivityBooking(
+      id: 'RID-CONF-$rideBookingCalls',
+      serviceType: 'Ride Booking',
+      bookingMode: bookingMode,
+      title: 'Confirmed Ride',
+      subtitle: '$pickupAddress -> ${destinationAddress ?? 'Flexible'}',
+      createdAt: 'Now',
+      status: 'Searching Driver',
+      paymentMethod: paymentMethod,
+      paymentStatus: 'Pending',
+      pickupAddress: pickupAddress,
+      destinationAddress: destinationAddress ?? 'Flexible Open Destination',
+      subtotalLKR: 450,
+      deliveryOrServiceFeeLKR: 0,
+      discountLKR: 0,
+      totalPaidLKR: 450,
+      savingsEarnedLKR: 45,
+      etaMins: 5,
+      distanceKm: 5.0,
+      progressStep: 1,
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> createParcelBooking({
+    required VehicleTypeId vehicleType,
+    required String senderName,
+    required String senderPhone,
+    required String pickupAddress,
+    required double pickupLat,
+    required double pickupLng,
+    String? pickupInstructions,
+    required String recipientName,
+    required String recipientPhone,
+    required String destinationAddress,
+    required double destLat,
+    required double destLng,
+    String? deliveryInstructions,
+    required String parcelCategory,
+    required String parcelDescription,
+    required int parcelCount,
+    required double weightKg,
+    int? lengthCm,
+    int? widthCm,
+    int? heightCm,
+    bool isFragile = false,
+    String? handlingPrecautions,
+    required String paymentMethod,
+    String? promoCode,
+    String? idempotencyKey,
+  }) async {
+    parcelBookingCalls++;
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    return {
+      'booking': {
+        'id': 'PCL-CONF-$parcelBookingCalls',
+        'serviceType': 'Parcel Delivery',
+        'bookingMode': 'p2p',
+        'title': '$parcelCategory Parcel',
+        'subtitle': '$pickupAddress -> $destinationAddress',
+        'createdAt': 'Now',
+        'status': 'Searching Driver',
+        'paymentMethod': paymentMethod,
+        'paymentStatus': 'Pending',
+        'pickupAddress': pickupAddress,
+        'destinationAddress': destinationAddress,
+        'subtotalLKR': 500,
+        'deliveryOrServiceFeeLKR': 80,
+        'discountLKR': 0,
+        'totalPaidLKR': 580,
+        'savingsEarnedLKR': 58,
+        'etaMins': 6,
+        'distanceKm': 5.0,
+        'progressStep': 1,
+      },
+      'pickupOtp': '1122',
+      'deliveryOtp': '3344',
+    };
+  }
 
   @override
   Future<List<ActivityBooking>> fetchBookings({String? status}) async => [];
@@ -364,7 +589,7 @@ void main() {
     expect(find.text('Switch to Driver Partner Mode'), findsNothing);
   });
 
-  testWidgets('Partner App enforces strict role separation with opt-in Dual Partner mode',
+  testWidgets('Partner App enforces strict Driver vs Restaurant portal isolation with dedicated tabs',
       (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -386,7 +611,7 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
 
-    // Driver login: sees Driver tabs ONLY (no Restaurant tab)
+    // Driver login: sees Driver tabs ONLY (Drive, Earnings, Trips, Account; NO Restaurant controls)
     await tester.pumpWidget(
       GoDudePartnerApp(
         key: const ValueKey('partner-driver-only'),
@@ -395,12 +620,26 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Driver'), findsWidgets);
-    expect(find.text('Restaurant'), findsNothing);
-    expect(find.text('History'), findsOneWidget);
-    expect(find.text('Partner'), findsOneWidget);
+    expect(find.text('Drive'), findsOneWidget);
+    expect(find.text('Earnings'), findsOneWidget);
+    expect(find.text('Trips'), findsOneWidget);
+    expect(find.text('Account'), findsOneWidget);
+    expect(find.text('Orders'), findsNothing);
+    expect(find.text('Menu'), findsNothing);
 
-    // Merchant login: sees Restaurant tabs ONLY (no Driver tab)
+    // Tapping Driver Earnings tab opens dedicated Earnings & Wallet view
+    await tester.tap(find.text('Earnings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Earnings & Wallet'), findsOneWidget);
+
+    // Driver Account tab must NOT have any dual-partner switching or Restaurant controls
+    await tester.tap(find.text('Account'));
+    await tester.pumpAndSettle();
+    expect(find.text('Need Both Driver & Restaurant?'), findsNothing);
+    expect(find.text('Vehicle, Licence & Verification'), findsOneWidget);
+    expect(find.text('Trip & Delivery Preferences'), findsOneWidget);
+
+    // Merchant login: sees Restaurant tabs ONLY (Orders, Menu, Earnings, Account; NO Driver controls)
     await tester.pumpWidget(
       GoDudePartnerApp(
         key: const ValueKey('partner-merchant-only'),
@@ -409,24 +648,32 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Restaurant'), findsWidgets);
-    expect(find.text('Driver'), findsNothing);
-    expect(find.text('History'), findsOneWidget);
-    expect(find.text('Partner'), findsOneWidget);
+    expect(find.text('Orders'), findsOneWidget);
+    expect(find.text('Menu'), findsOneWidget);
+    expect(find.text('Earnings'), findsOneWidget);
+    expect(find.text('Account'), findsOneWidget);
+    expect(find.text('Drive'), findsNothing);
+    expect(find.text('Trips'), findsNothing);
 
-    // Dual Partner ('partner'): sees BOTH Driver and Restaurant tabs
+    await tester.tap(find.text('Earnings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Restaurant Earnings'), findsOneWidget);
+    expect(find.text('LKR 8,500.00'), findsOneWidget);
+
+    await tester.tap(find.text('Account'));
+    await tester.pumpAndSettle();
+    expect(find.text('Need Both Driver & Restaurant?'), findsNothing);
+    expect(find.text('Store Profile & Delivery Settings'), findsOneWidget);
+
+    // Legacy 'partner' role cannot unlock cross-portal access
     await tester.pumpWidget(
       GoDudePartnerApp(
-        key: const ValueKey('partner-dual-role'),
+        key: const ValueKey('partner-restricted-legacy'),
         apiClient: _FakeApiClient(role: 'partner'),
       ),
     );
     await tester.pumpAndSettle();
-
-    expect(find.text('Driver'), findsWidgets);
-    expect(find.text('Restaurant'), findsWidgets);
-    expect(find.text('History'), findsOneWidget);
-    expect(find.text('Partner'), findsOneWidget);
+    expect(find.text('Portal Access Restricted'), findsOneWidget);
   });
 
   testWidgets('Customer App hides closed restaurants (isOpen: false) and shows open ones',
@@ -879,9 +1126,13 @@ void main() {
     await tester.pump();
     expect(find.text('Order Summary & Checkout'), findsOneWidget);
 
-    await tester.tap(find.textContaining('Pay LKR'));
+    await tester.tap(find.byKey(const ValueKey('food_checkout_review_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('confirm_booking_submit_btn')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('confirm_booking_submit_btn')));
     await tester.pump();
-    expect(find.text('Minimum order is LKR 1500'), findsOneWidget);
+    expect(find.text('Minimum order is LKR 1500'), findsWidgets);
   });
 
   testWidgets(
@@ -978,6 +1229,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: PickDropView(
+            key: const ValueKey('parcel-booking-test-view'),
             initialMode: 'p2p',
             initialIsParcel: true,
             locations: _testLocations,
@@ -1887,7 +2139,7 @@ void main() {
   });
 
   testWidgets(
-      'Home search bar navigates directly to PickMe Ride Booking Stage 1 & Set location on map works',
+      'Home screen has no search bar while Ride Booking & Food Delivery retain category search',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(412, 920);
     tester.view.devicePixelRatio = 1.0;
@@ -1899,12 +2151,14 @@ void main() {
     await tester.pumpWidget(GoDudeApp(apiClient: _FakeApiClient()));
     await tester.pumpAndSettle();
 
-    final searchBar = find.byKey(const ValueKey('home_ride_search_bar'));
-    expect(searchBar, findsOneWidget);
-    await tester.tap(searchBar);
+    // Home screen search option removed completely
+    expect(find.byKey(const ValueKey('home_ride_search_bar')), findsNothing);
+    expect(find.text('Where are you going?'), findsNothing);
+
+    // Selecting Ride Booking category still leads to Stage 1 search & map location picker
+    await tester.tap(find.text('Ride\nBooking').first);
     await tester.pumpAndSettle();
 
-    // Lands directly in PickMe Ride Booking Stage 1
     expect(find.text('One way'), findsOneWidget);
     expect(find.text('Return trip*'), findsOneWidget);
     expect(find.text('Saved Addresses'), findsOneWidget);
@@ -2171,6 +2425,279 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Open to all trips'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'Food Delivery requires explicit Confirmation Screen before creating order and guards against duplicate taps',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    int placeOrderCount = 0;
+    const rest = Restaurant(
+      id: 'rest-conf',
+      name: 'Colombo Spice House',
+      tagline: 'Authentic Spice Kitchen',
+      city: 'Colombo',
+      address: 'Colombo 03',
+      lat: 6.9147,
+      lng: 79.8501,
+      rating: 4.8,
+      reviewCount: 64,
+      deliveryTimeMins: 25,
+      deliveryFeeLKR: 200,
+      distanceKm: 2.0,
+      isOpen: true,
+      storeStatus: 'OPEN',
+      approvalStatus: 'approved',
+      deliveryRadiusKm: 8,
+      minOrderLKR: 500,
+      prepTimeMins: 15,
+      contactPhone: '+94771234567',
+      featuredPromo: '',
+      cuisineTags: ['Sri Lankan'],
+      bannerColor: '#16A34A',
+      illustrationType: 'kottu',
+    );
+    const dish = FoodItem(
+      id: 'food-conf',
+      restaurantId: 'rest-conf',
+      name: 'Chicken Kottu',
+      category: 'Kottu',
+      description: 'Hot spicy kottu',
+      priceLKR: 1200,
+      largePriceDeltaLKR: 300,
+      prepTimeMins: 15,
+      calories: 650,
+      illustrationType: 'kottu',
+      availableAddons: [],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FoodsView(
+            initialRestaurantId: rest.id,
+            restaurants: const [rest],
+            foodItems: const [dish],
+            cart: [
+              CartItem(
+                cartItemId: 'c-1',
+                foodItem: dish,
+                restaurantId: 'rest-conf',
+                restaurantName: 'Colombo Spice House',
+                quantity: 2,
+                portion: 'Large',
+                spiceLevel: 'Spicy',
+                selectedAddons: const [],
+                specialInstructions: '',
+                unitTotalLKR: 1200,
+              ),
+            ],
+            offers: const [],
+            currentLocation: _testLocations.first,
+            profile: CustomerProfile(
+              accountId: 'CUST-1',
+              fullName: 'Kasun Perera',
+              phone: '+94770001122',
+              email: 'kasun@example.com',
+              role: 'customer',
+              memberSince: '2026',
+              monthsActive: 1,
+              rating: 5.0,
+              selectedLocationId: 'loc-kollupitiya',
+              savedAddresses: [],
+              bankAccounts: [],
+            ),
+            onAddToCart: (_) {},
+            onUpdateCartQuantity: (_, _) {},
+            onClearCart: () {},
+            onApplyOffer: (_) {},
+            onPlaceFoodOrder: ({
+              required String restaurantId,
+              required String deliveryAddress,
+              required String paymentMethod,
+              required List<CartItem> cartItems,
+              double? deliveryLat,
+              double? deliveryLng,
+              String? promoCode,
+              String? idempotencyKey,
+            }) async {
+              placeOrderCount++;
+              await Future<void>.delayed(const Duration(milliseconds: 50));
+              return ActivityBooking(
+                id: 'ORD-CONF-$placeOrderCount',
+                serviceType: 'Food Delivery',
+                bookingMode: 'food',
+                title: 'Colombo Spice House',
+                subtitle: '2x Chicken Kottu',
+                createdAt: 'Now',
+                status: 'Confirmed',
+                paymentMethod: paymentMethod,
+                paymentStatus: 'Pending',
+                pickupAddress: 'Colombo 03',
+                destinationAddress: deliveryAddress,
+                subtotalLKR: 2400,
+                deliveryOrServiceFeeLKR: 200,
+                discountLKR: 0,
+                totalPaidLKR: 2600,
+                savingsEarnedLKR: 20,
+                etaMins: 25,
+                distanceKm: 2.0,
+                progressStep: 1,
+              );
+            },
+            onBackHome: () {},
+            onGoToActivity: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Step 1: Open Checkout & tap Review & Pay
+    await tester.tap(find.textContaining('View Cart'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('food_checkout_review_btn')));
+    await tester.pumpAndSettle();
+
+    // Must be on Confirmation Screen with zero orders created yet
+    expect(find.byKey(const ValueKey('confirm_booking_submit_btn')),
+        findsOneWidget);
+    expect(find.text('2x Chicken Kottu'), findsOneWidget);
+    expect(placeOrderCount, 0);
+
+    // Go Back / Edit does NOT submit order
+    await tester.tap(find.byKey(const ValueKey('confirm_screen_go_back_btn')));
+    await tester.pumpAndSettle();
+    expect(placeOrderCount, 0);
+
+    // Open Confirmation Screen again & tap Confirm Booking twice quickly -> only 1 submission
+    await tester.tap(find.byKey(const ValueKey('food_checkout_review_btn')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirm_booking_submit_btn')));
+    await tester.tap(find.byKey(const ValueKey('confirm_booking_submit_btn')));
+    await tester.pumpAndSettle();
+    expect(placeOrderCount, 1);
+  });
+
+  testWidgets(
+      'Ride Booking & Parcel Delivery show Confirmation Screen before booking creation and prevent duplicate submits',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    // 1. Ride Booking (Stage 2 via flexible/stage2)
+    final rideApi = _FakeApiClient();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PickDropView(
+            initialMode: 'p2p',
+            initialIsParcel: false,
+            locations: _testLocations,
+            currentLocation: _testLocations.first,
+            vehicles: _testVehicles,
+            apiClient: rideApi,
+            onBookingCreated: (_) {},
+            onBackHome: () {},
+            onGoToActivity: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Proceed from Stage 1 to Stage 2
+    await tester.tap(find.text('Skip'));
+    await tester.pumpAndSettle();
+
+    // Tapping Book Ride opens Confirmation Screen with 0 API calls
+    await tester.ensureVisible(
+        find.byKey(const ValueKey('pickdrop_review_booking_btn')));
+    await tester.tap(find.byKey(const ValueKey('pickdrop_review_booking_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('confirm_booking_submit_btn')),
+        findsOneWidget);
+    expect(rideApi.rideBookingCalls, 0);
+
+    // Go Back / Edit returns to Stage 2 with 0 API calls
+    await tester.tap(find.byKey(const ValueKey('confirm_screen_go_back_btn')));
+    await tester.pumpAndSettle();
+    expect(rideApi.rideBookingCalls, 0);
+
+    // Rapid double-tap on Confirm Booking invokes createRideBooking once
+    await tester.ensureVisible(
+        find.byKey(const ValueKey('pickdrop_review_booking_btn')));
+    await tester.tap(find.byKey(const ValueKey('pickdrop_review_booking_btn')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirm_booking_submit_btn')));
+    await tester.tap(find.byKey(const ValueKey('confirm_booking_submit_btn')));
+    await tester.pumpAndSettle();
+    expect(rideApi.rideBookingCalls, 1);
+
+    // 2. Parcel Delivery Confirmation Screen
+    final parcelApi = _FakeApiClient();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PickDropView(
+            key: const ValueKey('parcel-booking-test-view'),
+            initialMode: 'p2p',
+            initialIsParcel: true,
+            locations: _testLocations,
+            currentLocation: _testLocations.first,
+            vehicles: _testVehicles,
+            apiClient: parcelApi,
+            onBookingCreated: (_) {},
+            onBackHome: () {},
+            onGoToActivity: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Fill required sender & recipient fields
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Sender Name'), 'Nimal Silva');
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Sender Phone'), '0771234567');
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Recipient Name'), 'Kamal Perera');
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Recipient Phone'), '0777654321');
+    await tester.pump();
+
+    await tester.ensureVisible(
+        find.byKey(const ValueKey('pickdrop_review_booking_btn')));
+    await tester.tap(find.byKey(const ValueKey('pickdrop_review_booking_btn')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('confirm_booking_submit_btn')),
+        findsOneWidget);
+    expect(parcelApi.parcelBookingCalls, 0);
+
+    await tester.tap(find.byKey(const ValueKey('confirm_screen_go_back_btn')));
+    await tester.pumpAndSettle();
+    expect(parcelApi.parcelBookingCalls, 0);
+
+    await tester.ensureVisible(
+        find.byKey(const ValueKey('pickdrop_review_booking_btn')));
+    await tester.tap(find.byKey(const ValueKey('pickdrop_review_booking_btn')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirm_booking_submit_btn')));
+    await tester.tap(find.byKey(const ValueKey('confirm_booking_submit_btn')));
+    await tester.pumpAndSettle();
+    expect(parcelApi.parcelBookingCalls, 1);
   });
 }
 

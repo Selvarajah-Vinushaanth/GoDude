@@ -214,14 +214,6 @@ class _HomeViewState extends State<HomeView> {
     super.dispose();
   }
 
-  void _openRideBookingFromSearch() {
-    widget.onOpenService(
-      ActiveServiceView.pickdrop,
-      pickDropMode: 'p2p',
-      isParcel: false,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     const monthlyTargetLKR = 5000;
@@ -676,84 +668,6 @@ class _HomeViewState extends State<HomeView> {
                       ),
                     ),
                   ],
-
-                  const SizedBox(height: 12),
-
-                  // Search bar -> directly navigates to first screen of Ride Booking (PickMe flow)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: InkWell(
-                          key: const ValueKey('home_ride_search_bar'),
-                          onTap: _openRideBookingFromSearch,
-                          borderRadius: BorderRadius.circular(20),
-                          child: Container(
-                            height: 40,
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: const Row(
-                              children: [
-                                Icon(Icons.search_rounded,
-                                    size: 18, color: AppTheme.slate400),
-                                SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    'Where are you going?',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: AppTheme.slate400,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      GlassPressScale(
-                        onTap: _openRideBookingFromSearch,
-                        child: Tooltip(
-                          message: 'Search Ride Locations',
-                          child: Container(
-                            width: 42,
-                            height: 42,
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                colors: [
-                                  AppTheme.skyBlue,
-                                  AppTheme.primaryBlue
-                                ],
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                              ),
-                              shape: BoxShape.circle,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: AppTheme.primaryBlue
-                                      .withValues(alpha: 0.35),
-                                  blurRadius: 12,
-                                  offset: const Offset(0, 4),
-                                ),
-                              ],
-                            ),
-                            alignment: Alignment.center,
-                            child: const Icon(
-                              Icons.search_rounded,
-                              color: Colors.white,
-                              size: 20,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
                 ],
               ),
           ),

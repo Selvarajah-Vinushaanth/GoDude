@@ -13,6 +13,8 @@ class RestaurantModeView extends StatefulWidget {
   final List<ActivityBooking> liveIncomingOrders;
   final int liveRestaurantSignal;
   final Map<String, dynamic>? liveRestaurantEvent;
+  final String? controlledSubTab;
+  final bool showInternalTabBar;
   final VoidCallback? onBack;
 
   const RestaurantModeView({
@@ -22,6 +24,8 @@ class RestaurantModeView extends StatefulWidget {
     this.liveIncomingOrders = const [],
     this.liveRestaurantSignal = 0,
     this.liveRestaurantEvent,
+    this.controlledSubTab,
+    this.showInternalTabBar = true,
     this.onBack,
   });
 
@@ -33,7 +37,7 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
   bool _loading = true;
   bool _isBusy = false;
   bool _detectingGps = false;
-  String _subTab = 'orders'; // 'orders' | 'menu' | 'settings'
+  String _subTab = 'orders'; // 'orders' | 'menu' | 'earnings' | 'settings'
   String _orderFilter = 'all';
   int _selectedPrepMins = 15;
   String? _statusMessage;
@@ -42,6 +46,8 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
   List<Map<String, dynamic>> _claimable = [];
   List<ActivityBooking> _orders = [];
   List<Map<String, dynamic>> _menuItems = [];
+  Map<String, dynamic>? _earningsData;
+  bool _loadingEarnings = false;
   Timer? _pollTimer;
 
   // Registration & settings form
@@ -69,6 +75,10 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
   @override
   void initState() {
     super.initState();
+    if (widget.controlledSubTab != null &&
+        widget.controlledSubTab!.isNotEmpty) {
+      _subTab = widget.controlledSubTab!;
+    }
     _loadMerchantData();
     int tick = 0;
     _pollTimer = Timer.periodic(const Duration(seconds: 8), (_) {
@@ -86,6 +96,14 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
   @override
   void didUpdateWidget(covariant RestaurantModeView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.controlledSubTab != null &&
+        widget.controlledSubTab != oldWidget.controlledSubTab &&
+        widget.controlledSubTab != _subTab) {
+      setState(() => _subTab = widget.controlledSubTab!);
+      if (widget.controlledSubTab == 'earnings' && _restaurant != null) {
+        unawaited(_refreshMerchantEarnings());
+      }
+    }
     if (widget.liveIncomingOrders.length != oldWidget.liveIncomingOrders.length &&
         _restaurant != null) {
       _refreshOrders();
@@ -221,6 +239,7 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
             }
           }
         });
+        unawaited(_refreshMerchantEarnings());
       } else {
         if (!mounted) return;
         setState(() {
@@ -238,6 +257,21 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
           _statusMessage = e.toString();
         });
       }
+    }
+  }
+
+  Future<void> _refreshMerchantEarnings() async {
+    if (_loadingEarnings) return;
+    setState(() => _loadingEarnings = true);
+    try {
+      final data = await widget.apiClient.fetchMerchantEarnings();
+      if (!mounted) return;
+      setState(() {
+        _earningsData = data;
+        _loadingEarnings = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingEarnings = false);
     }
   }
 
@@ -647,29 +681,34 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                     ],
                   ),
                   if (_restaurant != null) ...[
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.25),
-                        borderRadius: BorderRadius.circular(14),
+                    if (widget.showInternalTabBar) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.25),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: _subTabBtn(
+                                  'orders', 'Orders (${_orders.length})'),
+                            ),
+                            Expanded(
+                              child: _subTabBtn(
+                                  'menu', 'Menu (${_menuItems.length})'),
+                            ),
+                            Expanded(
+                              child: _subTabBtn('earnings', 'Earnings'),
+                            ),
+                            Expanded(
+                              child: _subTabBtn('settings', 'Store'),
+                            ),
+                          ],
+                        ),
                       ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: _subTabBtn(
-                                'orders', 'Orders (${_orders.length})'),
-                          ),
-                          Expanded(
-                            child: _subTabBtn(
-                                'menu', 'Menu (${_menuItems.length})'),
-                          ),
-                          Expanded(
-                            child: _subTabBtn('settings', 'Store Profile'),
-                          ),
-                        ],
-                      ),
-                    ),
+                    ],
                     const SizedBox(height: 10),
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -926,6 +965,8 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                   _buildOrdersSection(),
                 ] else if (_subTab == 'menu') ...[
                   _buildMenuSection(),
+                ] else if (_subTab == 'earnings') ...[
+                  _buildEarningsSection(),
                 ] else ...[
                   _buildSettingsSection(),
                 ],
@@ -1846,6 +1887,276 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                 child: const Text('Save Restaurant Profile & Settings'),
               ),
             ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildEarningsSection() {
+    final weekly = _earningsData?['weeklyEarnings'] is Map
+        ? Map<String, dynamic>.from(_earningsData!['weeklyEarnings'] as Map)
+        : const <String, dynamic>{};
+    final weekLabel = weekly['weekLabel'] as String? ?? 'This Week';
+    final totalNetLKR = (weekly['totalLKR'] as num?)?.toInt() ?? 0;
+    final grossSalesLKR = (weekly['grossSalesLKR'] as num?)?.toInt() ?? 0;
+    final commissionLKR = (weekly['commissionLKR'] as num?)?.toInt() ?? 0;
+    final ordersCount = (weekly['ordersCount'] as num?)?.toInt() ?? 0;
+    final todayOrdersCount =
+        (weekly['todayOrdersCount'] as num?)?.toInt() ?? 0;
+    final todayEarningsLKR =
+        (weekly['todayEarningsLKR'] as num?)?.toInt() ?? 0;
+    final allTimeOrders =
+        (weekly['totalOrdersAllTime'] as num?)?.toInt() ?? 0;
+    final commissionPct =
+        (_earningsData?['commissionPct'] as num?)?.toDouble() ?? 15.0;
+    final dailyBars = (_earningsData?['weeklyEarnings'] is Map
+            ? ((_earningsData!['weeklyEarnings'] as Map)['dailyBars']
+                    as List<dynamic>? ??
+                const [])
+            : const [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+    final breakdown =
+        (_earningsData?['orderBreakdown'] as List<dynamic>? ?? const [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+
+    final maxBarAmount = dailyBars.fold<int>(
+      1,
+      (m, b) => ((b['amountLKR'] as num?)?.toInt() ?? 0) > m
+          ? ((b['amountLKR'] as num?)?.toInt() ?? 0)
+          : m,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GlassCard(
+          padding: const EdgeInsets.all(16),
+          borderRadius: 22,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Restaurant Earnings',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w900,
+                            color: AppTheme.primaryText(context),
+                          ),
+                        ),
+                        Text(
+                          weekLabel,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.secondaryText(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed:
+                        _loadingEarnings ? null : _refreshMerchantEarnings,
+                    icon: _loadingEarnings
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.refresh_rounded),
+                    tooltip: 'Refresh Earnings',
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'LKR ${formatLKR(totalNetLKR)}.00',
+                style: const TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.w900,
+                  color: AppTheme.foodGreen,
+                ),
+              ),
+              Text(
+                'Net weekly payout after ${commissionPct.toStringAsFixed(0)}% platform fee',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.mutedText(context),
+                ),
+              ),
+              if (dailyBars.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                SizedBox(
+                  height: 76,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: dailyBars.map((bar) {
+                      final amt = (bar['amountLKR'] as num?)?.toInt() ?? 0;
+                      final ratio = (amt / maxBarAmount).clamp(0.08, 1.0);
+                      return Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.bottomCenter,
+                                child: FractionallySizedBox(
+                                  heightFactor: amt > 0 ? ratio : 0.08,
+                                  child: Container(
+                                    width: 16,
+                                    decoration: BoxDecoration(
+                                      color: amt > 0
+                                          ? AppTheme.foodGreen
+                                          : AppTheme.subtleBorder(context),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              bar['label'] as String? ?? '',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                color: AppTheme.secondaryText(context),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+              ],
+              const Divider(height: 22),
+              _earnStatRow('Today Orders', '$todayOrdersCount orders'),
+              const SizedBox(height: 6),
+              _earnStatRow(
+                  'Today Net Earnings', 'LKR ${formatLKR(todayEarningsLKR)}'),
+              const SizedBox(height: 6),
+              _earnStatRow('Weekly Completed Orders', '$ordersCount orders'),
+              const SizedBox(height: 6),
+              _earnStatRow('Gross Food Sales', 'LKR ${formatLKR(grossSalesLKR)}'),
+              const SizedBox(height: 6),
+              _earnStatRow(
+                  'Platform Commission', 'LKR ${formatLKR(commissionLKR)}'),
+              const SizedBox(height: 6),
+              _earnStatRow('All-Time Delivered Orders', '$allTimeOrders'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        GlassCard(
+          padding: const EdgeInsets.all(16),
+          borderRadius: 22,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Completed Order Settlements (${breakdown.length})',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w900,
+                  color: AppTheme.primaryText(context),
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (breakdown.isEmpty)
+                Text(
+                  'No completed food deliveries recorded yet.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.secondaryText(context),
+                  ),
+                )
+              else
+                ...breakdown.take(15).map((item) {
+                  final net = (item['netEarningsLKR'] as num?)?.toInt() ?? 0;
+                  final gross = (item['grossFoodLKR'] as num?)?.toInt() ?? 0;
+                  final fee = (item['commissionLKR'] as num?)?.toInt() ?? 0;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${item['id']} · ${item['title'] ?? 'Food Order'}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppTheme.primaryText(context),
+                                ),
+                              ),
+                              Text(
+                                'Gross LKR ${formatLKR(gross)} · Fee LKR ${formatLKR(fee)} · ${item['paymentMethod'] ?? 'Cash'}',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: AppTheme.secondaryText(context),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          '+LKR ${formatLKR(net)}',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w900,
+                            color: AppTheme.foodGreen,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _earnStatRow(String label, String value) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              color: AppTheme.secondaryText(context),
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w900,
+            color: AppTheme.primaryText(context),
           ),
         ),
       ],

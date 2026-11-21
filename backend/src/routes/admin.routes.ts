@@ -14,7 +14,7 @@ function safeAuditAdminUserId(sub: string | undefined): string | null {
 }
 
 export const adminRouter = Router();
-adminRouter.use(requireAuth, requireRole('admin', 'partner'));
+adminRouter.use(requireAuth, requireRole('admin'));
 
 adminRouter.get('/overview', async (_req: AuthenticatedRequest, res) => {
   try {

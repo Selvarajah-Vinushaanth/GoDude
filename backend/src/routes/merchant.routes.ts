@@ -21,7 +21,7 @@ import {
 } from '../services/availability.service.js';
 
 export const merchantRouter = Router();
-merchantRouter.use(requireAuth, requireRole('merchant', 'partner', 'admin'));
+merchantRouter.use(requireAuth, requireRole('merchant', 'admin'));
 
 function formatMerchantError(err: unknown, fallback: string): string {
   if (err instanceof z.ZodError) {
@@ -876,6 +876,172 @@ merchantRouter.post('/orders/:bookingId/status', async (req: AuthenticatedReques
   } catch (err) {
     res.status(400).json({
       error: formatMerchantError(err, 'Failed to update order status'),
+    });
+  }
+});
+
+merchantRouter.get('/earnings', async (req: AuthenticatedRequest, res) => {
+  try {
+    const restRes = await query<{
+      id: string;
+      name: string;
+      rating: number;
+      commission_pct: number;
+    }>(
+      `SELECT id, name, rating, COALESCE(commission_pct, 15.00) AS commission_pct
+       FROM restaurants
+       WHERE owner_user_id = $1
+       LIMIT 1`,
+      [req.user!.sub]
+    );
+    const restaurant = restRes.rows[0];
+    if (!restaurant) {
+      res.status(404).json({ error: 'Restaurant profile not found. Complete restaurant registration first.' });
+      return;
+    }
+
+    const colomboNow = new Date(
+      new Date().toLocaleString('en-US', { timeZone: 'Asia/Colombo' })
+    );
+    const todayKey = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Colombo',
+    }).format(new Date());
+    const dayOfWeekMon0 = (colomboNow.getDay() + 6) % 7;
+    const weekStartLocal = new Date(
+      colomboNow.getFullYear(),
+      colomboNow.getMonth(),
+      colomboNow.getDate() - dayOfWeekMon0
+    );
+    const weekEndLocal = new Date(
+      weekStartLocal.getFullYear(),
+      weekStartLocal.getMonth(),
+      weekStartLocal.getDate() + 6
+    );
+    const fmtShort = new Intl.DateTimeFormat('en-US', {
+      month: 'short',
+      day: 'numeric',
+    });
+    const weekLabel = `${fmtShort.format(weekStartLocal)} - ${fmtShort.format(weekEndLocal)}`;
+    const dayLabels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    const weekDateKeys = Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(
+        weekStartLocal.getFullYear(),
+        weekStartLocal.getMonth(),
+        weekStartLocal.getDate() + i
+      );
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    });
+
+    const commissionPct = Number(restaurant.commission_pct ?? 15);
+    const [completedRes, allTimeRes] = await Promise.all([
+      query<{
+        id: string;
+        title: string;
+        payment_method: string;
+        subtotal_lkr: number;
+        total_paid_lkr: number;
+        platform_commission_lkr: number;
+        service_fee_lkr: number;
+        completed_at: Date | null;
+        updated_at: Date;
+        colombo_date: string;
+      }>(
+        `SELECT id, title, payment_method, subtotal_lkr, total_paid_lkr,
+                platform_commission_lkr, service_fee_lkr,
+                completed_at, updated_at,
+                TO_CHAR(COALESCE(completed_at, updated_at) AT TIME ZONE 'Asia/Colombo', 'YYYY-MM-DD') AS colombo_date
+         FROM bookings
+         WHERE restaurant_id = $1
+           AND service_type = 'Food Delivery'
+           AND status IN ('Completed', 'Delivered')
+         ORDER BY COALESCE(completed_at, updated_at) DESC
+         LIMIT 60`,
+        [restaurant.id]
+      ),
+      query<{ total_orders: string }>(
+        `SELECT COUNT(*)::text AS total_orders
+         FROM bookings
+         WHERE restaurant_id = $1
+           AND service_type = 'Food Delivery'
+           AND status IN ('Completed', 'Delivered')`,
+        [restaurant.id]
+      ),
+    ]);
+
+    const dailyMap = new Map<string, number>();
+    for (const k of weekDateKeys) dailyMap.set(k, 0);
+
+    let weeklyTotalLKR = 0;
+    let weeklyGrossSalesLKR = 0;
+    let weeklyCommissionLKR = 0;
+    let weeklyOrdersCount = 0;
+    let todayEarningsLKR = 0;
+    let todayOrdersCount = 0;
+
+    const orderBreakdown = completedRes.rows.map((b) => {
+      const grossFoodLKR = Math.max(0, Number(b.subtotal_lkr ?? 0));
+      const storedMerchantFee = Math.max(
+        0,
+        Number(b.platform_commission_lkr ?? 0) - Number(b.service_fee_lkr ?? 0)
+      );
+      const commissionLKR =
+        storedMerchantFee > 0
+          ? storedMerchantFee
+          : Math.round((grossFoodLKR * commissionPct) / 100);
+      const netLKR = Math.max(0, grossFoodLKR - commissionLKR);
+
+      if (dailyMap.has(b.colombo_date)) {
+        dailyMap.set(b.colombo_date, (dailyMap.get(b.colombo_date) ?? 0) + netLKR);
+        weeklyTotalLKR += netLKR;
+        weeklyGrossSalesLKR += grossFoodLKR;
+        weeklyCommissionLKR += commissionLKR;
+        weeklyOrdersCount += 1;
+      }
+      if (b.colombo_date === todayKey) {
+        todayEarningsLKR += netLKR;
+        todayOrdersCount += 1;
+      }
+
+      return {
+        id: b.id,
+        title: b.title,
+        paymentMethod: b.payment_method,
+        grossFoodLKR,
+        commissionLKR,
+        netEarningsLKR: netLKR,
+        totalPaidLKR: Number(b.total_paid_lkr ?? 0),
+        completedAt: new Date(b.completed_at ?? b.updated_at).toISOString(),
+      };
+    });
+
+    res.json({
+      restaurantId: restaurant.id,
+      restaurantName: restaurant.name,
+      commissionPct,
+      weeklyEarnings: {
+        weekLabel,
+        totalLKR: weeklyTotalLKR,
+        grossSalesLKR: weeklyGrossSalesLKR,
+        commissionLKR: weeklyCommissionLKR,
+        ordersCount: weeklyOrdersCount,
+        todayOrdersCount,
+        todayEarningsLKR,
+        totalOrdersAllTime: Number(allTimeRes.rows[0]?.total_orders ?? 0),
+        rating: Number(restaurant.rating ?? 5),
+        dailyBars: weekDateKeys.map((dateKey, idx) => ({
+          label: dayLabels[idx],
+          dateKey,
+          amountLKR: dailyMap.get(dateKey) ?? 0,
+        })),
+      },
+      orderBreakdown,
+    });
+  } catch (err) {
+    res.status(400).json({
+      error: formatMerchantError(err, 'Failed to load restaurant earnings'),
     });
   }
 });

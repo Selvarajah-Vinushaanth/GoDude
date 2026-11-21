@@ -329,32 +329,11 @@ profileRouter.post('/me/bank-accounts', async (req: AuthenticatedRequest, res) =
   }
 });
 
-profileRouter.post('/me/enable-dual-partner', async (req: AuthenticatedRequest, res) => {
-  const currentRes = await query<{ role: string }>(
-    'SELECT role FROM users WHERE id = $1 LIMIT 1',
-    [req.user!.sub]
-  );
-  const currentRole = currentRes.rows[0]?.role;
-  if (!currentRole) {
-    res.status(404).json({ error: 'Profile not found.' });
-    return;
-  }
-  if (!['driver', 'merchant', 'partner', 'admin'].includes(currentRole)) {
-    res.status(403).json({
-      error: 'Sign in through GO dUDe Partner as a Driver or Restaurant Partner first.',
-    });
-    return;
-  }
-
-  if (currentRole === 'driver' || currentRole === 'merchant') {
-    await query(
-      `UPDATE users SET role = 'partner', updated_at = NOW() WHERE id = $1`,
-      [req.user!.sub]
-    );
-  }
-
-  const profile = await buildFullProfile(req.user!.sub);
-  res.json({ ok: true, profile });
+profileRouter.post('/me/enable-dual-partner', async (_req: AuthenticatedRequest, res) => {
+  res.status(403).json({
+    error:
+      'Dual-portal switching is disabled. Driver and Restaurant accounts are strictly separated.',
+  });
 });
 
 profileRouter.get('/me/notifications', async (req: AuthenticatedRequest, res) => {

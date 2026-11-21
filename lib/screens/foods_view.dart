@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../types/godude.dart';
 import '../theme/app_theme.dart';
 import '../utils/calculations.dart';
+import '../components/booking_confirmation_screen.dart';
 import '../components/glass_ui.dart';
 import '../components/visual_assets.dart';
 import '../services/api_client.dart';
@@ -83,8 +84,9 @@ class _FoodsViewState extends State<FoodsView> {
   final TextEditingController _specialInstructionsController =
       TextEditingController();
 
-  // Checkout modal state
+  // Checkout & confirmation state
   bool _showCheckoutModal = false;
+  bool _showBookingConfirmation = false;
   late TextEditingController _deliveryAddressController;
   late TextEditingController _phoneController;
   final ScrollController _customizeScrollController = ScrollController();
@@ -408,8 +410,32 @@ class _FoodsViewState extends State<FoodsView> {
     });
   }
 
-  Future<void> _handlePlaceOrder() async {
+  void _openBookingConfirmation() {
     if (widget.cart.isEmpty) return;
+    final cartRest = _cartRestaurant;
+    if (cartRest != null && !cartRest.isOpen) {
+      setState(() {
+        _checkoutError =
+            '${cartRest.name} is currently closed and cannot accept new orders right now.';
+      });
+      return;
+    }
+    if (_deliveryAddressController.text.trim().isEmpty) {
+      setState(() {
+        _checkoutError = 'Please enter or select a delivery address.';
+      });
+      return;
+    }
+    _idempotencyKey ??=
+        'food-${DateTime.now().microsecondsSinceEpoch}-${widget.cart[0].restaurantId}';
+    setState(() {
+      _checkoutError = null;
+      _showBookingConfirmation = true;
+    });
+  }
+
+  Future<void> _handlePlaceOrder() async {
+    if (_isProcessingPayment || widget.cart.isEmpty) return;
     final cartRest = _cartRestaurant;
     if (cartRest != null && !cartRest.isOpen) {
       setState(() {
@@ -445,6 +471,7 @@ class _FoodsViewState extends State<FoodsView> {
       if (!mounted) return;
       setState(() {
         _isProcessingPayment = false;
+        _showBookingConfirmation = false;
         _showCheckoutModal = false;
         _confirmedReceipt = order;
         _idempotencyKey = null;
@@ -1799,6 +1826,9 @@ class _FoodsViewState extends State<FoodsView> {
         // CHECKOUT BOTTOM SHEET / MODAL
         if (_showCheckoutModal) _buildCheckoutDialog(),
 
+        // PICKME-STYLE BOOKING CONFIRMATION STEP
+        if (_showBookingConfirmation) _buildFoodConfirmationStep(),
+
         // ORDER CONFIRMED RECEIPT MODAL
         if (_confirmedReceipt != null) _buildReceiptDialog(),
       ],
@@ -2768,7 +2798,9 @@ class _FoodsViewState extends State<FoodsView> {
                 ),
               ),
               child: ElevatedButton(
-                onPressed: _isProcessingPayment ? null : _handlePlaceOrder,
+                key: const ValueKey('food_checkout_review_btn'),
+                onPressed:
+                    _isProcessingPayment ? null : _openBookingConfirmation,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.foodGreen,
                   foregroundColor: Colors.white,
@@ -2788,7 +2820,7 @@ class _FoodsViewState extends State<FoodsView> {
                         ),
                       )
                     : Text(
-                        'Pay LKR ${formatLKR(_effectiveFinalPayableLKR)} & Confirm Order',
+                        'Review & Pay LKR ${formatLKR(_effectiveFinalPayableLKR)}',
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w900,
@@ -2802,6 +2834,85 @@ class _FoodsViewState extends State<FoodsView> {
     ),
     ),
     ),
+    );
+  }
+
+  Widget _buildFoodConfirmationStep() {
+    final rest = _cartRestaurant;
+    final restName = rest?.name ??
+        (widget.cart.isNotEmpty ? widget.cart.first.restaurantName : 'Restaurant');
+    final restCity = rest != null ? '${rest.city} · Est. ${rest.prepTimeMins} mins prep' : null;
+    final totalUnits = widget.cart.fold<int>(0, (s, c) => s + c.quantity);
+
+    return BookingConfirmationScreen(
+      serviceLabel: 'Food Delivery',
+      accentColor: AppTheme.foodGreen,
+      serviceIcon: Icons.fastfood_rounded,
+      headline: restName,
+      subheadline:
+          restCity ?? '$totalUnits item${totalUnits == 1 ? '' : 's'} ready to order',
+      routeAndDetailRows: [
+        if (rest != null)
+          ConfirmationDetailRow(
+            icon: Icons.storefront_rounded,
+            iconColor: AppTheme.foodGreen,
+            label: 'RESTAURANT PICKUP',
+            value: rest.name,
+            subtitle: rest.city,
+          ),
+        ConfirmationDetailRow(
+          icon: Icons.location_on_rounded,
+          iconColor: AppTheme.primaryBlue,
+          label: 'DELIVERY ADDRESS',
+          value: _deliveryAddressController.text.trim(),
+          subtitle: _phoneController.text.trim().isNotEmpty
+              ? 'Contact: ${_phoneController.text.trim()}'
+              : null,
+        ),
+      ],
+      itemRows: widget.cart.map((c) {
+        final addonsText = c.selectedAddons.isNotEmpty
+            ? ' · +${c.selectedAddons.map((a) => a.label).join(', ')}'
+            : '';
+        return ConfirmationLineItem(
+          title: '${c.quantity}x ${c.foodItem.name}',
+          subtitle: '${c.portion} · ${c.spiceLevel}$addonsText',
+          amountText: 'LKR ${formatLKR(c.unitTotalLKR * c.quantity)}',
+        );
+      }).toList(),
+      fareRows: [
+        ConfirmationLineItem(
+          title: 'Food Items Subtotal',
+          amountText: 'LKR ${formatLKR(_effectiveSubtotalLKR)}',
+        ),
+        if (_effectiveDiscountLKR > 0)
+          ConfirmationLineItem(
+            title: 'Promo Discount (${widget.appliedOffer?.promoCode ?? ''})',
+            amountText: '-LKR ${formatLKR(_effectiveDiscountLKR)}',
+            isDiscount: true,
+          ),
+        ConfirmationLineItem(
+          title: 'Delivery Fee',
+          amountText: 'LKR ${formatLKR(_deliveryFeeLKR)}',
+        ),
+        if (_serviceFeeLKR > 0)
+          ConfirmationLineItem(
+            title: 'Platform Service Fee',
+            amountText: 'LKR ${formatLKR(_serviceFeeLKR)}',
+          ),
+      ],
+      totalAmountText: 'LKR ${formatLKR(_effectiveFinalPayableLKR)}',
+      paymentMethod: _paymentMethod,
+      savingsPreviewText:
+          '+${widget.savingsPct.round()}% Savings Credit: LKR $_effectiveSavingsLKR added to your Savings Wallet.',
+      errorText: _checkoutError,
+      isSubmitting: _isProcessingPayment,
+      onGoBack: () {
+        if (!_isProcessingPayment) {
+          setState(() => _showBookingConfirmation = false);
+        }
+      },
+      onConfirmBooking: _handlePlaceOrder,
     );
   }
 

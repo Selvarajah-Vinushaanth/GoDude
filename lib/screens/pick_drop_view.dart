@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gmap;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../components/booking_confirmation_screen.dart';
 import '../components/glass_ui.dart';
 import '../components/visual_assets.dart';
 import '../services/api_client.dart';
@@ -142,6 +143,7 @@ class _PickDropViewState extends State<PickDropView> {
   List<NearbyDriver> _nearbyDrivers = [];
   bool _isEstimating = false;
   bool _isConfirmingPayment = false;
+  bool _showBookingConfirmation = false;
   String? _errorMsg;
   ActivityBooking? _completedBookingReceipt;
   String? _activeBookingIdempotencyKey;
@@ -1823,7 +1825,37 @@ class _PickDropViewState extends State<PickDropView> {
     }
   }
 
+  void _openBookingConfirmation() {
+    if (_bookingMode == 'p2p' && _isParcel) {
+      if (_senderNameController.text.trim().length < 2 ||
+          _senderPhoneController.text.trim().length < 9) {
+        setState(() => _errorMsg =
+            'Please enter a valid sender name and Sri Lankan phone number.');
+        return;
+      }
+      if (_recipientNameController.text.trim().length < 2 ||
+          _recipientPhoneController.text.trim().length < 9) {
+        setState(() => _errorMsg =
+            'Please enter a valid recipient name and Sri Lankan phone number.');
+        return;
+      }
+      final weight = double.tryParse(_parcelWeightController.text.trim()) ?? 0;
+      if (weight <= 0) {
+        setState(() => _errorMsg = 'Enter a valid parcel weight (kg).');
+        return;
+      }
+    }
+
+    setState(() {
+      _errorMsg = null;
+      _activeBookingIdempotencyKey ??=
+          '${_isParcel ? 'parcel' : 'ride'}-${DateTime.now().microsecondsSinceEpoch}-${_selectedVehicle.id.name}';
+      _showBookingConfirmation = true;
+    });
+  }
+
   Future<void> _handleBookRide() async {
+    if (_isConfirmingPayment) return;
     final api = widget.apiClient;
     if (api == null) return;
 
@@ -1932,6 +1964,7 @@ class _PickDropViewState extends State<PickDropView> {
       if (!mounted) return;
       setState(() {
         _isConfirmingPayment = false;
+        _showBookingConfirmation = false;
         _activeBookingIdempotencyKey = null;
         _completedBookingReceipt = booking;
         _receiptPickupOtp = pickupOtp;
@@ -3614,8 +3647,10 @@ class _PickDropViewState extends State<PickDropView> {
                           ),
                           const SizedBox(height: 14),
                           ElevatedButton(
-                            onPressed:
-                                _isConfirmingPayment ? null : _handleBookRide,
+                            key: const ValueKey('pickdrop_review_booking_btn'),
+                            onPressed: _isConfirmingPayment
+                                ? null
+                                : _openBookingConfirmation,
                             style: ElevatedButton.styleFrom(
                               backgroundColor: AppTheme.primaryBlue,
                               foregroundColor: Colors.white,
@@ -3653,8 +3688,194 @@ class _PickDropViewState extends State<PickDropView> {
             ],
           ),
         ),
+        if (_showBookingConfirmation) _buildRideParcelConfirmationStep(),
         if (_completedBookingReceipt != null) _buildReceiptModal(),
       ],
+    );
+  }
+
+  Widget _buildRideParcelConfirmationStep() {
+    final isFlexible = _bookingMode == 'flexible';
+    final parcelWeight =
+        double.tryParse(_parcelWeightController.text.trim()) ?? 1.0;
+    final parcelCount =
+        int.tryParse(_parcelCountController.text.trim()) ?? 1;
+
+    if (_isParcel) {
+      return BookingConfirmationScreen(
+        serviceLabel: 'Parcel Delivery',
+        accentColor: AppTheme.primaryBlue,
+        serviceIcon: Icons.inventory_2_rounded,
+        headline: '$_parcelCategory · ${_selectedVehicle.name}',
+        subheadline:
+            '${_routeMetrics.distanceKm.toStringAsFixed(1)} km · $parcelCount pkg · ${parcelWeight.toStringAsFixed(1)} kg${_isFragile ? ' · Fragile' : ''}',
+        routeAndDetailRows: [
+          ConfirmationDetailRow(
+            icon: Icons.radio_button_checked_rounded,
+            iconColor: AppTheme.foodGreen,
+            label: 'PICKUP LOCATION & SENDER',
+            value: _originLoc.address,
+            subtitle:
+                '${_senderNameController.text.trim()} · ${_senderPhoneController.text.trim()}${_pickupInstrController.text.trim().isNotEmpty ? '\nNote: ${_pickupInstrController.text.trim()}' : ''}',
+          ),
+          ConfirmationDetailRow(
+            icon: Icons.location_on_rounded,
+            iconColor: Colors.redAccent,
+            label: 'DROP-OFF LOCATION & RECIPIENT',
+            value: _destLoc.address,
+            subtitle:
+                '${_recipientNameController.text.trim()} · ${_recipientPhoneController.text.trim()}${_deliveryInstrController.text.trim().isNotEmpty ? '\nNote: ${_deliveryInstrController.text.trim()}' : ''}',
+          ),
+          ConfirmationDetailRow(
+            icon: Icons.local_shipping_rounded,
+            iconColor: AppTheme.primaryBlue,
+            label: 'PARCEL & COURIER',
+            value: _parcelDescController.text.trim().isEmpty
+                ? _parcelCategory
+                : '$_parcelCategory — ${_parcelDescController.text.trim()}',
+            subtitle:
+                'Vehicle: ${_selectedVehicle.name} · ETA ${_selectedVehicle.etaMins} mins${_parcelNoteController.text.trim().isNotEmpty ? '\nHandling: ${_parcelNoteController.text.trim()}' : ''}',
+          ),
+        ],
+        fareRows: [
+          ConfirmationLineItem(
+            title: 'Base Courier Fare (${_selectedVehicle.name})',
+            amountText: 'LKR ${formatLKR(_p2pFare.baseFareLKR)}',
+          ),
+          ConfirmationLineItem(
+            title:
+                'Distance Charge (${_routeMetrics.distanceKm.toStringAsFixed(1)} km)',
+            amountText: 'LKR ${formatLKR(_p2pFare.distanceChargeLKR)}',
+          ),
+          if (_p2pFare.parcelHandlingFeeLKR > 0)
+            ConfirmationLineItem(
+              title: 'Parcel Handling & Protection',
+              amountText: 'LKR ${formatLKR(_p2pFare.parcelHandlingFeeLKR)}',
+            ),
+        ],
+        totalLabel: 'Total Estimated Courier Fare',
+        totalAmountText: 'LKR ${formatLKR(_p2pFare.totalFareLKR)}',
+        paymentMethod: _paymentMethod,
+        savingsPreviewText:
+            '+${widget.savingsPct.round()}% Savings: LKR ${_p2pFare.savingsAllocationLKR} credited upon delivery.',
+        errorText: _errorMsg,
+        isSubmitting: _isConfirmingPayment,
+        onGoBack: () {
+          if (!_isConfirmingPayment) {
+            setState(() => _showBookingConfirmation = false);
+          }
+        },
+        onConfirmBooking: _handleBookRide,
+      );
+    }
+
+    // Ride Booking (Point-to-Point, Return Trip, or Flexible Metered Ride)
+    final routeRows = <ConfirmationDetailRow>[
+      ConfirmationDetailRow(
+        icon: Icons.radio_button_checked_rounded,
+        iconColor: AppTheme.foodGreen,
+        label: 'PICKUP LOCATION',
+        value: _originLoc.address,
+      ),
+      if (!isFlexible)
+        ConfirmationDetailRow(
+          icon: _isReturnTrip
+              ? Icons.flag_rounded
+              : Icons.location_on_rounded,
+          iconColor: _isReturnTrip ? AppTheme.savingsOrange : Colors.redAccent,
+          label: _isReturnTrip ? 'STOP / TURNAROUND POINT' : 'DROP-OFF LOCATION',
+          value: _destLoc.address,
+        ),
+      if (!isFlexible && _isReturnTrip)
+        ConfirmationDetailRow(
+          icon: Icons.replay_rounded,
+          iconColor: AppTheme.primaryBlue,
+          label: 'RETURN DROP-OFF',
+          value: _returnDestLoc.address,
+          subtitle: _returnMode == 'scheduled_return' &&
+                  _returnScheduledAt != null
+              ? 'Scheduled return at ${_returnScheduledAt!.toLocal().toString().substring(0, 16)}'
+              : 'Wait & Return · ${_effectiveReturnDistanceKm.toStringAsFixed(1)} km',
+        ),
+      ConfirmationDetailRow(
+        icon: Icons.directions_car_rounded,
+        iconColor: AppTheme.primaryBlue,
+        label: 'VEHICLE & TRIP TYPE',
+        value: _selectedVehicle.name,
+        subtitle: isFlexible
+            ? 'Flexible Open GPS-Metered Ride'
+            : '${_isReturnTrip ? 'Round Trip' : 'One-Way'} · ${_routeMetrics.distanceKm.toStringAsFixed(1)} km · ~${_routeMetrics.estimatedMinutes} mins',
+      ),
+    ];
+
+    final fareRows = isFlexible
+        ? [
+            ConfirmationLineItem(
+              title: 'Flagfall / Base Fare',
+              amountText: 'LKR ${formatLKR(_selectedVehicle.baseFareLKR)}',
+            ),
+            ConfirmationLineItem(
+              title: 'Per-km Meter Rate',
+              amountText: 'LKR ${_selectedVehicle.perKmRateLKR}/km',
+            ),
+            ConfirmationLineItem(
+              title: 'Waiting Charge',
+              amountText: 'LKR ${_selectedVehicle.perMinWaitLKR}/min',
+            ),
+          ]
+        : _isReturnTrip
+            ? [
+                ConfirmationLineItem(
+                  title:
+                      'Outbound (${_effectiveOutboundDistanceKm.toStringAsFixed(1)} km)',
+                  amountText: 'LKR ${formatLKR(_effectiveOutboundLegFareLKR)}',
+                ),
+                ConfirmationLineItem(
+                  title:
+                      'Return (${_effectiveReturnDistanceKm.toStringAsFixed(1)} km)',
+                  amountText: 'LKR ${formatLKR(_effectiveReturnLegFareLKR)}',
+                ),
+              ]
+            : [
+                ConfirmationLineItem(
+                  title: 'Base Fare (${_selectedVehicle.name})',
+                  amountText: 'LKR ${formatLKR(_p2pFare.baseFareLKR)}',
+                ),
+                ConfirmationLineItem(
+                  title:
+                      'Distance Fare (${_routeMetrics.distanceKm.toStringAsFixed(1)} km)',
+                  amountText: 'LKR ${formatLKR(_p2pFare.distanceChargeLKR)}',
+                ),
+              ];
+
+    return BookingConfirmationScreen(
+      serviceLabel: 'Ride Booking',
+      accentColor: AppTheme.primaryBlue,
+      serviceIcon: Icons.local_taxi_rounded,
+      headline: isFlexible
+          ? '${_selectedVehicle.name} · Flexible Open Ride'
+          : '${_selectedVehicle.name} · ${_isReturnTrip ? 'Return Trip' : 'Point-to-Point'}',
+      subheadline: isFlexible
+          ? 'Pickup ${_originLoc.name} · Live GPS meter'
+          : '${_originLoc.name} → ${_destLoc.name} (${_routeMetrics.distanceKm.toStringAsFixed(1)} km)',
+      routeAndDetailRows: routeRows,
+      fareRows: fareRows,
+      totalLabel: isFlexible ? 'Minimum Base Fare' : 'Total Estimated Fare',
+      totalAmountText: isFlexible
+          ? 'LKR ${formatLKR(_selectedVehicle.baseFareLKR)}+'
+          : 'LKR ${formatLKR(_p2pFare.totalFareLKR)}',
+      paymentMethod: _paymentMethod,
+      savingsPreviewText: isFlexible
+          ? '+${widget.savingsPct.round()}% Savings credited to your Savings Wallet on trip completion.'
+          : '+${widget.savingsPct.round()}% Savings: LKR ${_p2pFare.savingsAllocationLKR} credited on trip completion.',
+      errorText: _errorMsg,
+      isSubmitting: _isConfirmingPayment,
+      onGoBack: () {
+        if (!_isConfirmingPayment) {
+          setState(() => _showBookingConfirmation = false);
+        }
+      },
+      onConfirmBooking: _handleBookRide,
     );
   }
 
@@ -4172,20 +4393,25 @@ class _PickDropViewState extends State<PickDropView> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.check_circle,
-                          size: 22, color: AppTheme.foodGreen),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Booking Dispatched!',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w900,
-                          color: AppTheme.primaryText(context),
+                  Expanded(
+                    child: Row(
+                      children: [
+                        const Icon(Icons.check_circle,
+                            size: 22, color: AppTheme.foodGreen),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Booking Dispatched!',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w900,
+                              color: AppTheme.primaryText(context),
+                            ),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                   IconButton(
                     icon: const Icon(Icons.close),

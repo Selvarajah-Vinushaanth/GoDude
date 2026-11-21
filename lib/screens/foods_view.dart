@@ -115,6 +115,8 @@ class _FoodsViewState extends State<FoodsView> {
   late double _activeDeliveryLng;
   late String _deliveryAreaTitle;
   late String _deliveryCityLabel;
+  List<FoodItem>? _fetchedRestaurantItems;
+  bool _loadingRestaurantMenu = false;
   Map<String, dynamic>? _serverEstimate;
   bool _isEstimating = false;
   String? _checkoutError;
@@ -179,10 +181,25 @@ class _FoodsViewState extends State<FoodsView> {
     _hasManualDeliveryLocation = widget.isManualLocation;
     _syncLocationLabelsFrom(widget.currentLocation);
     if (widget.apiClient != null) {
-      _isDiscoveringRestaurants = true;
+      // Pre-compute coverage immediately from bootstrap catalog (0 ms, no unfiltered flash)
+      final hasCoords =
+          widget.restaurants.any((r) => r.lat != null && r.lng != null);
+      if (hasCoords) {
+        _discoveredRestaurants = filterRestaurantsByLocationCoverage(
+          widget.restaurants,
+          _activeDeliveryLat,
+          _activeDeliveryLng,
+        );
+        _isDiscoveringRestaurants = false;
+      } else {
+        _isDiscoveringRestaurants = true;
+      }
       unawaited(
         _discoverNearbyRestaurants(acquireGps: !widget.isManualLocation),
       );
+      if (_selectedRestaurantId != null) {
+        unawaited(_loadMenuForRestaurant(_selectedRestaurantId!));
+      }
     }
   }
 
@@ -210,9 +227,16 @@ class _FoodsViewState extends State<FoodsView> {
     if (widget.restaurants != oldWidget.restaurants &&
         _discoveredRestaurants != null) {
       final latestById = {for (final r in widget.restaurants) r.id: r};
+      bool statusOrCountChanged =
+          widget.restaurants.length != oldWidget.restaurants.length;
       final merged = _discoveredRestaurants!.map((d) {
         final fresh = latestById[d.id];
         if (fresh == null) return d;
+        if (fresh.isOpen != d.isOpen ||
+            fresh.storeStatus != d.storeStatus ||
+            fresh.approvalStatus != d.approvalStatus) {
+          statusOrCountChanged = true;
+        }
         return Restaurant(
           id: d.id,
           name: fresh.name,
@@ -242,7 +266,7 @@ class _FoodsViewState extends State<FoodsView> {
         );
       }).toList();
       _discoveredRestaurants = merged;
-      if (widget.apiClient != null) {
+      if (widget.apiClient != null && statusOrCountChanged) {
         unawaited(_discoverNearbyRestaurants(acquireGps: false));
       }
     }
@@ -261,6 +285,32 @@ class _FoodsViewState extends State<FoodsView> {
     }
   }
 
+  void _openRestaurant(Restaurant rest) {
+    setState(() {
+      _selectedRestaurantId = rest.id;
+      _fetchedRestaurantItems = null;
+    });
+    if (widget.apiClient != null) {
+      unawaited(_loadMenuForRestaurant(rest.id));
+    }
+  }
+
+  Future<void> _loadMenuForRestaurant(String restaurantId) async {
+    final api = widget.apiClient;
+    if (api == null) return;
+    if (mounted) setState(() => _loadingRestaurantMenu = true);
+    try {
+      final items = await api.fetchFoodItems(restaurantId: restaurantId);
+      if (!mounted || _selectedRestaurantId != restaurantId) return;
+      setState(() {
+        _fetchedRestaurantItems = items;
+        _loadingRestaurantMenu = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingRestaurantMenu = false);
+    }
+  }
+
   Future<void> _discoverNearbyRestaurants({
     bool acquireGps = false,
     bool forceGpsOverride = false,
@@ -269,25 +319,29 @@ class _FoodsViewState extends State<FoodsView> {
     if (api == null) return;
     if (mounted) {
       setState(() {
-        _isDiscoveringRestaurants = _discoveredRestaurants == null || forceGpsOverride;
+        _isDiscoveringRestaurants =
+            _discoveredRestaurants == null || forceGpsOverride;
         _discoveryError = null;
       });
     }
     try {
+      // Never block initial restaurant listing on slow GPS polling: fetch immediately
+      // for the active coordinates, and acquire/refine GPS in parallel or on demand.
       final shouldAcquire =
           acquireGps &&
           widget.locationService != null &&
           (!_hasManualDeliveryLocation || forceGpsOverride);
-      if (shouldAcquire) {
+
+      if (shouldAcquire && !forceGpsOverride) {
+        // Fire immediate server query for current coordinates while refining GPS in background
+        unawaited(_refineGpsInBackground());
+      } else if (shouldAcquire && forceGpsOverride) {
         final fixRes = await widget.locationService!.getCurrentFixDetailed();
-        if (fixRes.fix != null &&
-            (forceGpsOverride || fixRes.fix!.accuracyM <= 2500)) {
+        if (fixRes.fix != null) {
           _activeDeliveryLat = fixRes.fix!.lat;
           _activeDeliveryLng = fixRes.fix!.lng;
           _gpsNotice = null;
-          if (forceGpsOverride) {
-            _hasManualDeliveryLocation = false;
-          }
+          _hasManualDeliveryLocation = false;
           try {
             final rev =
                 await api.reverseGeocode(fixRes.fix!.lat, fixRes.fix!.lng);
@@ -305,6 +359,7 @@ class _FoodsViewState extends State<FoodsView> {
               'GPS unavailable (${fixRes.errorMessage}). Select your delivery area below.';
         }
       }
+
       final list = await api.fetchDiscoverableRestaurants(
         lat: _activeDeliveryLat,
         lng: _activeDeliveryLng,
@@ -330,6 +385,58 @@ class _FoodsViewState extends State<FoodsView> {
         );
       });
     }
+  }
+
+  Future<void> _refineGpsInBackground() async {
+    final api = widget.apiClient;
+    final locSvc = widget.locationService;
+    if (api == null || locSvc == null || _hasManualDeliveryLocation) return;
+    try {
+      final fixRes = await locSvc.getCurrentFixDetailed();
+      if (!mounted || _hasManualDeliveryLocation) return;
+      if (!fixRes.isOk || fixRes.fix == null) {
+        if (fixRes.errorMessage != null && mounted) {
+          setState(() {
+            _gpsNotice =
+                'GPS unavailable (${fixRes.errorMessage}). Pick your delivery area anytime.';
+          });
+        }
+        return;
+      }
+      if (fixRes.fix!.accuracyM > 2500) return;
+      final movedKm = calculateDistanceKm(
+        _activeDeliveryLat,
+        _activeDeliveryLng,
+        fixRes.fix!.lat,
+        fixRes.fix!.lng,
+      );
+      if (movedKm < 0.25 && _discoveredRestaurants != null) return;
+      _activeDeliveryLat = fixRes.fix!.lat;
+      _activeDeliveryLng = fixRes.fix!.lng;
+      try {
+        final rev = await api.reverseGeocode(fixRes.fix!.lat, fixRes.fix!.lng);
+        if (!mounted || _hasManualDeliveryLocation) return;
+        _deliveryAreaTitle = rev.name.split('·').first.trim();
+        _deliveryCityLabel = cleanDisplayCityName(
+          rev.city,
+          fallbackArea: rev.area,
+          fallbackAddress: rev.address,
+          fallbackName: rev.name,
+        );
+        _deliveryAddressController.text = rev.address;
+      } catch (_) {}
+      final refreshed = await api.fetchDiscoverableRestaurants(
+        lat: _activeDeliveryLat,
+        lng: _activeDeliveryLng,
+        sortBy: _sortKeyForApi(_sortBy),
+        includeClosed: true,
+      );
+      if (!mounted || _hasManualDeliveryLocation) return;
+      setState(() {
+        _discoveredRestaurants = refreshed;
+        _gpsNotice = null;
+      });
+    } catch (_) {}
   }
 
   Future<void> _refreshEstimate() async {
@@ -382,10 +489,12 @@ class _FoodsViewState extends State<FoodsView> {
   }
 
   Restaurant? get _activeRestaurant {
-    if (_selectedRestaurantId == null || _effectiveRestaurants.isEmpty) {
-      return null;
-    }
-    return _effectiveRestaurants
+    if (_selectedRestaurantId == null) return null;
+    final fromEffective = _effectiveRestaurants
+        .cast<Restaurant?>()
+        .firstWhere((r) => r?.id == _selectedRestaurantId, orElse: () => null);
+    if (fromEffective != null) return fromEffective;
+    return widget.restaurants
         .cast<Restaurant?>()
         .firstWhere((r) => r?.id == _selectedRestaurantId, orElse: () => null);
   }
@@ -1350,6 +1459,7 @@ class _FoodsViewState extends State<FoodsView> {
                               : null;
 
                           return GlassCard(
+                            onTap: () => _openRestaurant(rest),
                             padding: const EdgeInsets.all(14),
                             borderRadius: 22,
                             child: Column(
@@ -1358,50 +1468,45 @@ class _FoodsViewState extends State<FoodsView> {
                                 Row(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    InkWell(
-                                      onTap: () {
-                                        setState(() {
-                                          _selectedRestaurantId = rest.id;
-                                        });
-                                      },
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(14),
-                                        child: Stack(
-                                          children: [
-                                            SizedBox(
-                                              width: 76,
-                                              height: 76,
-                                              child: FoodIllustration(
-                                                type: topItem?.illustrationType ??
-                                                    rest.illustrationType,
-                                              ),
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(14),
+                                      child: Stack(
+                                        children: [
+                                          SizedBox(
+                                            width: 76,
+                                            height: 76,
+                                            child: FoodIllustration(
+                                              type: topItem?.illustrationType ??
+                                                  rest.illustrationType,
                                             ),
-                                            Positioned(
-                                              left: 2,
-                                              right: 2,
-                                              bottom: 2,
-                                              child: Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                        vertical: 2),
-                                                decoration: BoxDecoration(
-                                                  color: Colors.black87,
-                                                  borderRadius:
-                                                      BorderRadius.circular(4),
-                                                ),
-                                                child: Text(
-                                                  'From LKR ${formatLKR(item.lowestMatchingPriceLKR)}',
-                                                  textAlign: TextAlign.center,
-                                                  style: const TextStyle(
-                                                    color: AppTheme.foodYellow,
-                                                    fontSize: 9,
-                                                    fontWeight: FontWeight.bold,
-                                                  ),
+                                          ),
+                                          Positioned(
+                                            left: 2,
+                                            right: 2,
+                                            bottom: 2,
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: Colors.black87,
+                                                borderRadius:
+                                                    BorderRadius.circular(4),
+                                              ),
+                                              child: Text(
+                                                item.lowestMatchingPriceLKR > 0
+                                                    ? 'From LKR ${formatLKR(item.lowestMatchingPriceLKR)}'
+                                                    : 'View Menu',
+                                                textAlign: TextAlign.center,
+                                                style: const TextStyle(
+                                                  color: AppTheme.foodYellow,
+                                                  fontSize: 9,
+                                                  fontWeight: FontWeight.bold,
                                                 ),
                                               ),
                                             ),
-                                          ],
-                                        ),
+                                          ),
+                                        ],
                                       ),
                                     ),
                                     const SizedBox(width: 12),
@@ -1634,12 +1739,8 @@ class _FoodsViewState extends State<FoodsView> {
                                             ),
                                             const SizedBox(width: 6),
                                             OutlinedButton(
-                                              onPressed: () {
-                                                setState(() {
-                                                  _selectedRestaurantId =
-                                                      rest.id;
-                                                });
-                                              },
+                                              onPressed: () =>
+                                                  _openRestaurant(rest),
                                               style: OutlinedButton.styleFrom(
                                                 side: const BorderSide(
                                                     color: AppTheme.foodGreen),
@@ -1663,6 +1764,59 @@ class _FoodsViewState extends State<FoodsView> {
                                               ),
                                             ),
                                           ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ] else ...[
+                                  const SizedBox(height: 10),
+                                  Container(
+                                    padding: const EdgeInsets.only(top: 8),
+                                    decoration: const BoxDecoration(
+                                      border: Border(
+                                        top: BorderSide(
+                                            color: AppTheme.slate100),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            rest.cuisineTags.isNotEmpty
+                                                ? '${rest.cuisineTags.join(" · ")} Kitchen'
+                                                : 'Tap to browse restaurant menu',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: AppTheme.mutedText(context),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        OutlinedButton(
+                                          onPressed: () =>
+                                              _openRestaurant(rest),
+                                          style: OutlinedButton.styleFrom(
+                                            side: const BorderSide(
+                                                color: AppTheme.foodGreen),
+                                            foregroundColor: AppTheme.foodGreen,
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 10, vertical: 6),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                            ),
+                                          ),
+                                          child: const Text(
+                                            'View Menu →',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -1849,28 +2003,58 @@ class _FoodsViewState extends State<FoodsView> {
 
                       const SizedBox(height: 16),
 
-                      Text(
-                        'Menu Dishes (${widget.foodItems.where((f) => f.restaurantId == _activeRestaurant!.id).length})',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w900,
-                          color: AppTheme.primaryText(context),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-
-                      // Dishes list
-                      ListView.separated(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        itemCount: widget.foodItems
-                            .where((f) => f.restaurantId == _activeRestaurant!.id)
-                            .length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 10),
-                        itemBuilder: (context, idx) {
-                          final item = widget.foodItems
-                              .where((f) => f.restaurantId == _activeRestaurant!.id)
-                              .toList()[idx];
+                      Builder(
+                        builder: (context) {
+                          final activeItems = (_fetchedRestaurantItems != null)
+                              ? _fetchedRestaurantItems!
+                              : widget.foodItems
+                                  .where(
+                                    (f) => f.restaurantId == _activeRestaurant!.id,
+                                  )
+                                  .toList();
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                'Menu Dishes (${activeItems.length})',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w900,
+                                  color: AppTheme.primaryText(context),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              if (_loadingRestaurantMenu && activeItems.isEmpty)
+                                const Padding(
+                                  padding: EdgeInsets.all(24),
+                                  child: Center(
+                                    child: CircularProgressIndicator(
+                                      color: AppTheme.foodGreen,
+                                    ),
+                                  ),
+                                )
+                              else if (activeItems.isEmpty)
+                                GlassCard(
+                                  padding: const EdgeInsets.all(20),
+                                  borderRadius: 18,
+                                  child: Text(
+                                    'No menu dishes published by ${_activeRestaurant!.name} yet. Check back soon or explore another nearby kitchen.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: AppTheme.mutedText(context),
+                                    ),
+                                  ),
+                                )
+                              else
+                                ListView.separated(
+                                  shrinkWrap: true,
+                                  physics: const NeverScrollableScrollPhysics(),
+                                  itemCount: activeItems.length,
+                                  separatorBuilder: (_, _) =>
+                                      const SizedBox(height: 10),
+                                  itemBuilder: (context, idx) {
+                                    final item = activeItems[idx];
 
                           return Container(
                             padding: const EdgeInsets.all(12),
@@ -2030,6 +2214,10 @@ class _FoodsViewState extends State<FoodsView> {
                           );
                         },
                       ),
+                    ],
+                  );
+                },
+              ),
                     ],
                   ),
                 ),

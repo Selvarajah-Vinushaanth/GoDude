@@ -116,6 +116,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
   Timer? _toastTimer;
 
   // Bottom bar visibility & real-time home GPS state
+  DateTime? _lastCatalogRefreshAt;
   bool _suppressBottomNav = false;
   bool _hasManualHomeLocationOverride = false;
   bool _isDetectingHomeGps = false;
@@ -866,7 +867,13 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
       if (service == ActiveServiceView.foods) {
         _foodSearchSeed = foodQuery ?? '';
         _foodRestaurantSeed = restaurantId;
-        unawaited(_refreshCatalog());
+        final shouldRefresh = _lastCatalogRefreshAt == null ||
+            DateTime.now().difference(_lastCatalogRefreshAt!) >
+                const Duration(seconds: 15);
+        if (shouldRefresh) {
+          _lastCatalogRefreshAt = DateTime.now();
+          unawaited(_refreshCatalog());
+        }
       } else if (service == ActiveServiceView.pickdrop) {
         _pickDropModeSeed = pickDropMode ?? 'p2p';
         _pickDropParcelSeed = isParcel ?? false;

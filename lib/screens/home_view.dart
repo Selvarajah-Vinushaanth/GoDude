@@ -81,7 +81,18 @@ class _HomeViewState extends State<HomeView> {
   void initState() {
     super.initState();
     if (widget.apiClient != null) {
-      _isLoadingTrendingRestaurants = true;
+      final hasCoords =
+          widget.restaurants.any((r) => r.lat != null && r.lng != null);
+      if (hasCoords) {
+        _dynamicTrendingRestaurants = filterRestaurantsByLocationCoverage(
+          widget.restaurants,
+          widget.currentLocation.lat,
+          widget.currentLocation.lng,
+        );
+        _isLoadingTrendingRestaurants = false;
+      } else {
+        _isLoadingTrendingRestaurants = true;
+      }
       unawaited(_refreshRestaurantSections());
     }
   }

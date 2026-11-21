@@ -1043,6 +1043,16 @@ class ApiClient {
     );
   }
 
+  Future<List<FoodItem>> fetchFoodItems({String? restaurantId}) async {
+    final qs = (restaurantId != null && restaurantId.isNotEmpty)
+        ? '?restaurantId=$restaurantId'
+        : '';
+    final res = await _request('GET', '/api/foods/items$qs', auth: false);
+    return (res['foodItems'] as List<dynamic>? ?? [])
+        .map((e) => FoodItem.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
   Future<List<Restaurant>> fetchDiscoverableRestaurants({
     double? lat,
     double? lng,

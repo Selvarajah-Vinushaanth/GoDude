@@ -151,6 +151,12 @@ class _FakeApiClient extends ApiClient {
       );
 
   @override
+  Future<List<FoodItem>> fetchFoodItems({String? restaurantId}) async =>
+      restaurantId == null
+          ? foodItems
+          : foodItems.where((f) => f.restaurantId == restaurantId).toList();
+
+  @override
   Future<List<Restaurant>> fetchDiscoverableRestaurants({
     double? lat,
     double? lng,
@@ -3180,11 +3186,12 @@ void main() {
     );
     await tester.pump();
 
-    // Never displays raw "CO5" and never flashes distant Jaffna kitchen before discovery resolves
+    // Never displays raw "CO5" and never flashes distant Jaffna kitchen before discovery resolves;
+    // Colombo kitchen renders immediately from local coverage pre-filter without blocking!
     expect(find.textContaining('CO5'), findsNothing);
     expect(find.textContaining('Colombo'), findsWidgets);
     expect(find.text('Nallur Spicy Curry'), findsNothing);
-    expect(find.textContaining('Finding approved kitchens'), findsOneWidget);
+    expect(find.text('Galle Face Grill'), findsOneWidget);
 
     completer.complete([colomboKitchen]);
     await tester.pumpAndSettle();
@@ -3312,9 +3319,16 @@ void main() {
     await tester.pumpAndSettle();
 
     // Approved eligible restaurant stays visible even if foodItems is empty (when not searching)
+    // and tapping the restaurant card/button opens its menu view cleanly
     expect(find.textContaining('Valampuri Kitchen'), findsOneWidget);
     expect(find.textContaining('Marine Drive Eats'), findsNothing);
     expect(find.textContaining('Jaffna Town · Jaffna'), findsOneWidget);
+    expect(find.text('View Menu →'), findsOneWidget);
+
+    await tester.tap(find.textContaining('Valampuri Kitchen'));
+    await tester.pumpAndSettle();
+    expect(find.text('All Restaurants'), findsOneWidget);
+    expect(find.textContaining('Menu Dishes'), findsOneWidget);
   });
 }
 
@@ -3324,6 +3338,12 @@ class _DiscoveryFakeApiClient extends _FakeApiClient {
   double? lastRequestedLng;
 
   _DiscoveryFakeApiClient({required this.completer});
+
+  @override
+  Future<List<FoodItem>> fetchFoodItems({String? restaurantId}) async =>
+      restaurantId == null
+          ? foodItems
+          : foodItems.where((f) => f.restaurantId == restaurantId).toList();
 
   @override
   Future<List<Restaurant>> fetchDiscoverableRestaurants({

@@ -128,6 +128,124 @@ String formatLKR(num amount) {
   return buffer.toString();
 }
 
+/// Normalizes Sri Lankan city labels so postal/internal codes ("CO5", "40000"),
+/// punctuation ("/"), Plus Codes, or empty values are never displayed to customers.
+String cleanDisplayCityName(
+  String? rawCity, {
+  String? fallbackArea,
+  String? fallbackAddress,
+  String? fallbackName,
+}) {
+  final plusCodeRe = RegExp(r'^[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,4}$', caseSensitive: false);
+  final coZoneRe = RegExp(r'^C[O0](\d{1,2})$', caseSensitive: false);
+  final shortCodeRe = RegExp(r'^[A-Z]{1,3}\s*\d{1,3}$', caseSensitive: false);
+  final postalOnlyRe = RegExp(r'^\d{4,6}$');
+  final junkPunctRe = RegExp(r'^[/\\\-.,;:\s]+$');
+
+  final candidates = <String?>[
+    rawCity,
+    fallbackArea,
+    if (fallbackAddress != null) ...fallbackAddress.split(',').reversed,
+    fallbackName,
+  ];
+
+  for (final raw in candidates) {
+    if (raw == null) continue;
+    final token = raw.trim();
+    if (token.length < 2 ||
+        junkPunctRe.hasMatch(token) ||
+        postalOnlyRe.hasMatch(token) ||
+        plusCodeRe.hasMatch(token) ||
+        RegExp(r'^sri\s+lanka$', caseSensitive: false).hasMatch(token)) {
+      continue;
+    }
+    if (coZoneRe.hasMatch(token)) {
+      return 'Colombo';
+    }
+    if (shortCodeRe.hasMatch(token)) {
+      continue;
+    }
+    if (RegExp(r'^Colombo(?:\s+\d{1,5})?$', caseSensitive: false).hasMatch(token)) {
+      return 'Colombo';
+    }
+    final cleaned = token.replaceFirst(RegExp(r'\s+\d{4,6}$'), '').trim();
+    if (cleaned.length >= 2 &&
+        !junkPunctRe.hasMatch(cleaned) &&
+        !shortCodeRe.hasMatch(cleaned)) {
+      return cleaned;
+    }
+  }
+  return 'Your Area';
+}
+
+/// Computes Haversine straight-line distance in kilometers between two GPS points.
+double calculateDistanceKm(
+  double lat1,
+  double lng1,
+  double lat2,
+  double lng2,
+) {
+  const earthRadiusKm = 6371.0;
+  final dLat = (lat2 - lat1) * math.pi / 180.0;
+  final dLng = (lng2 - lng1) * math.pi / 180.0;
+  final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+      math.cos(lat1 * math.pi / 180.0) *
+          math.cos(lat2 * math.pi / 180.0) *
+          math.sin(dLng / 2) *
+          math.sin(dLng / 2);
+  return earthRadiusKm * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+}
+
+/// Filters restaurants locally by approval & actual delivery radius coverage when offline.
+List<Restaurant> filterRestaurantsByLocationCoverage(
+  List<Restaurant> restaurants,
+  double deliveryLat,
+  double deliveryLng, {
+  double maxPlatformRadiusKm = 20.0,
+}) {
+  final eligible = <Restaurant>[];
+  for (final r in restaurants) {
+    if (r.approvalStatus != 'approved') continue;
+    if (r.lat != null && r.lng != null) {
+      final distKm = calculateDistanceKm(deliveryLat, deliveryLng, r.lat!, r.lng!);
+      final allowedKm = math.min(maxPlatformRadiusKm, r.deliveryRadiusKm);
+      if (distKm <= allowedKm) {
+        eligible.add(
+          Restaurant(
+            id: r.id,
+            name: r.name,
+            tagline: r.tagline,
+            city: r.city,
+            address: r.address,
+            lat: r.lat,
+            lng: r.lng,
+            rating: r.rating,
+            reviewCount: r.reviewCount,
+            deliveryTimeMins: r.deliveryTimeMins,
+            deliveryFeeLKR: r.deliveryFeeLKR,
+            distanceKm: double.parse(distKm.toStringAsFixed(2)),
+            isOpen: r.isOpen,
+            storeStatus: r.storeStatus,
+            effectiveStatus: r.effectiveStatus,
+            statusReason: r.statusReason,
+            approvalStatus: r.approvalStatus,
+            deliveryRadiusKm: r.deliveryRadiusKm,
+            minOrderLKR: r.minOrderLKR,
+            prepTimeMins: r.prepTimeMins,
+            contactPhone: r.contactPhone,
+            rejectionReason: r.rejectionReason,
+            featuredPromo: r.featuredPromo,
+            cuisineTags: r.cuisineTags,
+            bannerColor: r.bannerColor,
+            illustrationType: r.illustrationType,
+          ),
+        );
+      }
+    }
+  }
+  return eligible;
+}
+
 /// Searches food items by query across all restaurants and returns matching restaurants
 List<MatchedRestaurantResult> searchRestaurantsByFood(
   String query,
@@ -158,10 +276,20 @@ List<MatchedRestaurantResult> searchRestaurantsByFood(
           }).toList()
         : restaurantMenu;
 
-    if (matchingItems.isNotEmpty) {
-      int lowest = matchingItems.first.effectivePriceLKR;
-      for (final i in matchingItems) {
-        if (i.effectivePriceLKR < lowest) lowest = i.effectivePriceLKR;
+    final restaurantNameMatch = normalizedQuery.isNotEmpty &&
+        (restaurant.name.toLowerCase().contains(normalizedQuery) ||
+            restaurant.cuisineTags
+                .any((t) => t.toLowerCase().contains(normalizedQuery)));
+
+    if (matchingItems.isNotEmpty ||
+        normalizedQuery.isEmpty ||
+        restaurantNameMatch) {
+      int lowest = 0;
+      if (matchingItems.isNotEmpty) {
+        lowest = matchingItems.first.effectivePriceLKR;
+        for (final i in matchingItems) {
+          if (i.effectivePriceLKR < lowest) lowest = i.effectivePriceLKR;
+        }
       }
       results.add(
         MatchedRestaurantResult(

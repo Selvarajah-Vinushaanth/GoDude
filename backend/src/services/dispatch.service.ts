@@ -428,7 +428,58 @@ export async function dispatchNextDriverForBooking(
   }
 
   const maxRadiusKm = radii[radii.length - 1];
-  const noDriverReason = `No eligible online ${vehicleCategory ?? 'delivery'} drivers with active GPS available within ${maxRadiusKm} km.`;
+  const diagRes = await query<{
+    online_total: string;
+    matching_vehicle: string;
+    matching_service: string;
+    fresh_gps_service: string;
+  }>(
+    `SELECT
+       COUNT(*) FILTER (WHERE is_online = TRUE AND is_verified = TRUE AND vehicle_approved = TRUE)::text AS online_total,
+       COUNT(*) FILTER (WHERE is_online = TRUE AND is_verified = TRUE AND vehicle_approved = TRUE AND ($1::text IS NULL OR vehicle_type = $1))::text AS matching_vehicle,
+       COUNT(*) FILTER (
+         WHERE is_online = TRUE AND is_verified = TRUE AND vehicle_approved = TRUE
+           AND ($1::text IS NULL OR vehicle_type = $1)
+           AND (
+             ($2 = 'Food Delivery' AND COALESCE(accepts_deliveries, TRUE) = TRUE)
+             OR ($2 = 'Parcel Delivery' AND COALESCE(accepts_parcels, TRUE) = TRUE)
+             OR ($2 IN ('Ride Booking', 'Flexible Ride') AND COALESCE(accepts_rides, TRUE) = TRUE)
+             OR ($2 NOT IN ('Food Delivery', 'Parcel Delivery', 'Ride Booking', 'Flexible Ride'))
+           )
+       )::text AS matching_service,
+       COUNT(*) FILTER (
+         WHERE is_online = TRUE AND is_verified = TRUE AND vehicle_approved = TRUE
+           AND is_available = TRUE AND driver_state = 'AVAILABLE'
+           AND ($1::text IS NULL OR vehicle_type = $1)
+           AND (
+             ($2 = 'Food Delivery' AND COALESCE(accepts_deliveries, TRUE) = TRUE)
+             OR ($2 = 'Parcel Delivery' AND COALESCE(accepts_parcels, TRUE) = TRUE)
+             OR ($2 IN ('Ride Booking', 'Flexible Ride') AND COALESCE(accepts_rides, TRUE) = TRUE)
+             OR ($2 NOT IN ('Food Delivery', 'Parcel Delivery', 'Ride Booking', 'Flexible Ride'))
+           )
+           AND last_location_at IS NOT NULL
+           AND last_location_at >= NOW() - ($3 || ' seconds')::interval
+       )::text AS fresh_gps_service
+     FROM drivers`,
+    [vehicleCategory ?? null, b.service_type, String(maxAgeSec)]
+  ).catch(() => ({ rows: [] }));
+
+  const diag = diagRes.rows[0];
+  const onlineTotal = Number(diag?.online_total ?? 0);
+  const matchingVehicle = Number(diag?.matching_vehicle ?? 0);
+  const matchingService = Number(diag?.matching_service ?? 0);
+  const freshGpsService = Number(diag?.fresh_gps_service ?? 0);
+
+  let noDriverReason = `No eligible online ${vehicleCategory ?? 'delivery'} drivers with active GPS available within ${maxRadiusKm} km.`;
+  if (onlineTotal === 0) {
+    noDriverReason = `No verified ${vehicleCategory ?? 'delivery'} drivers are currently online within ${maxRadiusKm} km.`;
+  } else if (matchingVehicle === 0) {
+    noDriverReason = `No verified ${vehicleCategory ?? 'delivery'} drivers are online for your selected vehicle type within ${maxRadiusKm} km.`;
+  } else if (matchingService === 0) {
+    noDriverReason = `Online ${vehicleCategory ?? 'delivery'} drivers currently have ${b.service_type} requests toggled off.`;
+  } else if (freshGpsService === 0) {
+    noDriverReason = `Online ${vehicleCategory ?? 'delivery'} drivers are busy or refreshing GPS signal.`;
+  }
   await query(
     `UPDATE bookings
      SET search_radius_km = $2, no_driver_reason = $3, updated_at = NOW()

@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'components/glass_ui.dart';
 import 'components/visual_assets.dart';
@@ -249,8 +251,11 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
       });
 
       _connectSocket();
+      await _restoreSavedLocationPreference();
       await _hydrateCustomSelectedLocation();
-      unawaited(_detectLiveGps(silent: true));
+      if (!_hasManualHomeLocationOverride) {
+        unawaited(_detectLiveGps(silent: true));
+      }
       unawaited(_startHomeLiveLocationStream());
     } catch (e) {
       if (e is ApiException && (e.statusCode == 401 || e.statusCode == 403)) {
@@ -409,6 +414,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         _showToast('Live GPS matched: ${geo.name}');
       }
       if (_profile != null) {
+        unawaited(_persistSelectedLocation(geo, isManual: false));
         unawaited(
           _apiClient
               .updateProfile(selectedLocationId: geo.id)
@@ -758,6 +764,42 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         setState(() => _toastMessage = null);
       }
     });
+  }
+
+  static const String _prefSelectedLocKey = 'godude_selected_location_v1';
+  static const String _prefManualOverrideKey = 'godude_manual_location_override_v1';
+
+  Future<void> _persistSelectedLocation(
+    SriLankaLocation loc, {
+    required bool isManual,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefSelectedLocKey, jsonEncode(loc.toJson()));
+      await prefs.setBool(_prefManualOverrideKey, isManual);
+    } catch (_) {}
+  }
+
+  Future<void> _restoreSavedLocationPreference() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefSelectedLocKey);
+      final isManual = prefs.getBool(_prefManualOverrideKey) ?? false;
+      if (raw == null || raw.isEmpty) return;
+      final savedLoc = SriLankaLocation.fromJson(
+        Map<String, dynamic>.from(jsonDecode(raw) as Map),
+      );
+      if (!mounted) return;
+      setState(() {
+        _hasManualHomeLocationOverride = isManual;
+        if (!_locations.any((l) => l.id == savedLoc.id)) {
+          _locations.insert(0, savedLoc);
+        }
+        if (isManual || (_profile?.selectedLocationId.isEmpty ?? true)) {
+          _profile?.selectedLocationId = savedLoc.id;
+        }
+      });
+    } catch (_) {}
   }
 
   Future<void> _hydrateCustomSelectedLocation() async {
@@ -1372,6 +1414,27 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         appliedOffer: _appliedOffer,
         offers: _offers,
         currentLocation: _currentLocation,
+        locations: _locations,
+        isManualLocation: _hasManualHomeLocationOverride,
+        onDeliveryLocationChanged: (loc) async {
+          setState(() {
+            _hasManualHomeLocationOverride = true;
+            final nextLocs = List<SriLankaLocation>.from(_locations);
+            final existingIdx = nextLocs.indexWhere((l) => l.id == loc.id);
+            if (existingIdx >= 0) {
+              nextLocs[existingIdx] = loc;
+            } else {
+              nextLocs.insert(0, loc);
+            }
+            _locations = nextLocs;
+            _profile?.selectedLocationId = loc.id;
+          });
+          unawaited(_persistSelectedLocation(loc, isManual: true));
+          await _apiClient
+              .updateProfile(selectedLocationId: loc.id)
+              .catchError((_) => _profile!);
+        },
+        onDetectLiveGps: () => _detectLiveGps(silent: false, forceOverride: true),
         profile: profile,
         apiClient: _apiClient,
         locationService: _locationService,
@@ -1480,10 +1543,14 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
           gpsStatus: _homeGpsStatus,
           isDetectingGps: _isDetectingHomeGps,
           onSelectLocation: (locId) async {
+            final chosen = _locations.where((l) => l.id == locId).firstOrNull;
             setState(() {
               _hasManualHomeLocationOverride = true;
               _profile!.selectedLocationId = locId;
             });
+            if (chosen != null) {
+              unawaited(_persistSelectedLocation(chosen, isManual: true));
+            }
             await _apiClient
                 .updateProfile(selectedLocationId: locId)
                 .catchError((_) => _profile!);
@@ -1501,6 +1568,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
               _locations = nextLocs;
               _profile!.selectedLocationId = loc.id;
             });
+            unawaited(_persistSelectedLocation(loc, isManual: true));
             await _apiClient
                 .updateProfile(selectedLocationId: loc.id)
                 .catchError((_) => _profile!);

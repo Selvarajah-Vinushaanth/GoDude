@@ -928,8 +928,12 @@ class ApiClient {
     );
   }
 
-  Future<Map<String, dynamic>> fetchDriverRequests() {
-    return _request('GET', '/api/driver/requests');
+  Future<Map<String, dynamic>> fetchDriverRequests({
+    double? lat,
+    double? lng,
+  }) {
+    final qs = (lat != null && lng != null) ? '?lat=$lat&lng=$lng' : '';
+    return _request('GET', '/api/driver/requests$qs');
   }
 
   Future<ActivityBooking> acceptRide(String bookingId) async {

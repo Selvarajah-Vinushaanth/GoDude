@@ -1040,3 +1040,70 @@ test('Food Scenarios 22-30: Cancel before vs after pickup, PayHere webhooks/dupl
   custSocket2.disconnect();
   await resetDriversOffline([rider.userId]);
 });
+
+test('Food Scenarios 31-33: City normalization eliminates CO5/postal codes, restaurant operating hours & address geocoding stay accurate, and driver reconnect availability stays fresh', async () => {
+  const { normalizeSriLankaCityLabel } = await import('../src/services/geo.service.js');
+  assert.equal(normalizeSriLankaCityLabel('CO5', 'Colombo 05', '51 Park Rd, CO5, Sri Lanka'), 'Colombo');
+  assert.equal(normalizeSriLankaCityLabel('/', 'Colombo 09', '8/5, Colombo 00900'), 'Colombo');
+  assert.ok(normalizeSriLankaCityLabel('40000', 'Jaffna Central', '128 Hospital Rd, Jaffna 40000').includes('Jaffna'));
+  assert.equal(normalizeSriLankaCityLabel('', '', 'M2RF+X8C, Jaffna, Sri Lanka'), 'Jaffna');
+
+  const admin = await createUserToken('admin', 'Audit Admin');
+  const merch = await createUserToken('merchant', 'Audit Merchant');
+
+  // Register restaurant in Jaffna without explicit lat/lng -> should geocode to Jaffna catalog coords instead of Colombo!
+  const regRes = await api('/api/merchant/restaurant', {
+    method: 'POST',
+    token: merch.token,
+    body: {
+      name: 'Nallur Heritage Kitchen',
+      city: 'Jaffna',
+      address: '128 Hospital Rd, Jaffna',
+      deliveryRadiusKm: 8,
+    },
+  });
+  assert.equal(regRes.status, 201);
+  const rest = regRes.json.restaurant as { id: string; lat: number; lng: number; city: string };
+  createdRestaurantIds.push(rest.id);
+  assert.ok(rest.lat > 9.0, `Expected Jaffna latitude > 9.0, got ${rest.lat}`);
+
+  const appRes = await api(`/api/admin/restaurants/${rest.id}/approval`, {
+    method: 'PATCH',
+    token: admin.token,
+    body: { approvalStatus: 'approved' },
+  });
+  assert.equal(appRes.status, 200);
+
+  // Set impossible restricted hours in Asia/Colombo so store reports OUTSIDE_HOURS while staying discoverable
+  const nowColombo = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Colombo',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date());
+  const curHour = Number(nowColombo.split(':')[0]);
+  const closedStart = `${String((curHour + 2) % 24).padStart(2, '0')}:00`;
+  const closedEnd = `${String((curHour + 3) % 24).padStart(2, '0')}:00`;
+  const hrsRes = await api('/api/merchant/restaurant', {
+    method: 'PATCH',
+    token: merch.token,
+    body: {
+      isOpen: true,
+      operatingHours: { open: closedStart, close: closedEnd, timezone: 'Asia/Colombo', days: [0, 1, 2, 3, 4, 5, 6] },
+    },
+  });
+  assert.equal(hrsRes.status, 200);
+  const hrsRest = hrsRes.json.restaurant as { isOpen: boolean; effectiveStatus: string; statusReason: string };
+  assert.equal(hrsRest.isOpen, false);
+  assert.equal(hrsRest.effectiveStatus, 'OUTSIDE_HOURS');
+  assert.match(hrsRest.statusReason, /operating hours/i);
+
+  // Approved restaurant inside Jaffna coverage stays visible when includeClosed=true (with status explanation)
+  const discRes = await api('/api/foods/restaurants?lat=9.6615&lng=80.0255&includeClosed=true');
+  assert.equal(discRes.status, 200);
+  const foundRest = (discRes.json.restaurants as Array<{ id: string; effectiveStatus: string }>).find(
+    (r) => r.id === rest.id
+  );
+  assert.ok(foundRest);
+  assert.equal(foundRest.effectiveStatus, 'OUTSIDE_HOURS');
+});

@@ -312,35 +312,43 @@ class _DriverModeViewState extends State<DriverModeView> {
         accuracyM: fix.accuracyM,
         bookingId: _activeTrip?.id,
       );
-    } else {
-      try {
-        await widget.apiClient.sendDriverLocation(
-          lat: fix.lat,
-          lng: fix.lng,
-          heading: fix.heading,
-          speedKmh: fix.speedKmh,
-          accuracyM: fix.accuracyM,
-          bookingId: _activeTrip?.id,
-        );
-      } catch (_) {}
     }
+    try {
+      await widget.apiClient.sendDriverLocation(
+        lat: fix.lat,
+        lng: fix.lng,
+        heading: fix.heading,
+        speedKmh: fix.speedKmh,
+        accuracyM: fix.accuracyM,
+        bookingId: _activeTrip?.id,
+      );
+    } catch (_) {}
   }
 
   Future<void> _sendPeriodicGpsHeartbeat() async {
     final res = await widget.locationService.getCurrentFixDetailed();
     if (!mounted || !_isOnline) return;
-    if (!res.isOk || res.fix == null) {
-      setState(() {
-        _gpsIssue = res.status;
-        _gpsErrorMessage = res.errorMessage;
-      });
-      return;
+    GpsFix? fix = res.isOk ? res.fix : null;
+    if (fix == null) {
+      // If a single indoor GPS poll times out, keep broadcasting our recent valid fix
+      // so the online driver does not drop into stale-GPS exclusion.
+      final cachedFix = _lastFix ?? widget.locationService.lastValidFix;
+      if (cachedFix != null && cachedFix.isValidCoordinate) {
+        fix = cachedFix;
+      } else {
+        setState(() {
+          _gpsIssue = res.status;
+          _gpsErrorMessage = res.errorMessage;
+        });
+        return;
+      }
     }
-    final fix = res.fix!;
     setState(() {
       _lastFix = fix;
-      _gpsIssue = null;
-      _gpsErrorMessage = null;
+      if (res.isOk) {
+        _gpsIssue = null;
+        _gpsErrorMessage = null;
+      }
     });
     if (_operatingCity == null || _operatingCity!.isEmpty) {
       try {
@@ -552,8 +560,16 @@ class _DriverModeViewState extends State<DriverModeView> {
   Future<void> _refreshDriverRequests() async {
     if (widget.profile.driverProfile == null) return;
     try {
-      final res = await widget.apiClient.fetchDriverRequests();
+      final fix = _lastFix ?? widget.locationService.lastValidFix;
+      final res = await widget.apiClient.fetchDriverRequests(
+        lat: _isOnline && fix != null && fix.isValidCoordinate ? fix.lat : null,
+        lng: _isOnline && fix != null && fix.isValidCoordinate ? fix.lng : null,
+      );
       if (!mounted) return;
+      final fresh = res['isLocationFresh'] as bool?;
+      if (_isOnline && fresh == false) {
+        unawaited(_sendPeriodicGpsHeartbeat());
+      }
       setState(() {
         _pendingOffers = (res['offers'] as List<dynamic>? ?? [])
             .map((e) => Map<String, dynamic>.from(e as Map))

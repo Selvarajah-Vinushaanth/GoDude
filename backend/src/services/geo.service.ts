@@ -39,6 +39,89 @@ export interface PlaceSuggestion {
   source: 'catalog' | 'restaurant' | 'google';
 }
 
+const PLUS_CODE_RE = /^[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,4}$/i;
+const COLOMBO_CODE_RE = /^C[O0](\d{1,2})$/i;
+const INTERNAL_SHORT_CODE_RE = /^[A-Z]{1,3}\s*\d{1,3}$/i;
+const POSTAL_ONLY_RE = /^\d{4,6}$/;
+const PUNCTUATION_ONLY_RE = /^[/\\\-.,;:\s]+$/;
+
+function isJunkLocationToken(token: string | null | undefined): boolean {
+  if (!token) return true;
+  const trimmed = token.trim();
+  if (!trimmed || trimmed.length < 2) return true;
+  if (PUNCTUATION_ONLY_RE.test(trimmed)) return true;
+  if (POSTAL_ONLY_RE.test(trimmed)) return true;
+  if (PLUS_CODE_RE.test(trimmed)) return true;
+  if (/^\d+\/\d+$/.test(trimmed)) return true;
+  if (/^sri\s+lanka$/i.test(trimmed)) return true;
+  return false;
+}
+
+function cleanAddressToken(raw: string | null | undefined): string {
+  if (!raw) return '';
+  let s = raw.trim();
+  // Remove leading/standalone Google Plus Codes like "M2RF+X8C" or "VVHF+JH4"
+  s = s
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => !PLUS_CODE_RE.test(part))
+    .join(', ')
+    .trim();
+  // Expand postal zone shorthand like CO5 / C05 -> Colombo 05
+  const coMatch = COLOMBO_CODE_RE.exec(s);
+  if (coMatch) {
+    const zoneNum = Number(coMatch[1]);
+    if (zoneNum >= 1 && zoneNum <= 15) {
+      return `Colombo ${String(zoneNum).padStart(2, '0')}`;
+    }
+    return 'Colombo';
+  }
+  return s;
+}
+
+/**
+ * Normalizes a Sri Lankan city label so internal postal/district codes (e.g. "CO5", "40000"),
+ * punctuation fragments ("/"), Plus Codes, or empty strings are never surfaced as customer cities.
+ */
+export function normalizeSriLankaCityLabel(
+  rawCity?: string | null,
+  fallbackArea?: string | null,
+  formattedAddress?: string | null,
+  nearestCatalogCity?: string | null
+): string {
+  const candidates = [rawCity, fallbackArea];
+  if (formattedAddress) {
+    const parts = formattedAddress.split(',').map((p) => p.trim()).reverse();
+    candidates.push(...parts);
+  }
+  if (nearestCatalogCity) {
+    candidates.push(nearestCatalogCity);
+  }
+
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    const expanded = cleanAddressToken(candidate);
+    if (!expanded || isJunkLocationToken(expanded)) continue;
+    if (INTERNAL_SHORT_CODE_RE.test(expanded)) continue;
+
+    // Normalize "Colombo 05" / "Colombo 00500" -> city "Colombo"
+    const colomboZone = /^Colombo(?:\s+\d{1,5})?$/i.exec(expanded);
+    if (colomboZone) {
+      return 'Colombo';
+    }
+
+    // Strip trailing postal codes like "Jaffna 40000" -> "Jaffna"
+    const withoutPostal = expanded.replace(/\s+\d{4,6}$/, '').trim();
+    if (!withoutPostal || isJunkLocationToken(withoutPostal)) continue;
+    if (INTERNAL_SHORT_CODE_RE.test(withoutPostal)) continue;
+    if (/^C[O0]\d{1,2}$/i.test(withoutPostal)) return 'Colombo';
+
+    return withoutPostal;
+  }
+
+  return 'Colombo';
+}
+
 export interface NearbyDriverResult {
   driverId: string;
   userId: string;
@@ -494,22 +577,30 @@ export async function searchSriLankaLocations(rawQuery: string): Promise<PlaceSu
             const lng = Number(item.geometry?.location?.lng);
             if (!isValidGpsCoordinates(lat, lng)) continue;
             const formatted = item.formatted_address?.trim() || item.name?.trim() || q;
-            const shortName = item.name?.trim() || formatted.split(',')[0].trim();
+            const rawShortName = item.name?.trim() || formatted.split(',')[0].trim();
+            const shortName = cleanAddressToken(rawShortName) || rawShortName;
             if (seenNames.has(shortName.toLowerCase())) continue;
             seenNames.add(shortName.toLowerCase());
             const parts = formatted
               .split(',')
               .map((p) => p.trim())
-              .filter(Boolean);
-            const city =
-              parts.length >= 2 ? parts[parts.length - 2].replace(/\d+/g, '').trim() || 'Sri Lanka' : 'Sri Lanka';
-            const area = parts.length >= 3 ? parts[parts.length - 3] : city;
+              .filter((p) => p.length > 0 && !PLUS_CODE_RE.test(p) && !POSTAL_ONLY_RE.test(p));
+            const rawArea =
+              parts.length >= 2
+                ? cleanAddressToken(parts[parts.length - 2])
+                : cleanAddressToken(shortName);
+            const area = isJunkLocationToken(rawArea) ? shortName : rawArea;
+            const city = normalizeSriLankaCityLabel(
+              parts.length >= 2 ? parts[parts.length - 2] : undefined,
+              area,
+              formatted
+            );
             results.push({
               id: `gplace-${item.place_id ?? `${lat.toFixed(4)}-${lng.toFixed(4)}`}`,
               name: shortName,
               area: area || city,
-              city: city || 'Sri Lanka',
-              address: formatted,
+              city,
+              address: cleanAddressToken(formatted) || formatted,
               lat,
               lng,
               source: 'google',
@@ -595,29 +686,39 @@ export async function reverseGeocodeSriLanka(
           const comps = first.address_components ?? [];
           const findComp = (type: string) =>
             comps.find((c) => c.types?.includes(type))?.long_name?.trim();
-          const city =
-            findComp('locality') ||
-            findComp('administrative_area_level_2') ||
-            nearest?.city ||
-            'Colombo';
-          const area =
+          const rawArea =
             findComp('sublocality_level_1') ||
             findComp('sublocality') ||
             findComp('neighborhood') ||
             findComp('route') ||
             nearest?.area ||
-            city;
-          const shortName =
+            '';
+          const cleanArea = cleanAddressToken(rawArea);
+          const rawCity =
+            findComp('locality') ||
+            findComp('administrative_area_level_2') ||
+            findComp('administrative_area_level_1');
+          const city = normalizeSriLankaCityLabel(
+            rawCity,
+            cleanArea,
+            first.formatted_address,
+            nearest?.city
+          );
+          const area = !isJunkLocationToken(cleanArea) ? cleanArea : (nearest?.area || city);
+          const rawShort =
             findComp('premise') ||
             findComp('point_of_interest') ||
             findComp('route') ||
             first.formatted_address.split(',')[0].trim();
+          const shortName = !isJunkLocationToken(cleanAddressToken(rawShort))
+            ? cleanAddressToken(rawShort)
+            : area;
           return {
             id: `gpin-${lat.toFixed(5)}-${lng.toFixed(5)}`,
             name: shortName,
             area,
             city,
-            address: first.formatted_address,
+            address: cleanAddressToken(first.formatted_address) || first.formatted_address,
             lat,
             lng,
             source: 'google',
@@ -629,7 +730,7 @@ export async function reverseGeocodeSriLanka(
     }
   }
 
-  const fallbackCity = nearest?.city ?? 'Colombo';
+  const fallbackCity = normalizeSriLankaCityLabel(nearest?.city, nearest?.area);
   const fallbackArea = nearest?.area ?? fallbackCity;
   return {
     id: `pin-${lat.toFixed(5)}-${lng.toFixed(5)}`,
@@ -641,6 +742,81 @@ export async function reverseGeocodeSriLanka(
     lng,
     source: 'catalog',
   };
+}
+
+/**
+ * Forward-geocodes a Sri Lankan street address & city name via Google Geocoding API
+ * with local Sri Lanka search/catalog fallback so restaurant & saved addresses always map accurately.
+ */
+export async function geocodeSriLankaAddress(
+  address: string,
+  city?: string
+): Promise<{ lat: number; lng: number; city: string; address: string } | null> {
+  const combinedQuery = [address.trim(), city?.trim()]
+    .filter((s) => Boolean(s && s.length > 0))
+    .join(', ');
+  if (!combinedQuery) return null;
+
+  if (env.googleMapsApiKey) {
+    try {
+      const q = combinedQuery.toLowerCase().includes('sri lanka')
+        ? combinedQuery
+        : `${combinedQuery}, Sri Lanka`;
+      const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(
+        q
+      )}&region=lk&key=${encodeURIComponent(env.googleMapsApiKey)}`;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 3500);
+      const resp = await fetch(url, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      clearTimeout(timeout);
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          status?: string;
+          results?: Array<{
+            formatted_address?: string;
+            geometry?: { location?: { lat?: number; lng?: number } };
+            address_components?: Array<{ long_name?: string; types?: string[] }>;
+          }>;
+        };
+        const first = data.results?.[0];
+        const lat = Number(first?.geometry?.location?.lat);
+        const lng = Number(first?.geometry?.location?.lng);
+        if (data.status === 'OK' && isValidGpsCoordinates(lat, lng)) {
+          const comps = first?.address_components ?? [];
+          const findComp = (type: string) =>
+            comps.find((c) => c.types?.includes(type))?.long_name?.trim();
+          const resolvedCity = normalizeSriLankaCityLabel(
+            findComp('locality') || findComp('administrative_area_level_2') || city,
+            findComp('sublocality_level_1') || findComp('sublocality'),
+            first?.formatted_address
+          );
+          return {
+            lat,
+            lng,
+            city: resolvedCity,
+            address: cleanAddressToken(first?.formatted_address) || address.trim(),
+          };
+        }
+      }
+    } catch {
+      // Fall back to searchSriLankaLocations
+    }
+  }
+
+  const suggestions = await searchSriLankaLocations(combinedQuery).catch(() => []);
+  const firstMatch = suggestions[0] ?? (city ? (await searchSriLankaLocations(city).catch(() => []))[0] : undefined);
+  if (firstMatch && isValidGpsCoordinates(firstMatch.lat, firstMatch.lng)) {
+    return {
+      lat: firstMatch.lat,
+      lng: firstMatch.lng,
+      city: normalizeSriLankaCityLabel(firstMatch.city, firstMatch.area, firstMatch.address, city),
+      address: firstMatch.address || address.trim(),
+    };
+  }
+  return null;
 }
 
 const REDIS_GEO_KEY = (vehicleType: string) => `drivers:geo:${vehicleType}`;

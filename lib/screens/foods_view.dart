@@ -18,6 +18,10 @@ class FoodsView extends StatefulWidget {
   final PromotionalOffer? appliedOffer;
   final List<PromotionalOffer> offers;
   final SriLankaLocation currentLocation;
+  final List<SriLankaLocation> locations;
+  final bool isManualLocation;
+  final ValueChanged<SriLankaLocation>? onDeliveryLocationChanged;
+  final Future<void> Function()? onDetectLiveGps;
   final CustomerProfile profile;
   final ApiClient? apiClient;
   final LocationService? locationService;
@@ -52,6 +56,10 @@ class FoodsView extends StatefulWidget {
     this.appliedOffer,
     required this.offers,
     required this.currentLocation,
+    this.locations = const [],
+    this.isManualLocation = false,
+    this.onDeliveryLocationChanged,
+    this.onDetectLiveGps,
     required this.profile,
     this.apiClient,
     this.locationService,
@@ -100,9 +108,13 @@ class _FoodsViewState extends State<FoodsView> {
   // GPS discovery & server checkout quote state
   List<Restaurant>? _discoveredRestaurants;
   bool _isDiscoveringRestaurants = false;
+  bool _hasManualDeliveryLocation = false;
   String? _gpsNotice;
+  String? _discoveryError;
   late double _activeDeliveryLat;
   late double _activeDeliveryLng;
+  late String _deliveryAreaTitle;
+  late String _deliveryCityLabel;
   Map<String, dynamic>? _serverEstimate;
   bool _isEstimating = false;
   String? _checkoutError;
@@ -123,8 +135,12 @@ class _FoodsViewState extends State<FoodsView> {
     }
   }
 
-  List<Restaurant> get _effectiveRestaurants =>
-      _discoveredRestaurants ?? widget.restaurants;
+  List<Restaurant> get _effectiveRestaurants {
+    if (widget.apiClient != null) {
+      return _discoveredRestaurants ?? const <Restaurant>[];
+    }
+    return widget.restaurants.where((r) => r.approvalStatus == 'approved').toList();
+  }
 
   List<String> get _popularDishes {
     final openIds = _effectiveRestaurants
@@ -140,6 +156,18 @@ class _FoodsViewState extends State<FoodsView> {
         .toList();
   }
 
+  void _syncLocationLabelsFrom(SriLankaLocation loc) {
+    _activeDeliveryLat = loc.lat;
+    _activeDeliveryLng = loc.lng;
+    _deliveryAreaTitle = loc.name.split('·').first.trim();
+    _deliveryCityLabel = cleanDisplayCityName(
+      loc.city,
+      fallbackArea: loc.area,
+      fallbackAddress: loc.address,
+      fallbackName: loc.name,
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -148,16 +176,37 @@ class _FoodsViewState extends State<FoodsView> {
     _deliveryAddressController =
         TextEditingController(text: widget.currentLocation.address);
     _phoneController = TextEditingController(text: widget.profile.phone);
-    _activeDeliveryLat = widget.currentLocation.lat;
-    _activeDeliveryLng = widget.currentLocation.lng;
+    _hasManualDeliveryLocation = widget.isManualLocation;
+    _syncLocationLabelsFrom(widget.currentLocation);
     if (widget.apiClient != null) {
-      unawaited(_discoverNearbyRestaurants(acquireGps: true));
+      _isDiscoveringRestaurants = true;
+      unawaited(
+        _discoverNearbyRestaurants(acquireGps: !widget.isManualLocation),
+      );
     }
   }
 
   @override
   void didUpdateWidget(covariant FoodsView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final locationChanged =
+        widget.currentLocation.id != oldWidget.currentLocation.id ||
+        (widget.currentLocation.lat - oldWidget.currentLocation.lat).abs() >
+            0.0002 ||
+        (widget.currentLocation.lng - oldWidget.currentLocation.lng).abs() >
+            0.0002;
+    if (locationChanged && !_hasManualDeliveryLocation) {
+      setState(() {
+        _syncLocationLabelsFrom(widget.currentLocation);
+        _deliveryAddressController.text = widget.currentLocation.address;
+        _hasManualDeliveryLocation = widget.isManualLocation;
+        _gpsNotice = null;
+      });
+      if (widget.apiClient != null) {
+        unawaited(_discoverNearbyRestaurants(acquireGps: false));
+      }
+      unawaited(_refreshEstimate());
+    }
     if (widget.restaurants != oldWidget.restaurants &&
         _discoveredRestaurants != null) {
       final latestById = {for (final r in widget.restaurants) r.id: r};
@@ -179,6 +228,8 @@ class _FoodsViewState extends State<FoodsView> {
           distanceKm: d.distanceKm,
           isOpen: fresh.isOpen,
           storeStatus: fresh.storeStatus,
+          effectiveStatus: fresh.effectiveStatus,
+          statusReason: fresh.statusReason,
           approvalStatus: fresh.approvalStatus,
           deliveryRadiusKm: fresh.deliveryRadiusKm,
           minOrderLKR: fresh.minOrderLKR,
@@ -191,6 +242,9 @@ class _FoodsViewState extends State<FoodsView> {
         );
       }).toList();
       _discoveredRestaurants = merged;
+      if (widget.apiClient != null) {
+        unawaited(_discoverNearbyRestaurants(acquireGps: false));
+      }
     }
   }
 
@@ -207,31 +261,48 @@ class _FoodsViewState extends State<FoodsView> {
     }
   }
 
-  Future<void> _discoverNearbyRestaurants({bool acquireGps = false}) async {
+  Future<void> _discoverNearbyRestaurants({
+    bool acquireGps = false,
+    bool forceGpsOverride = false,
+  }) async {
     final api = widget.apiClient;
     if (api == null) return;
     if (mounted) {
       setState(() {
-        _isDiscoveringRestaurants = true;
+        _isDiscoveringRestaurants = _discoveredRestaurants == null || forceGpsOverride;
+        _discoveryError = null;
       });
     }
     try {
-      if (acquireGps && widget.locationService != null) {
+      final shouldAcquire =
+          acquireGps &&
+          widget.locationService != null &&
+          (!_hasManualDeliveryLocation || forceGpsOverride);
+      if (shouldAcquire) {
         final fixRes = await widget.locationService!.getCurrentFixDetailed();
-        if (fixRes.fix != null) {
+        if (fixRes.fix != null &&
+            (forceGpsOverride || fixRes.fix!.accuracyM <= 2500)) {
           _activeDeliveryLat = fixRes.fix!.lat;
           _activeDeliveryLng = fixRes.fix!.lng;
           _gpsNotice = null;
+          if (forceGpsOverride) {
+            _hasManualDeliveryLocation = false;
+          }
           try {
-            final rev = await api.reverseGeocode(fixRes.fix!.lat, fixRes.fix!.lng);
-            if (_deliveryAddressController.text.trim().isEmpty ||
-                _deliveryAddressController.text == widget.currentLocation.address) {
-              _deliveryAddressController.text = rev.address;
-            }
+            final rev =
+                await api.reverseGeocode(fixRes.fix!.lat, fixRes.fix!.lng);
+            _deliveryAreaTitle = rev.name.split('·').first.trim();
+            _deliveryCityLabel = cleanDisplayCityName(
+              rev.city,
+              fallbackArea: rev.area,
+              fallbackAddress: rev.address,
+              fallbackName: rev.name,
+            );
+            _deliveryAddressController.text = rev.address;
           } catch (_) {}
         } else if (fixRes.errorMessage != null) {
           _gpsNotice =
-              'GPS unavailable (${fixRes.errorMessage}). Showing saved area results or pick a saved address.';
+              'GPS unavailable (${fixRes.errorMessage}). Select your delivery area below.';
         }
       }
       final list = await api.fetchDiscoverableRestaurants(
@@ -244,11 +315,19 @@ class _FoodsViewState extends State<FoodsView> {
       setState(() {
         _discoveredRestaurants = list;
         _isDiscoveringRestaurants = false;
+        _discoveryError = null;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _isDiscoveringRestaurants = false;
+        _discoveryError =
+            'Could not refresh live kitchens. Showing saved area results.';
+        _discoveredRestaurants ??= filterRestaurantsByLocationCoverage(
+          widget.restaurants,
+          _activeDeliveryLat,
+          _activeDeliveryLng,
+        );
       });
     }
   }
@@ -505,7 +584,21 @@ class _FoodsViewState extends State<FoodsView> {
 
   Future<void> _openDeliveryLocationSearchModal() async {
     final searchCtrl = TextEditingController();
-    List<SriLankaLocation> suggestions = [];
+    final initialSaved = [
+      for (final sa in widget.profile.savedAddresses)
+        if (sa.lat != null && sa.lng != null)
+          SriLankaLocation(
+            id: 'saved-${sa.id}',
+            name: '${sa.label} · ${sa.addressLine}',
+            area: sa.city,
+            city: cleanDisplayCityName(sa.city),
+            address: sa.addressLine,
+            lat: sa.lat!,
+            lng: sa.lng!,
+          ),
+      ...widget.locations,
+    ];
+    List<SriLankaLocation> suggestions = List<SriLankaLocation>.from(initialSaved);
     bool searching = false;
     Timer? debounce;
 
@@ -520,7 +613,7 @@ class _FoodsViewState extends State<FoodsView> {
             final q = raw.trim();
             if (q.isEmpty) {
               setModalState(() {
-                suggestions = [];
+                suggestions = List<SriLankaLocation>.from(initialSaved);
                 searching = false;
               });
               return;
@@ -535,7 +628,16 @@ class _FoodsViewState extends State<FoodsView> {
                     searching = false;
                   });
                 } else {
-                  setModalState(() => searching = false);
+                  final lower = q.toLowerCase();
+                  setModalState(() {
+                    suggestions = initialSaved
+                        .where((l) =>
+                            l.name.toLowerCase().contains(lower) ||
+                            l.city.toLowerCase().contains(lower) ||
+                            l.address.toLowerCase().contains(lower))
+                        .toList();
+                    searching = false;
+                  });
                 }
               } catch (_) {
                 setModalState(() => searching = false);
@@ -662,12 +764,15 @@ class _FoodsViewState extends State<FoodsView> {
     searchCtrl.dispose();
     if (picked != null && mounted) {
       setState(() {
+        _hasManualDeliveryLocation = true;
+        _gpsNotice = null;
+        _syncLocationLabelsFrom(picked);
         _deliveryAddressController.text =
-            '${picked.name}, ${picked.address}, ${picked.city}';
-        _activeDeliveryLat = picked.lat;
-        _activeDeliveryLng = picked.lng;
+            '${picked.name}, ${picked.address}, $_deliveryCityLabel';
         _idempotencyKey = null;
       });
+      widget.onDeliveryLocationChanged?.call(picked);
+      unawaited(_discoverNearbyRestaurants(acquireGps: false));
       unawaited(_refreshEstimate());
     }
   }
@@ -706,7 +811,7 @@ class _FoodsViewState extends State<FoodsView> {
                   Color(0xFF0D4424),
                   Color(0xFF14532D),
                 ],
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -783,14 +888,82 @@ class _FoodsViewState extends State<FoodsView> {
                         ],
                       ),
 
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 4),
+
+                      // Compact Interactive Delivery Location Strip
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.location_on_rounded,
+                            size: 13,
+                            color: AppTheme.foodYellow,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: InkWell(
+                              onTap: _openDeliveryLocationSearchModal,
+                              child: Text(
+                                '${_hasManualDeliveryLocation ? "Manual" : "Delivering to"}: $_deliveryAreaTitle · $_deliveryCityLabel',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                          InkWell(
+                            onTap: _openDeliveryLocationSearchModal,
+                            borderRadius: BorderRadius.circular(8),
+                            child: const Padding(
+                              padding: EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 1),
+                              child: Text(
+                                'Change',
+                                style: TextStyle(
+                                  color: AppTheme.foodYellow,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (widget.apiClient != null)
+                            InkWell(
+                              onTap: () {
+                                if (widget.onDetectLiveGps != null) {
+                                  unawaited(widget.onDetectLiveGps!());
+                                }
+                                unawaited(
+                                  _discoverNearbyRestaurants(
+                                    acquireGps: true,
+                                    forceGpsOverride: true,
+                                  ),
+                                );
+                              },
+                              borderRadius: BorderRadius.circular(8),
+                              child: const Padding(
+                                padding: EdgeInsets.all(2),
+                                child: Icon(
+                                  Icons.my_location_rounded,
+                                  size: 14,
+                                  color: Color(0xFFA7F3D0),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+
+                      const SizedBox(height: 4),
 
                       // Dish search input
                       Container(
-                        height: 40,
+                        height: 36,
                         decoration: BoxDecoration(
                           color: Colors.white,
-                          borderRadius: BorderRadius.circular(20),
+                          borderRadius: BorderRadius.circular(18),
                         ),
                         child: TextField(
                           controller: _searchController,
@@ -827,16 +1000,16 @@ class _FoodsViewState extends State<FoodsView> {
                                 : null,
                             border: InputBorder.none,
                             contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 10),
+                                horizontal: 14, vertical: 8),
                           ),
                         ),
                       ),
 
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
 
                       // Popular dish filter chips
                       SizedBox(
-                        height: 28,
+                        height: 26,
                         child: ListView.separated(
                           scrollDirection: Axis.horizontal,
                           itemCount: _popularDishes.length,
@@ -898,18 +1071,20 @@ class _FoodsViewState extends State<FoodsView> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       // Sort bar
-                      if (_gpsNotice != null || _isDiscoveringRestaurants) ...[
+                      if (_gpsNotice != null ||
+                          _discoveryError != null ||
+                          _isDiscoveringRestaurants) ...[
                         Container(
                           margin: const EdgeInsets.only(bottom: 10),
                           padding: const EdgeInsets.symmetric(
                               horizontal: 12, vertical: 8),
                           decoration: BoxDecoration(
-                            color: _gpsNotice != null
+                            color: (_gpsNotice != null || _discoveryError != null)
                                 ? const Color(0xFFFFFBEB)
                                 : const Color(0xFFECFDF5),
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(
-                              color: _gpsNotice != null
+                              color: (_gpsNotice != null || _discoveryError != null)
                                   ? const Color(0xFFFDE68A)
                                   : const Color(0xFFA7F3D0),
                             ),
@@ -917,11 +1092,11 @@ class _FoodsViewState extends State<FoodsView> {
                           child: Row(
                             children: [
                               Icon(
-                                _gpsNotice != null
+                                (_gpsNotice != null || _discoveryError != null)
                                     ? Icons.location_off_outlined
                                     : Icons.gps_fixed,
                                 size: 14,
-                                color: _gpsNotice != null
+                                color: (_gpsNotice != null || _discoveryError != null)
                                     ? const Color(0xFFB45309)
                                     : AppTheme.foodGreen,
                               ),
@@ -929,8 +1104,8 @@ class _FoodsViewState extends State<FoodsView> {
                               Expanded(
                                 child: Text(
                                   _isDiscoveringRestaurants
-                                      ? 'Finding open kitchens delivering to your GPS location...'
-                                      : _gpsNotice!,
+                                      ? 'Checking delivery coverage & kitchen status near $_deliveryCityLabel...'
+                                      : (_gpsNotice ?? _discoveryError!),
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
@@ -939,16 +1114,37 @@ class _FoodsViewState extends State<FoodsView> {
                                 ),
                               ),
                               if (!_isDiscoveringRestaurants &&
-                                  widget.apiClient != null)
+                                  widget.apiClient != null) ...[
                                 TextButton(
-                                  onPressed: () => unawaited(
-                                    _discoverNearbyRestaurants(acquireGps: true),
+                                  onPressed: _openDeliveryLocationSearchModal,
+                                  style: TextButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                                    minimumSize: Size.zero,
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                   ),
                                   child: const Text(
-                                    'Retry GPS',
+                                    'Pick Area',
                                     style: TextStyle(fontSize: 11),
                                   ),
                                 ),
+                                TextButton(
+                                  onPressed: () => unawaited(
+                                    _discoverNearbyRestaurants(
+                                      acquireGps: _gpsNotice != null,
+                                      forceGpsOverride: _gpsNotice != null,
+                                    ),
+                                  ),
+                                  style: TextButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                                    minimumSize: Size.zero,
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  child: const Text(
+                                    'Retry',
+                                    style: TextStyle(fontSize: 11),
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -1039,15 +1235,105 @@ class _FoodsViewState extends State<FoodsView> {
                       const SizedBox(height: 14),
 
                       // Restaurants List
-                      if (matchedResults.isEmpty)
-                        const GlassCard(
-                          padding: EdgeInsets.all(24),
+                      if (_isDiscoveringRestaurants && matchedResults.isEmpty)
+                        Column(
+                          children: List.generate(
+                            3,
+                            (_) => Container(
+                              margin: const EdgeInsets.only(bottom: 12),
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: AppTheme.cardSurface(context),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                    color: AppTheme.subtleBorder(context)),
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 72,
+                                    height: 72,
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.softSurface(context),
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Container(
+                                          height: 14,
+                                          width: 150,
+                                          decoration: BoxDecoration(
+                                            color: AppTheme.softSurface(context),
+                                            borderRadius:
+                                                BorderRadius.circular(6),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Container(
+                                          height: 10,
+                                          width: 210,
+                                          decoration: BoxDecoration(
+                                            color: AppTheme.softSurface(context),
+                                            borderRadius:
+                                                BorderRadius.circular(6),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        )
+                      else if (matchedResults.isEmpty)
+                        GlassCard(
+                          padding: const EdgeInsets.all(22),
                           borderRadius: 20,
-                          child: Text(
-                            'No restaurants available right now. New restaurants registered in GO dUDe Partner appear here in real time.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                                fontSize: 12, color: AppTheme.slate500),
+                          child: Column(
+                            children: [
+                              const Icon(Icons.storefront_outlined,
+                                  size: 28, color: AppTheme.slate400),
+                              const SizedBox(height: 8),
+                              Text(
+                                _searchController.text.trim().isNotEmpty
+                                    ? 'No matching dishes or kitchens found near $_deliveryCityLabel for "${_searchController.text.trim()}".'
+                                    : 'No approved partner restaurants cover $_deliveryAreaTitle ($_deliveryCityLabel) right now.',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                    fontSize: 12, color: AppTheme.slate500),
+                              ),
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 8,
+                                children: [
+                                  if (_searchController.text.trim().isNotEmpty)
+                                    OutlinedButton(
+                                      onPressed: () => setState(
+                                        () => _searchController.clear(),
+                                      ),
+                                      child: const Text('Clear Search',
+                                          style: TextStyle(fontSize: 11.5)),
+                                    ),
+                                  ElevatedButton.icon(
+                                    onPressed: _openDeliveryLocationSearchModal,
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: AppTheme.foodGreen,
+                                      foregroundColor: Colors.white,
+                                    ),
+                                    icon: const Icon(Icons.edit_location_alt,
+                                        size: 14),
+                                    label: const Text('Change Delivery Area',
+                                        style: TextStyle(fontSize: 11.5)),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
                         )
                       else
@@ -1167,7 +1453,13 @@ class _FoodsViewState extends State<FoodsView> {
                                                       child: Text(
                                                         rest.isOpen
                                                             ? 'Open'
-                                                            : 'Closed',
+                                                            : (rest.effectiveStatus ==
+                                                                    'OUTSIDE_HOURS'
+                                                                ? 'Outside Hours'
+                                                                : (rest.effectiveStatus ==
+                                                                        'TEMPORARILY_UNAVAILABLE'
+                                                                    ? 'Paused'
+                                                                    : 'Closed')),
                                                         style: TextStyle(
                                                           fontSize: 9.5,
                                                           fontWeight:

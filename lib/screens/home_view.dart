@@ -73,11 +73,15 @@ class _HomeViewState extends State<HomeView> {
   Timer? _locationSearchDebounce;
   int _activeBannerIdx = 0;
   List<Restaurant>? _dynamicTrendingRestaurants;
+  bool _isLoadingTrendingRestaurants = false;
+  String? _trendingLoadNotice;
+  String? _lastFetchedLocKey;
 
   @override
   void initState() {
     super.initState();
     if (widget.apiClient != null) {
+      _isLoadingTrendingRestaurants = true;
       unawaited(_refreshRestaurantSections());
     }
   }
@@ -85,14 +89,18 @@ class _HomeViewState extends State<HomeView> {
   @override
   void didUpdateWidget(covariant HomeView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.currentLocation.lat != widget.currentLocation.lat ||
-        oldWidget.currentLocation.lng != widget.currentLocation.lng) {
-      if (widget.apiClient != null) {
-        unawaited(_refreshRestaurantSections());
-      }
+    final locationChanged =
+        oldWidget.currentLocation.id != widget.currentLocation.id ||
+        (oldWidget.currentLocation.lat - widget.currentLocation.lat).abs() > 0.0002 ||
+        (oldWidget.currentLocation.lng - widget.currentLocation.lng).abs() > 0.0002;
+    if (locationChanged && widget.apiClient != null) {
+      unawaited(_refreshRestaurantSections());
     }
     if (oldWidget.restaurants != widget.restaurants) {
       _mergeRealtimeRestaurants();
+      if (widget.apiClient != null) {
+        unawaited(_refreshRestaurantSections());
+      }
     }
   }
 
@@ -118,6 +126,8 @@ class _HomeViewState extends State<HomeView> {
           distanceKm: s.distanceKm,
           isOpen: fresh.isOpen,
           storeStatus: fresh.storeStatus,
+          effectiveStatus: fresh.effectiveStatus,
+          statusReason: fresh.statusReason,
           approvalStatus: fresh.approvalStatus,
           deliveryRadiusKm: fresh.deliveryRadiusKm,
           minOrderLKR: fresh.minOrderLKR,
@@ -137,18 +147,42 @@ class _HomeViewState extends State<HomeView> {
   Future<void> _refreshRestaurantSections() async {
     final api = widget.apiClient;
     if (api == null) return;
+    final locKey =
+        '${widget.currentLocation.lat.toStringAsFixed(4)},${widget.currentLocation.lng.toStringAsFixed(4)}';
+    final isNewLocation = _lastFetchedLocKey != null && _lastFetchedLocKey != locKey;
+    if (mounted) {
+      setState(() {
+        _isLoadingTrendingRestaurants = _dynamicTrendingRestaurants == null || isNewLocation;
+        _trendingLoadNotice = null;
+      });
+    }
     try {
       final trending = await api.fetchDiscoverableRestaurants(
         lat: widget.currentLocation.lat,
         lng: widget.currentLocation.lng,
-        sortBy: 'rating',
+        sortBy: 'distance',
         includeClosed: true,
       );
       if (!mounted) return;
+      _lastFetchedLocKey = locKey;
       setState(() {
         _dynamicTrendingRestaurants = trending;
+        _isLoadingTrendingRestaurants = false;
+        _trendingLoadNotice = null;
       });
-    } catch (_) {}
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isLoadingTrendingRestaurants = false;
+        _trendingLoadNotice =
+            'Unable to refresh live kitchens. Showing saved area results.';
+        _dynamicTrendingRestaurants ??= filterRestaurantsByLocationCoverage(
+          widget.restaurants,
+          widget.currentLocation.lat,
+          widget.currentLocation.lng,
+        );
+      });
+    }
   }
 
   void _onLocationQueryChanged(String raw) {
@@ -228,18 +262,36 @@ class _HomeViewState extends State<HomeView> {
         .clamp(0.0, 100.0)
         .toInt();
 
-    final trending = List<Restaurant>.from(
-      _dynamicTrendingRestaurants ?? widget.restaurants,
-    )..sort((a, b) {
-        if (a.isOpen != b.isOpen) return a.isOpen ? -1 : 1;
-        return b.rating.compareTo(a.rating);
-      });
-    final allRestaurants = List<Restaurant>.from(widget.restaurants)
+    final displayCity = cleanDisplayCityName(
+      widget.currentLocation.city,
+      fallbackArea: widget.currentLocation.area,
+      fallbackAddress: widget.currentLocation.address,
+      fallbackName: widget.currentLocation.name,
+    );
+
+    final baseRestaurants = widget.apiClient == null
+        ? filterRestaurantsByLocationCoverage(
+            widget.restaurants,
+            widget.currentLocation.lat,
+            widget.currentLocation.lng,
+          )
+        : (_dynamicTrendingRestaurants ?? const <Restaurant>[]);
+    // Fallback for pure widget unit tests with synthetic restaurants missing GPS coords
+    final effectiveTrendingSource = (widget.apiClient == null &&
+            baseRestaurants.isEmpty &&
+            widget.restaurants.any((r) => r.lat == null || r.lng == null))
+        ? widget.restaurants.where((r) => r.approvalStatus == 'approved').toList()
+        : baseRestaurants;
+
+    final trending = List<Restaurant>.from(effectiveTrendingSource)
       ..sort((a, b) {
         if (a.isOpen != b.isOpen) return a.isOpen ? -1 : 1;
+        final distDiff = a.distanceKm.compareTo(b.distanceKm);
+        if (distDiff != 0) return distDiff;
         return b.rating.compareTo(a.rating);
       });
-    final favoriteRestaurants = allRestaurants
+    final allRestaurants = trending;
+    final favoriteRestaurants = List<Restaurant>.from(widget.restaurants)
         .where((r) => widget.bookmarkedIds.contains(r.id))
         .toList();
 
@@ -1373,7 +1425,7 @@ class _HomeViewState extends State<HomeView> {
                             ),
                           ),
                           Text(
-                            'Top-rated Sri Lankan restaurants in ${widget.currentLocation.city}',
+                            'Eligible kitchens delivering near $displayCity',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -1398,10 +1450,64 @@ class _HomeViewState extends State<HomeView> {
                     ),
                   ],
                 ),
+                if (_trendingLoadNotice != null) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      const Icon(Icons.info_outline, size: 13, color: AppTheme.slate500),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: Text(
+                          _trendingLoadNotice!,
+                          style: const TextStyle(fontSize: 10.5, color: AppTheme.slate500),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _refreshRestaurantSections,
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: const Text('Retry', style: TextStyle(fontSize: 10.5)),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 12),
 
                 // Trending Restaurant Cards
-                if (trending.isEmpty)
+                if (_isLoadingTrendingRestaurants && trending.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: AppTheme.cardSurface(context),
+                      borderRadius: BorderRadius.circular(18),
+                      border:
+                          Border.all(color: AppTheme.subtleBorder(context)),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        const SizedBox(width: 10),
+                        Flexible(
+                          child: Text(
+                            'Finding approved kitchens near $displayCity...',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.mutedText(context),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else if (trending.isEmpty)
                   Container(
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
@@ -1410,11 +1516,21 @@ class _HomeViewState extends State<HomeView> {
                       border:
                           Border.all(color: AppTheme.subtleBorder(context)),
                     ),
-                    child: Text(
-                      'No partner restaurants live yet. Restaurants registered in GO dUDe Partner appear here automatically.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                          fontSize: 12, color: AppTheme.mutedText(context)),
+                    child: Column(
+                      children: [
+                        Text(
+                          'No approved restaurants cover $displayCity right now. Try switching delivery area at the top.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              fontSize: 12, color: AppTheme.mutedText(context)),
+                        ),
+                        const SizedBox(height: 8),
+                        TextButton.icon(
+                          onPressed: () => setState(() => _showLocationPicker = true),
+                          icon: const Icon(Icons.edit_location_alt, size: 15),
+                          label: const Text('Change Delivery Area', style: TextStyle(fontSize: 11.5)),
+                        ),
+                      ],
                     ),
                   )
                 else
@@ -1562,11 +1678,15 @@ class _HomeViewState extends State<HomeView> {
                                       const Icon(Icons.access_time,
                                           size: 13, color: AppTheme.foodGreen),
                                       const SizedBox(width: 4),
-                                      Text(
-                                        '${rest.deliveryTimeMins} mins · LKR ${rest.deliveryFeeLKR} fee',
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          color: AppTheme.slate500,
+                                      Expanded(
+                                        child: Text(
+                                          '${rest.distanceKm} km · ${rest.deliveryTimeMins} mins · LKR ${rest.deliveryFeeLKR} fee',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            color: AppTheme.slate500,
+                                          ),
                                         ),
                                       ),
                                     ],

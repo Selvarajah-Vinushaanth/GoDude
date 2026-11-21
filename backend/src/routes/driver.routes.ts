@@ -278,7 +278,12 @@ driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
                                    COALESCE($3::double precision, current_lat)
                                  ), 4326)::geography
                                  ELSE current_geom END,
-             last_location_at = CASE WHEN $3 IS NOT NULL AND $4 IS NOT NULL THEN NOW() ELSE last_location_at END,
+             last_location_at = CASE
+               WHEN ($3 IS NOT NULL AND $4 IS NOT NULL)
+                 OR ($2 = TRUE AND current_lat IS NOT NULL AND current_lng IS NOT NULL)
+               THEN NOW()
+               ELSE last_location_at
+             END,
              updated_at = NOW()
          WHERE id = $1`,
         [
@@ -500,10 +505,37 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
       driverState: driver.driver_state,
       isVerified: Boolean(driver.is_verified),
       vehicleApproved: Boolean(driver.vehicle_approved),
+      isLocationFresh: Boolean(driver.is_location_fresh),
       activeBookingId: null,
       activeServiceType: null,
     });
     return;
+  }
+
+  // Optional keepalive coordinates sent during request polling recover drivers if Socket.IO dropped
+  const qLat = req.query.lat !== undefined ? Number(req.query.lat) : NaN;
+  const qLng = req.query.lng !== undefined ? Number(req.query.lng) : NaN;
+  if (
+    driver.is_online &&
+    Number.isFinite(qLat) &&
+    Number.isFinite(qLng) &&
+    isValidGpsCoordinates(qLat, qLng)
+  ) {
+    await updateDriverGeoLocation({
+      driverId: driver.id,
+      vehicleType: driver.vehicle_type,
+      lat: qLat,
+      lng: qLng,
+      heading: 0,
+      speedKmh: 0,
+      isOnline: driver.is_online,
+      isAvailable: driver.is_available,
+      driverState: driver.driver_state as UnifiedDriverState,
+      activeBookingId: driver.active_booking_id,
+    }).catch(() => {});
+    driver.current_lat = qLat;
+    driver.current_lng = qLng;
+    driver.is_location_fresh = true;
   }
 
   // If this driver is AVAILABLE with valid fresh GPS and a compatible unassigned Searching booking currently has 0 active offers,
@@ -639,6 +671,7 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
     offers,
     activeTrip,
     driverState: driver.driver_state,
+    isLocationFresh: Boolean(driver.is_location_fresh),
     activeBookingId: driver.active_booking_id,
     activeServiceType: driver.active_service_type,
   });

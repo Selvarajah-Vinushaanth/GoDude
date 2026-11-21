@@ -169,6 +169,20 @@ export function getRestaurantEffectiveStatus(
     };
   }
 
+  const hours = r.operating_hours;
+  const hasRestrictedHours =
+    Boolean(hours && hours.open && hours.close) &&
+    (hours!.open !== '00:00' ||
+      hours!.close !== '23:59' ||
+      (Array.isArray(hours!.days) && hours!.days.length > 0 && hours!.days.length < 7));
+  if (hasRestrictedHours && !isRestaurantWithinOperatingHours(hours, now)) {
+    return {
+      effectiveStatus: 'OUTSIDE_HOURS',
+      isOrderable: false,
+      reason: `Outside operating hours (${hours!.open}–${hours!.close}).`,
+    };
+  }
+
   return { effectiveStatus: 'OPEN', isOrderable: true };
 }
 
@@ -198,6 +212,7 @@ export function mapRestaurantForApi(
     isOpen: statusInfo.isOrderable,
     storeStatus: r.store_status ?? (r.is_open ? 'OPEN' : 'CLOSED'),
     effectiveStatus: statusInfo.effectiveStatus,
+    statusReason: statusInfo.reason ?? null,
     approvalStatus: r.approval_status ?? 'approved',
     deliveryRadiusKm: Number(r.delivery_radius_km ?? 10),
     minOrderLKR: Number(r.min_order_lkr ?? 0),

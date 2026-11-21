@@ -11,6 +11,8 @@ import {
 import { mapRestaurantForApi, RestaurantRow } from '../services/food.service.js';
 import {
   assertValidGpsCoordinates,
+  geocodeSriLankaAddress,
+  normalizeSriLankaCityLabel,
   reverseGeocodeSriLanka,
 } from '../services/geo.service.js';
 import { notifyUser } from '../services/notification.service.js';
@@ -134,18 +136,29 @@ merchantRouter.post('/restaurant', async (req: AuthenticatedRequest, res) => {
       if (!data.name || !resolvedAddress || resolvedAddress.length < 2) {
         throw new Error('Restaurant name and address are required.');
       }
-      const city = resolvedCity || 'Colombo';
+      let city = normalizeSriLankaCityLabel(resolvedCity, null, resolvedAddress);
 
-      let restLat = resolvedLat ?? 6.9147;
-      let restLng = resolvedLng ?? 79.8501;
-      if (resolvedLat === undefined || resolvedLng === undefined) {
-        const cityCoords = await client.query<{ lat: number; lng: number }>(
-          'SELECT lat, lng FROM locations_catalog WHERE LOWER(city) = LOWER($1) OR LOWER(name) LIKE LOWER($2) LIMIT 1',
-          [city, `%${city}%`]
-        );
-        if (cityCoords.rows[0]) {
-          restLat = Number(cityCoords.rows[0].lat);
-          restLng = Number(cityCoords.rows[0].lng);
+      let restLat = resolvedLat;
+      let restLng = resolvedLng;
+      if (restLat === undefined || restLng === undefined) {
+        const geocoded = await geocodeSriLankaAddress(resolvedAddress, resolvedCity);
+        if (geocoded) {
+          restLat = geocoded.lat;
+          restLng = geocoded.lng;
+          if (!resolvedCity) city = geocoded.city;
+        } else {
+          const cityCoords = await client.query<{ lat: number; lng: number; city: string }>(
+            'SELECT lat, lng, city FROM locations_catalog WHERE LOWER(city) = LOWER($1) OR LOWER(name) LIKE LOWER($2) LIMIT 1',
+            [city, `%${city}%`]
+          );
+          if (cityCoords.rows[0]) {
+            restLat = Number(cityCoords.rows[0].lat);
+            restLng = Number(cityCoords.rows[0].lng);
+            city = cityCoords.rows[0].city;
+          } else {
+            restLat = 6.9147;
+            restLng = 79.8501;
+          }
         }
       }
 
@@ -246,6 +259,42 @@ merchantRouter.patch('/restaurant', async (req: AuthenticatedRequest, res) => {
       nextStoreStatus = nextIsOpen ? 'OPEN' : 'CLOSED';
     }
 
+    let resolvedPatchLat: number | null = data.lat ?? null;
+    let resolvedPatchLng: number | null = data.lng ?? null;
+    let resolvedPatchCity: string | null = data.city
+      ? normalizeSriLankaCityLabel(data.city, null, data.address)
+      : null;
+
+    if (
+      resolvedPatchLat === null &&
+      resolvedPatchLng === null &&
+      (data.address !== undefined || data.city !== undefined)
+    ) {
+      const existing = await query<{ address: string; city: string }>(
+        'SELECT address, city FROM restaurants WHERE owner_user_id = $1 LIMIT 1',
+        [req.user!.sub]
+      );
+      if (existing.rows[0]) {
+        const targetAddress = data.address?.trim() || existing.rows[0].address;
+        const targetCity = resolvedPatchCity || existing.rows[0].city;
+        const geocoded = await geocodeSriLankaAddress(targetAddress, targetCity);
+        if (geocoded) {
+          resolvedPatchLat = geocoded.lat;
+          resolvedPatchLng = geocoded.lng;
+          if (!resolvedPatchCity) {
+            resolvedPatchCity = geocoded.city;
+          }
+        }
+      }
+    } else if (resolvedPatchLat !== null && resolvedPatchLng !== null && !resolvedPatchCity) {
+      const rev = await reverseGeocodeSriLanka(resolvedPatchLat, resolvedPatchLng).catch(
+        () => null
+      );
+      if (rev) {
+        resolvedPatchCity = rev.city;
+      }
+    }
+
     const updated = await query<RestaurantRow>(
       `UPDATE restaurants
        SET is_open = COALESCE($2, is_open),
@@ -286,9 +335,9 @@ merchantRouter.patch('/restaurant', async (req: AuthenticatedRequest, res) => {
         data.featuredPromo === undefined ? null : data.featuredPromo,
         data.tagline ?? null,
         data.address ?? null,
-        data.city ?? null,
-        data.lat ?? null,
-        data.lng ?? null,
+        resolvedPatchCity,
+        resolvedPatchLat,
+        resolvedPatchLng,
         data.operatingHours ? JSON.stringify(data.operatingHours) : null,
       ]
     );

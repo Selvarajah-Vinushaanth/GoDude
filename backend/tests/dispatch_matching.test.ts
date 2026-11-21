@@ -837,3 +837,29 @@ test('Scenario 19 & 20: Idempotent ride creation (idempotencyKey) & idempotent d
   assert.equal(acc2.status, 200);
   assert.equal((acc2.json.booking as { status: string }).status, 'Rider Assigned');
 });
+
+test('Scenario 12: Online driver polling /requests keepalive & availability toggle keeps GPS fresh in dispatch pool', async () => {
+  const drv = await createOnlineDriver({
+    name: 'Keepalive Driver',
+    vehicleType: 'car',
+    lat: 9.6615,
+    lng: 80.0255,
+  });
+
+  // Simulate transient stale timestamp then polling /requests with valid GPS keepalive
+  await query(
+    `UPDATE drivers SET last_location_at = NOW() - INTERVAL '10 minutes' WHERE id = $1`,
+    [drv.driverId]
+  );
+
+  const reqStale = await api('/api/driver/requests', { token: drv.token });
+  assert.equal(reqStale.status, 200);
+  assert.equal(reqStale.json.isLocationFresh, false);
+
+  const reqKeepalive = await api(
+    '/api/driver/requests?lat=9.6615&lng=80.0255',
+    { token: drv.token }
+  );
+  assert.equal(reqKeepalive.status, 200);
+  assert.equal(reqKeepalive.json.isLocationFresh, true);
+});

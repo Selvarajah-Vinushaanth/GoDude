@@ -377,6 +377,8 @@ class Restaurant {
   final double distanceKm;
   final bool isOpen;
   final String storeStatus;
+  final String effectiveStatus;
+  final String? statusReason;
   final String approvalStatus;
   final double deliveryRadiusKm;
   final int minOrderLKR;
@@ -403,6 +405,8 @@ class Restaurant {
     required this.distanceKm,
     required this.isOpen,
     this.storeStatus = 'OPEN',
+    this.effectiveStatus = 'OPEN',
+    this.statusReason,
     this.approvalStatus = 'approved',
     this.deliveryRadiusKm = 10.0,
     this.minOrderLKR = 0,
@@ -430,6 +434,8 @@ class Restaurant {
         'distanceKm': distanceKm,
         'isOpen': isOpen,
         'storeStatus': storeStatus,
+        'effectiveStatus': effectiveStatus,
+        'statusReason': statusReason,
         'approvalStatus': approvalStatus,
         'deliveryRadiusKm': deliveryRadiusKm,
         'minOrderLKR': minOrderLKR,
@@ -457,6 +463,9 @@ class Restaurant {
         distanceKm: (json['distanceKm'] as num).toDouble(),
         isOpen: json['isOpen'] as bool? ?? true,
         storeStatus: json['storeStatus'] as String? ?? 'OPEN',
+        effectiveStatus: json['effectiveStatus'] as String? ??
+            ((json['isOpen'] as bool? ?? true) ? 'OPEN' : 'CLOSED'),
+        statusReason: json['statusReason'] as String?,
         approvalStatus: json['approvalStatus'] as String? ?? 'approved',
         deliveryRadiusKm:
             (json['deliveryRadiusKm'] as num?)?.toDouble() ?? 10.0,

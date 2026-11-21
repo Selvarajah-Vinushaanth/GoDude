@@ -21,6 +21,7 @@ import 'package:godude_app/services/location_service.dart';
 import 'package:godude_app/services/socket_service.dart';
 import 'package:godude_app/types/godude.dart';
 import 'package:godude_app/theme/app_theme.dart';
+import 'package:godude_app/utils/calculations.dart';
 import 'package:godude_app/components/glass_ui.dart';
 import 'package:godude_app/components/visual_assets.dart';
 
@@ -148,6 +149,21 @@ class _FakeApiClient extends ApiClient {
         offers: _testOffers,
         membershipPlans: _testPlans,
       );
+
+  @override
+  Future<List<Restaurant>> fetchDiscoverableRestaurants({
+    double? lat,
+    double? lng,
+    String? sortBy,
+    bool includeClosed = false,
+  }) async {
+    final approved = restaurants.where((r) => r.approvalStatus == 'approved');
+    final filtered = approved.where((r) => includeClosed || r.isOpen);
+    if (lat == null || lng == null || filtered.any((r) => r.lat == null || r.lng == null)) {
+      return filtered.toList();
+    }
+    return filterRestaurantsByLocationCoverage(filtered.toList(), lat, lng);
+  }
 
   @override
   Future<SriLankaLocation> reverseGeocode(double lat, double lng) async {
@@ -519,7 +535,11 @@ class _FakeApiClient extends ApiClient {
       );
 
   @override
-  Future<Map<String, dynamic>> fetchDriverRequests() async => {'offers': []};
+  Future<Map<String, dynamic>> fetchDriverRequests({
+    double? lat,
+    double? lng,
+  }) async =>
+      {'offers': []};
 }
 
 void main() {
@@ -3057,6 +3077,265 @@ void main() {
     expect(find.text('Retry GPS'), findsOneWidget);
     expect(find.textContaining('Location permission denied'), findsOneWidget);
   });
+
+  test('cleanDisplayCityName normalizes CO5, slash, and postal codes', () {
+    expect(
+      cleanDisplayCityName('CO5', fallbackArea: 'Colombo 05'),
+      equals('Colombo'),
+    );
+    expect(
+      cleanDisplayCityName('/', fallbackAddress: '8/5, Colombo 00900'),
+      equals('Colombo'),
+    );
+    expect(
+      cleanDisplayCityName('40000', fallbackArea: 'Jaffna Central'),
+      equals('Jaffna Central'),
+    );
+    expect(
+      cleanDisplayCityName('', fallbackAddress: 'M2RF+X8C, Jaffna, Sri Lanka'),
+      equals('Jaffna'),
+    );
+  });
+
+  testWidgets(
+      'HomeView Trending Near You sanitizes CO5 city and respects location-filtered kitchens without flashing out-of-area restaurants',
+      (WidgetTester tester) async {
+    final jaffnaKitchen = Restaurant(
+      id: 'rest-jaffna-1',
+      name: 'Nallur Spicy Curry',
+      tagline: 'Jaffna Authentic',
+      city: 'Jaffna',
+      address: '12 Kovil Rd, Jaffna',
+      lat: 9.6742,
+      lng: 80.0294,
+      rating: 4.9,
+      reviewCount: 40,
+      deliveryTimeMins: 25,
+      deliveryFeeLKR: 150,
+      distanceKm: 1.4,
+      isOpen: true,
+      cuisineTags: const ['Sri Lankan'],
+      bannerColor: '#15803D',
+      illustrationType: 'kottu',
+    );
+    final colomboKitchen = Restaurant(
+      id: 'rest-colombo-1',
+      name: 'Galle Face Grill',
+      tagline: 'Colombo Seafood',
+      city: 'Colombo',
+      address: 'Galle Rd, Colombo 05',
+      lat: 6.8923,
+      lng: 79.8770,
+      rating: 4.8,
+      reviewCount: 25,
+      deliveryTimeMins: 22,
+      deliveryFeeLKR: 180,
+      distanceKm: 0.9,
+      isOpen: true,
+      cuisineTags: const ['Sri Lankan'],
+      bannerColor: '#0284C7',
+      illustrationType: 'biriyani',
+    );
+
+    final co5Location = const SriLankaLocation(
+      id: 'gplace-co5',
+      name: 'Havelock Town',
+      area: 'CO5',
+      city: 'CO5',
+      address: '51 Park Rd, CO5, Sri Lanka',
+      lat: 6.8923,
+      lng: 79.8770,
+    );
+
+    final completer = Completer<List<Restaurant>>();
+    final api = _DiscoveryFakeApiClient(completer: completer);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HomeView(
+            currentLocation: co5Location,
+            locations: [co5Location],
+            apiClient: api,
+            onSelectLocation: (_) {},
+            restaurants: [jaffnaKitchen, colomboKitchen],
+            activeBookings: const [],
+            totalBalanceLKR: 0,
+            currentMonthSavedLKR: 0,
+            offers: const [],
+            bookmarkedIds: const [],
+            onToggleBookmark: (_) {},
+            onOpenService: (
+              _, {
+              foodQuery,
+              restaurantId,
+              pickDropMode,
+              isParcel,
+            }) {},
+            onNavigateTab: (_) {},
+            onApplyOfferCode: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // Never displays raw "CO5" and never flashes distant Jaffna kitchen before discovery resolves
+    expect(find.textContaining('CO5'), findsNothing);
+    expect(find.textContaining('Colombo'), findsWidgets);
+    expect(find.text('Nallur Spicy Curry'), findsNothing);
+    expect(find.textContaining('Finding approved kitchens'), findsOneWidget);
+
+    completer.complete([colomboKitchen]);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Galle Face Grill'), findsOneWidget);
+    expect(find.text('Nallur Spicy Curry'), findsNothing);
+    expect(find.text('See All (1)'), findsOneWidget);
+  });
+
+  testWidgets(
+      'FoodsView prevents unfiltered flash during discovery, preserves manual location, and keeps approved kitchens visible',
+      (WidgetTester tester) async {
+    final jaffnaKitchen = Restaurant(
+      id: 'rest-jaf',
+      name: 'Valampuri Kitchen',
+      tagline: 'Northern Spice',
+      city: 'Jaffna',
+      address: 'Jaffna Town',
+      lat: 9.6615,
+      lng: 80.0255,
+      rating: 4.8,
+      reviewCount: 15,
+      deliveryTimeMins: 25,
+      deliveryFeeLKR: 150,
+      distanceKm: 1.2,
+      isOpen: true,
+      cuisineTags: const ['Sri Lankan'],
+      bannerColor: '#15803D',
+      illustrationType: 'kottu',
+    );
+    final colomboKitchen = Restaurant(
+      id: 'rest-col',
+      name: 'Marine Drive Eats',
+      tagline: 'Colombo Coast',
+      city: 'Colombo',
+      address: 'Bambalapitiya, Colombo',
+      lat: 6.8935,
+      lng: 79.8552,
+      rating: 4.7,
+      reviewCount: 30,
+      deliveryTimeMins: 20,
+      deliveryFeeLKR: 160,
+      distanceKm: 0.8,
+      isOpen: true,
+      cuisineTags: const ['Seafood'],
+      bannerColor: '#0284C7',
+      illustrationType: 'biriyani',
+    );
+
+    final manualJaffnaLoc = const SriLankaLocation(
+      id: 'loc-jaffna',
+      name: 'Jaffna Town · Hospital St',
+      area: 'Jaffna Central',
+      city: 'Jaffna',
+      address: '128 Hospital Rd, Jaffna',
+      lat: 9.6615,
+      lng: 80.0255,
+    );
+
+    final completer = Completer<List<Restaurant>>();
+    final api = _DiscoveryFakeApiClient(completer: completer);
+    final gpsServiceInColombo = _FakeLocationService(
+      initialResult: const GpsFixResult(
+        fix: GpsFix(lat: 6.9147, lng: 79.8501, accuracyM: 8),
+        status: GpsFixStatus.ok,
+      ),
+    );
+    addTearDown(gpsServiceInColombo.disposeFake);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FoodsView(
+            restaurants: [colomboKitchen, jaffnaKitchen],
+            foodItems: const [],
+            cart: const [],
+            offers: const [],
+            currentLocation: manualJaffnaLoc,
+            locations: [manualJaffnaLoc],
+            isManualLocation: true,
+            profile: CustomerProfile(
+              accountId: 'GD-C-1',
+              fullName: 'Cust',
+              phone: '+94771112233',
+              email: 'c@godude.lk',
+              role: 'customer',
+              memberSince: '2026-11',
+              monthsActive: 1,
+              rating: 5.0,
+              selectedLocationId: manualJaffnaLoc.id,
+              savedAddresses: const [],
+              bankAccounts: const [],
+            ),
+            apiClient: api,
+            locationService: gpsServiceInColombo,
+            onAddToCart: (_) {},
+            onUpdateCartQuantity: (_, _) {},
+            onClearCart: () {},
+            onApplyOffer: (_) {},
+            onPlaceFoodOrder: ({
+              required restaurantId,
+              required deliveryAddress,
+              required paymentMethod,
+              required cartItems,
+              deliveryLat,
+              deliveryLng,
+              promoCode,
+              idempotencyKey,
+            }) =>
+                throw UnimplementedError(),
+            onBackHome: () {},
+            onGoToActivity: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // Must not flash out-of-range Colombo restaurant before discovery finishes
+    expect(find.textContaining('Marine Drive Eats'), findsNothing);
+    // Manual location coordinates (Jaffna ~9.66) must NOT be overwritten by Colombo GPS (~6.91)
+    expect(api.lastRequestedLat, closeTo(9.6615, 0.01));
+
+    completer.complete([jaffnaKitchen]);
+    await tester.pumpAndSettle();
+
+    // Approved eligible restaurant stays visible even if foodItems is empty (when not searching)
+    expect(find.textContaining('Valampuri Kitchen'), findsOneWidget);
+    expect(find.textContaining('Marine Drive Eats'), findsNothing);
+    expect(find.textContaining('Jaffna Town · Jaffna'), findsOneWidget);
+  });
+}
+
+class _DiscoveryFakeApiClient extends _FakeApiClient {
+  final Completer<List<Restaurant>> completer;
+  double? lastRequestedLat;
+  double? lastRequestedLng;
+
+  _DiscoveryFakeApiClient({required this.completer});
+
+  @override
+  Future<List<Restaurant>> fetchDiscoverableRestaurants({
+    double? lat,
+    double? lng,
+    String? sortBy,
+    bool includeClosed = false,
+  }) {
+    lastRequestedLat = lat;
+    lastRequestedLng = lng;
+    return completer.future;
+  }
 }
 
 class _FakeLocationService extends LocationService {
@@ -3166,7 +3445,11 @@ class _UberDriverFakeApiClient extends _FakeApiClient {
 
 class _WaitingTripFakeApiClient extends _FakeApiClient {
   @override
-  Future<Map<String, dynamic>> fetchDriverRequests() async => {
+  Future<Map<String, dynamic>> fetchDriverRequests({
+    double? lat,
+    double? lng,
+  }) async =>
+      {
         'offers': const [],
         'activeTrip': {
           'id': 'ride-wait-1',

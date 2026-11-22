@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../components/glass_ui.dart';
+
 import '../components/visual_assets.dart';
 import '../l10n/app_localizations.dart';
 import '../services/api_client.dart';
@@ -16,10 +19,7 @@ import '../utils/calculations.dart';
 class DriverBlueOnlineBanner extends StatelessWidget {
   final VoidCallback onReturnToDriving;
 
-  const DriverBlueOnlineBanner({
-    super.key,
-    required this.onReturnToDriving,
-  });
+  const DriverBlueOnlineBanner({super.key, required this.onReturnToDriving});
 
   @override
   Widget build(BuildContext context) {
@@ -54,8 +54,11 @@ class DriverBlueOnlineBanner extends StatelessWidget {
                   ),
                 ),
                 SizedBox(width: 4),
-                Icon(Icons.keyboard_arrow_down_rounded,
-                    color: Colors.white, size: 20),
+                Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: Colors.white,
+                  size: 20,
+                ),
               ],
             ),
           ),
@@ -111,11 +114,7 @@ class _DriverDiscoverViewState extends State<DriverDiscoverView> {
       final d = monday.add(Duration(days: i));
       final mm = d.month.toString().padLeft(2, '0');
       final dd = d.day.toString().padLeft(2, '0');
-      return (
-        dow: labels[i],
-        day: d.day,
-        dateKey: '${d.year}-$mm-$dd',
-      );
+      return (dow: labels[i], day: d.day, dateKey: '${d.year}-$mm-$dd');
     });
   }
 
@@ -166,7 +165,7 @@ class _DriverDiscoverViewState extends State<DriverDiscoverView> {
   Widget build(BuildContext context) {
     final weekDates = _buildWeekDates();
     return Material(
-      color: AppTheme.cardSurface(context),
+      color: Colors.transparent,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -288,161 +287,153 @@ class _DriverDiscoverViewState extends State<DriverDiscoverView> {
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
                 : _error != null
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(_error!, textAlign: TextAlign.center),
-                              const SizedBox(height: 10),
-                              OutlinedButton(
-                                onPressed: _load,
-                                child: const Text('Retry'),
-                              ),
-                            ],
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(_error!, textAlign: TextAlign.center),
+                          const SizedBox(height: 10),
+                          OutlinedButton(
+                            onPressed: _load,
+                            child: const Text('Retry'),
                           ),
-                        ),
-                      )
-                    : _items.isEmpty
-                        ? _buildEmptyState(context)
-                        : RefreshIndicator(
-                            onRefresh: _load,
-                            child: ListView.separated(
-                              padding:
-                                  const EdgeInsets.fromLTRB(16, 12, 16, 110),
-                              itemCount: _items.length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(height: 12),
-                              itemBuilder: (ctx, idx) {
-                                final item = _items[idx];
-                                final kind =
-                                    item['kind'] as String? ?? 'trend';
-                                final saved = item['saved'] as bool? ?? false;
-                                final key = item['key'] as String? ?? '$idx';
-                                return InkWell(
-                                  borderRadius: BorderRadius.circular(16),
-                                  onTap: kind == 'trend'
-                                      ? widget.onOpenEarningsTrends
-                                      : null,
-                                  child: Container(
-                                    padding: const EdgeInsets.all(16),
-                                    decoration: BoxDecoration(
-                                      color: AppTheme.softSurface(ctx),
-                                      borderRadius: BorderRadius.circular(16),
-                                      border: Border.all(
-                                        color: AppTheme.subtleBorder(ctx),
+                        ],
+                      ),
+                    ),
+                  )
+                : _items.isEmpty
+                ? _buildEmptyState(context)
+                : RefreshIndicator(
+                    onRefresh: _load,
+                    child: ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
+                      itemCount: _items.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 12),
+                      itemBuilder: (ctx, idx) {
+                        final item = _items[idx];
+                        final kind = item['kind'] as String? ?? 'trend';
+                        final saved = item['saved'] as bool? ?? false;
+                        final key = item['key'] as String? ?? '$idx';
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(16),
+                          onTap: kind == 'trend'
+                              ? widget.onOpenEarningsTrends
+                              : null,
+                          child: Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: AppTheme.softSurface(ctx),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: AppTheme.subtleBorder(ctx),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      kind == 'promotion'
+                                          ? Icons.local_offer_rounded
+                                          : Icons.bar_chart_rounded,
+                                      size: 16,
+                                      color: AppTheme.primaryBlue,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      item['categoryLabel'] as String? ??
+                                          'Opportunities',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppTheme.primaryBlue,
                                       ),
                                     ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Icon(
-                                              kind == 'promotion'
-                                                  ? Icons.local_offer_rounded
-                                                  : Icons.bar_chart_rounded,
-                                              size: 16,
-                                              color: AppTheme.primaryBlue,
-                                            ),
-                                            const SizedBox(width: 6),
-                                            Text(
-                                              item['categoryLabel']
-                                                      as String? ??
-                                                  'Opportunities',
-                                              style: const TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w800,
-                                                color: AppTheme.primaryBlue,
-                                              ),
-                                            ),
-                                            const Spacer(),
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                      horizontal: 8,
-                                                      vertical: 3),
-                                              decoration: BoxDecoration(
-                                                color: AppTheme.foodGreen
-                                                    .withValues(alpha: 0.14),
-                                                borderRadius:
-                                                    BorderRadius.circular(8),
-                                              ),
-                                              child: Text(
-                                                item['badge'] as String? ?? '',
-                                                style: const TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w800,
-                                                  color: AppTheme.foodGreen,
-                                                ),
-                                              ),
-                                            ),
-                                            IconButton(
-                                              visualDensity:
-                                                  VisualDensity.compact,
-                                              onPressed: () =>
-                                                  _toggleSave(key, idx),
-                                              icon: Icon(
-                                                saved
-                                                    ? Icons.bookmark_rounded
-                                                    : Icons
-                                                        .bookmark_outline_rounded,
-                                                size: 20,
-                                                color: saved
-                                                    ? AppTheme.primaryBlue
-                                                    : AppTheme.mutedText(ctx),
-                                              ),
-                                            ),
-                                          ],
+                                    const Spacer(),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.foodGreen.withValues(
+                                          alpha: 0.14,
                                         ),
-                                        const SizedBox(height: 6),
-                                        Text(
-                                          item['title'] as String? ?? '',
-                                          style: TextStyle(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w900,
-                                            color: AppTheme.primaryText(ctx),
-                                          ),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        item['badge'] as String? ?? '',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppTheme.foodGreen,
                                         ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          item['subtitle'] as String? ?? '',
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            height: 1.35,
-                                            color: AppTheme.secondaryText(ctx),
-                                          ),
-                                        ),
-                                        if (kind == 'trend') ...[
-                                          const SizedBox(height: 10),
-                                          Row(
-                                            children: const [
-                                              Text(
-                                                'View hourly earnings chart',
-                                                style: TextStyle(
-                                                  fontSize: 12.5,
-                                                  fontWeight: FontWeight.w800,
-                                                  color: AppTheme.primaryBlue,
-                                                ),
-                                              ),
-                                              SizedBox(width: 4),
-                                              Icon(
-                                                Icons.arrow_forward_rounded,
-                                                size: 15,
-                                                color: AppTheme.primaryBlue,
-                                              ),
-                                            ],
-                                          ),
-                                        ],
-                                      ],
+                                      ),
                                     ),
+                                    IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: () => _toggleSave(key, idx),
+                                      icon: Icon(
+                                        saved
+                                            ? Icons.bookmark_rounded
+                                            : Icons.bookmark_outline_rounded,
+                                        size: 20,
+                                        color: saved
+                                            ? AppTheme.primaryBlue
+                                            : AppTheme.mutedText(ctx),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  item['title'] as String? ?? '',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w900,
+                                    color: AppTheme.primaryText(ctx),
                                   ),
-                                );
-                              },
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  item['subtitle'] as String? ?? '',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    height: 1.35,
+                                    color: AppTheme.secondaryText(ctx),
+                                  ),
+                                ),
+                                if (kind == 'trend') ...[
+                                  const SizedBox(height: 10),
+                                  Row(
+                                    children: const [
+                                      Text(
+                                        'View hourly earnings chart',
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppTheme.primaryBlue,
+                                        ),
+                                      ),
+                                      SizedBox(width: 4),
+                                      Icon(
+                                        Icons.arrow_forward_rounded,
+                                        size: 15,
+                                        color: AppTheme.primaryBlue,
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ],
                             ),
                           ),
+                        );
+                      },
+                    ),
+                  ),
           ),
         ],
       ),
@@ -480,8 +471,10 @@ class _DriverDiscoverViewState extends State<DriverDiscoverView> {
                 },
                 style: OutlinedButton.styleFrom(
                   shape: const StadiumBorder(),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 22,
+                    vertical: 10,
+                  ),
                 ),
                 child: const Text(
                   'Clear filters',
@@ -574,8 +567,9 @@ class _DriverDiscoverViewState extends State<DriverDiscoverView> {
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
-                  color:
-                      selected ? Colors.white : AppTheme.primaryText(context),
+                  color: selected
+                      ? Colors.white
+                      : AppTheme.primaryText(context),
                 ),
               ),
             ],
@@ -665,13 +659,15 @@ class _DriverEarningsTrendsViewState extends State<DriverEarningsTrendsView> {
       },
     );
 
-    final topPeakRows = trends
-        .where((r) => ((r['tripsCount'] as num?)?.toInt() ?? 0) > 0)
-        .toList()
-      ..sort(
-        (a, b) => ((b['tripsCount'] as num?)?.toInt() ?? 0)
-            .compareTo((a['tripsCount'] as num?)?.toInt() ?? 0),
-      );
+    final topPeakRows =
+        trends
+            .where((r) => ((r['tripsCount'] as num?)?.toInt() ?? 0) > 0)
+            .toList()
+          ..sort(
+            (a, b) => ((b['tripsCount'] as num?)?.toInt() ?? 0).compareTo(
+              (a['tripsCount'] as num?)?.toInt() ?? 0,
+            ),
+          );
 
     return Scaffold(
       backgroundColor: AppTheme.cardSurface(context),
@@ -706,17 +702,17 @@ class _DriverEarningsTrendsViewState extends State<DriverEarningsTrendsView> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Material(
-                      color: Colors.white,
+                      color: AppTheme.cardSurface(context),
                       elevation: 4,
                       shape: const CircleBorder(),
                       child: IconButton(
                         onPressed: widget.onBack,
-                        icon: const Icon(Icons.arrow_back_rounded,
-                            color: AppTheme.slate900),
+                        icon: Icon(Icons.arrow_back_rounded,
+                            color: AppTheme.primaryText(context)),
                       ),
                     ),
                     Material(
-                      color: Colors.white,
+                      color: AppTheme.cardSurface(context),
                       elevation: 4,
                       shape: const StadiumBorder(),
                       child: InkWell(
@@ -724,7 +720,9 @@ class _DriverEarningsTrendsViewState extends State<DriverEarningsTrendsView> {
                         customBorder: const StadiumBorder(),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 9),
+                            horizontal: 14,
+                            vertical: 9,
+                          ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -733,15 +731,15 @@ class _DriverEarningsTrendsViewState extends State<DriverEarningsTrendsView> {
                                     ? Icons.map_outlined
                                     : Icons.bar_chart_rounded,
                                 size: 16,
-                                color: AppTheme.slate900,
+                                color: AppTheme.primaryText(context),
                               ),
                               const SizedBox(width: 6),
                               Text(
                                 _sheetExpanded ? 'See map' : 'See charts',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w800,
-                                  color: AppTheme.slate900,
+                                  color: AppTheme.primaryText(context),
                                 ),
                               ),
                             ],
@@ -775,8 +773,9 @@ class _DriverEarningsTrendsViewState extends State<DriverEarningsTrendsView> {
                 return Container(
                   decoration: BoxDecoration(
                     color: AppTheme.cardSurface(ctx),
-                    borderRadius:
-                        const BorderRadius.vertical(top: Radius.circular(24)),
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(24),
+                    ),
                     boxShadow: const [
                       BoxShadow(
                         color: Color(0x28000000),
@@ -872,17 +871,24 @@ class _DriverEarningsTrendsViewState extends State<DriverEarningsTrendsView> {
                             const SizedBox(width: 8),
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 5),
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
                               decoration: BoxDecoration(
-                                color: const Color(0xFFFEF3C7),
+                                color: AppTheme.isDark(ctx)
+                                    ? AppTheme.savingsOrange
+                                        .withValues(alpha: 0.22)
+                                    : const Color(0xFFFEF3C7),
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: Text(
                                 '${activeRow['label']}: ${activeRow['tripsCount']} trips · Avg LKR ${formatLKR((activeRow['avgEarningsLKR'] as num?) ?? 0)}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w800,
-                                  color: Color(0xFF92400E),
+                                  color: AppTheme.isDark(ctx)
+                                      ? AppTheme.foodYellow
+                                      : const Color(0xFF92400E),
                                 ),
                               ),
                             ),
@@ -917,7 +923,8 @@ class _DriverEarningsTrendsViewState extends State<DriverEarningsTrendsView> {
                                       children: trends.map((r) {
                                         final hr =
                                             (r['hour'] as num?)?.toInt() ?? 0;
-                                        final cnt = (r['tripsCount'] as num?)
+                                        final cnt =
+                                            (r['tripsCount'] as num?)
                                                 ?.toInt() ??
                                             0;
                                         final ratio = cnt > 0
@@ -929,14 +936,15 @@ class _DriverEarningsTrendsViewState extends State<DriverEarningsTrendsView> {
                                         final shortHr = hr == 0
                                             ? '12a'
                                             : hr == 12
-                                                ? '12p'
-                                                : hr < 12
-                                                    ? '${hr}a'
-                                                    : '${hr - 12}p';
+                                            ? '12p'
+                                            : hr < 12
+                                            ? '${hr}a'
+                                            : '${hr - 12}p';
                                         return GestureDetector(
                                           behavior: HitTestBehavior.opaque,
-                                          onTap: () =>
-                                              setState(() => _selectedHour = hr),
+                                          onTap: () => setState(
+                                            () => _selectedHour = hr,
+                                          ),
                                           child: SizedBox(
                                             width: 28,
                                             child: Column(
@@ -949,19 +957,21 @@ class _DriverEarningsTrendsViewState extends State<DriverEarningsTrendsView> {
                                                   decoration: BoxDecoration(
                                                     color: isSelected
                                                         ? const Color(
-                                                            0xFFF59E0B)
+                                                            0xFFF59E0B,
+                                                          )
                                                         : isPeak
-                                                            ? AppTheme
-                                                                .primaryBlue
-                                                            : cnt > 0
-                                                                ? const Color(
-                                                                    0xFF64748B)
-                                                                : AppTheme
-                                                                    .subtleBorder(
-                                                                        ctx),
+                                                        ? AppTheme.primaryBlue
+                                                        : cnt > 0
+                                                        ? const Color(
+                                                            0xFF64748B,
+                                                          )
+                                                        : AppTheme.subtleBorder(
+                                                            ctx,
+                                                          ),
                                                     borderRadius:
                                                         BorderRadius.circular(
-                                                            4),
+                                                          4,
+                                                        ),
                                                   ),
                                                 ),
                                                 const SizedBox(height: 6),
@@ -974,9 +984,11 @@ class _DriverEarningsTrendsViewState extends State<DriverEarningsTrendsView> {
                                                         : FontWeight.w600,
                                                     color: isSelected
                                                         ? AppTheme.primaryText(
-                                                            ctx)
+                                                            ctx,
+                                                          )
                                                         : AppTheme.mutedText(
-                                                            ctx),
+                                                            ctx,
+                                                          ),
                                                   ),
                                                 ),
                                               ],
@@ -1008,8 +1020,7 @@ class _DriverEarningsTrendsViewState extends State<DriverEarningsTrendsView> {
                           )
                         else
                           ...topPeakRows.take(5).map((r) {
-                            final cnt =
-                                (r['tripsCount'] as num?)?.toInt() ?? 0;
+                            final cnt = (r['tripsCount'] as num?)?.toInt() ?? 0;
                             final avgEarn =
                                 (r['avgEarningsLKR'] as num?)?.toInt() ?? 0;
                             final hr = (r['hour'] as num?)?.toInt() ?? 0;
@@ -1017,10 +1028,15 @@ class _DriverEarningsTrendsViewState extends State<DriverEarningsTrendsView> {
                             return Container(
                               margin: const EdgeInsets.only(bottom: 8),
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 14, vertical: 10),
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
                               decoration: BoxDecoration(
                                 color: isSel
-                                    ? const Color(0xFFFEF3C7)
+                                    ? (AppTheme.isDark(ctx)
+                                        ? AppTheme.savingsOrange
+                                            .withValues(alpha: 0.20)
+                                        : const Color(0xFFFEF3C7))
                                     : AppTheme.softSurface(ctx),
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
@@ -1176,9 +1192,11 @@ class _DriverSearchPlacesSheetState extends State<DriverSearchPlacesSheet> {
                 itemBuilder: (ctx, idx) {
                   final loc = _results[idx];
                   return ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: Color(0xFFEFF6FF),
-                      child: Icon(Icons.location_on_rounded,
+                    leading: CircleAvatar(
+                      backgroundColor: AppTheme.isDark(ctx)
+                          ? AppTheme.primaryBlue.withValues(alpha: 0.2)
+                          : const Color(0xFFEFF6FF),
+                      child: const Icon(Icons.location_on_rounded,
                           color: AppTheme.primaryBlue, size: 20),
                     ),
                     title: Text(
@@ -1222,7 +1240,7 @@ class DriverInboxView extends StatelessWidget {
   Widget build(BuildContext context) {
     final unread = notifications.where((n) => n['isRead'] != true).length;
     return Material(
-      color: AppTheme.cardSurface(context),
+      color: Colors.transparent,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1307,7 +1325,10 @@ class DriverInboxView extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: isRead
                               ? AppTheme.softSurface(ctx)
-                              : const Color(0xFFEFF6FF),
+                              : (AppTheme.isDark(ctx)
+                                  ? AppTheme.primaryBlue
+                                      .withValues(alpha: 0.16)
+                                  : const Color(0xFFEFF6FF)),
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(
                             color: isRead
@@ -1407,7 +1428,7 @@ class DriverMenuView extends StatelessWidget {
     final drv = profile.driverProfile;
     final l10n = LocaleController.instance;
     return Material(
-      color: AppTheme.cardSurface(context),
+      color: Colors.transparent,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1429,19 +1450,17 @@ class DriverMenuView extends StatelessWidget {
                 ),
                 const SizedBox(height: 14),
                 // Profile Card
-                Container(
+                GlassCard(
+                  enableBlur: true,
+                  borderRadius: 18,
                   padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: AppTheme.softSurface(context),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: AppTheme.subtleBorder(context)),
-                  ),
                   child: Row(
                     children: [
                       CircleAvatar(
                         radius: 26,
-                        backgroundColor:
-                            AppTheme.primaryBlue.withValues(alpha: 0.14),
+                        backgroundColor: AppTheme.primaryBlue.withValues(
+                          alpha: 0.14,
+                        ),
                         child: const Icon(
                           Icons.person_rounded,
                           color: AppTheme.primaryBlue,
@@ -1477,70 +1496,85 @@ class DriverMenuView extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(height: 18),
-                _menuRow(
-                  context,
-                  icon: Icons.mail_outline_rounded,
-                  title: 'Inbox',
-                  trailing:
-                      unreadInboxCount > 0 ? '$unreadInboxCount new' : null,
-                  onTap: onOpenInbox,
+                const SizedBox(height: 12),
+                const GlassAppearanceCard(
+                  margin: EdgeInsets.only(bottom: 12),
                 ),
-                _menuRow(
-                  context,
-                  icon: Icons.explore_outlined,
-                  title: 'Opportunities',
-                  onTap: onOpenOpportunities,
+                GlassCard(
+                  enableBlur: true,
+                  borderRadius: 18,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _menuRow(
+                        context,
+                        icon: Icons.mail_outline_rounded,
+                        title: 'Inbox',
+                        trailing: unreadInboxCount > 0
+                            ? '$unreadInboxCount new'
+                            : null,
+                        onTap: onOpenInbox,
+                      ),
+                      _menuRow(
+                        context,
+                        icon: Icons.explore_outlined,
+                        title: 'Opportunities',
+                        onTap: onOpenOpportunities,
+                      ),
+                      _menuRow(
+                        context,
+                        icon: Icons.bar_chart_rounded,
+                        title: 'Earnings Trends',
+                        onTap: onOpenEarningsTrends,
+                      ),
+                      _menuRow(
+                        context,
+                        icon: Icons.history_rounded,
+                        title: 'Trip History',
+                        onTap: onOpenTripHistory,
+                      ),
+                      _menuRow(
+                        context,
+                        icon: Icons.access_time_rounded,
+                        title: 'Driving Time',
+                        trailing: drivingTimeRemainingLabel,
+                        onTap: onOpenDrivingTime,
+                      ),
+                      _menuRow(
+                        context,
+                        icon: Icons.description_outlined,
+                        title: 'Waybill',
+                        onTap: onOpenWaybill,
+                      ),
+                      const Divider(height: 20),
+                      _menuRow(
+                        context,
+                        icon: Icons.tune_rounded,
+                        title: 'Trip & Delivery Preferences',
+                        onTap: onOpenPreferences,
+                      ),
+                      _menuRow(
+                        context,
+                        icon: Icons.badge_rounded,
+                        title: 'Vehicle, Licence & Verification',
+                        trailing: (drv?.isApprovedForWork ?? false)
+                            ? 'Verified'
+                            : 'Pending',
+                        onTap: onOpenVehicleProfile,
+                      ),
+                      _menuRow(
+                        context,
+                        icon: Icons.shield_outlined,
+                        title: 'Safety Toolkit',
+                        onTap: onOpenSafetyToolkit,
+                      ),
+                    ],
+                  ),
                 ),
-                _menuRow(
-                  context,
-                  icon: Icons.bar_chart_rounded,
-                  title: 'Earnings Trends',
-                  onTap: onOpenEarningsTrends,
-                ),
-                _menuRow(
-                  context,
-                  icon: Icons.history_rounded,
-                  title: 'Trip History',
-                  onTap: onOpenTripHistory,
-                ),
-                _menuRow(
-                  context,
-                  icon: Icons.access_time_rounded,
-                  title: 'Driving Time',
-                  trailing: drivingTimeRemainingLabel,
-                  onTap: onOpenDrivingTime,
-                ),
-                _menuRow(
-                  context,
-                  icon: Icons.description_outlined,
-                  title: 'Waybill',
-                  onTap: onOpenWaybill,
-                ),
-                const Divider(height: 24),
-                _menuRow(
-                  context,
-                  icon: Icons.tune_rounded,
-                  title: 'Trip & Delivery Preferences',
-                  onTap: onOpenPreferences,
-                ),
-                _menuRow(
-                  context,
-                  icon: Icons.badge_rounded,
-                  title: 'Vehicle, Licence & Verification',
-                  trailing: (drv?.isApprovedForWork ?? false)
-                      ? 'Verified'
-                      : 'Pending',
-                  onTap: onOpenVehicleProfile,
-                ),
-                _menuRow(
-                  context,
-                  icon: Icons.shield_outlined,
-                  title: 'Safety Toolkit',
-                  onTap: onOpenSafetyToolkit,
-                ),
-                const Divider(height: 24),
-                if (onSignOut != null)
+                if (onSignOut != null) ...[
+                  const SizedBox(height: 16),
                   OutlinedButton.icon(
                     onPressed: onSignOut,
                     style: OutlinedButton.styleFrom(
@@ -1551,6 +1585,7 @@ class DriverMenuView extends StatelessWidget {
                     icon: const Icon(Icons.logout_rounded, size: 18),
                     label: Text('${l10n.tr('sign_out')} Driver Account'),
                   ),
+                ],
               ],
             ),
           ),
@@ -1590,8 +1625,7 @@ class DriverMenuView extends StatelessWidget {
               ),
             ),
           const SizedBox(width: 4),
-          Icon(Icons.chevron_right_rounded,
-              color: AppTheme.mutedText(context)),
+          Icon(Icons.chevron_right_rounded, color: AppTheme.mutedText(context)),
         ],
       ),
       onTap: onTap,
@@ -1607,7 +1641,7 @@ void showDriverSafetyToolkitModal(
   required GpsFix? lastFix,
   required ActivityBooking? activeTrip,
   required Future<void> Function(bool enabled, String emergencyPhone)
-      onSaveSafetySettings,
+  onSaveSafetySettings,
   required VoidCallback onOpenWaybill,
   required VoidCallback onOpenDrivingTime,
 }) {
@@ -1635,150 +1669,187 @@ void showDriverSafetyToolkitModal(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                  Row(
-                    children: [
-                      IconButton(
-                        onPressed: () => Navigator.of(ctx).pop(),
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-                      const Expanded(
-                        child: Text(
-                          'Safety Toolkit',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                          ),
+                    Row(
+                      children: [
+                        IconButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          icon: const Icon(Icons.close_rounded),
                         ),
-                      ),
-                      const SizedBox(width: 48),
-                    ],
-                  ),
-                  const Divider(height: 8),
-                  ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: Color(0xFFFEE2E2),
-                      child: Icon(Icons.emergency_share_rounded,
-                          color: Color(0xFFDC2626), size: 20),
-                    ),
-                    title: const Text('Emergency assistance',
-                        style: TextStyle(fontWeight: FontWeight.w800)),
-                    subtitle: Text(emergencyContactPhone.isNotEmpty
-                        ? 'Police 119 · Suwa Seriya 1990 · Contact: $emergencyContactPhone'
-                        : 'Contact Sri Lanka emergency services (119 / 1990)'),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () {
-                      showDialog<void>(
-                        context: ctx,
-                        builder: (dCtx) => AlertDialog(
-                          title: const Text('Emergency Services'),
-                          content: Text(
-                            'Emergency numbers in Sri Lanka:\n'
-                            '• Police Emergency: 119\n'
-                            '• Suwa Seriya Ambulance: 1990\n'
-                            '${lastFix != null ? '\nYour GPS: ${lastFix.lat.toStringAsFixed(5)}, ${lastFix.lng.toStringAsFixed(5)}' : ''}',
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.of(dCtx).pop(),
-                              child: const Text('Close'),
+                        const Expanded(
+                          child: Text(
+                            'Safety Toolkit',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
                             ),
-                          ],
+                          ),
                         ),
-                      );
-                    },
-                  ),
-                  const Divider(height: 1),
-                  ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: Color(0xFFF1F5F9),
-                      child: Icon(Icons.mic_rounded,
-                          color: AppTheme.slate900, size: 20),
+                        const SizedBox(width: 48),
+                      ],
                     ),
-                    title: const Text('Record audio',
-                        style: TextStyle(fontWeight: FontWeight.w800)),
-                    subtitle: const Text('Record audio during your trips'),
-                    trailing: OutlinedButton(
-                      onPressed: () {
-                        final next = !audioEnabled;
-                        setModalState(() => audioEnabled = next);
-                        unawaited(
-                            onSaveSafetySettings(next, emergencyContactPhone));
-                      },
-                      style: OutlinedButton.styleFrom(
-                        shape: const StadiumBorder(),
+                    const Divider(height: 8),
+                    ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: AppTheme.isDark(ctx)
+                            ? Colors.red.withValues(alpha: 0.22)
+                            : const Color(0xFFFEE2E2),
+                        child: const Icon(
+                          Icons.emergency_share_rounded,
+                          color: Color(0xFFDC2626),
+                          size: 20,
+                        ),
                       ),
-                      child: Text(audioEnabled ? 'Enabled' : 'Set up'),
+                      title: const Text(
+                        'Emergency assistance',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      subtitle: Text(
+                        emergencyContactPhone.isNotEmpty
+                            ? 'Police 119 · Suwa Seriya 1990 · Contact: $emergencyContactPhone'
+                            : 'Contact Sri Lanka emergency services (119 / 1990)',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () {
+                        showDialog<void>(
+                          context: ctx,
+                          builder: (dCtx) => AlertDialog(
+                            title: const Text('Emergency Services'),
+                            content: Text(
+                              'Emergency numbers in Sri Lanka:\n'
+                              '• Police Emergency: 119\n'
+                              '• Suwa Seriya Ambulance: 1990\n'
+                              '${lastFix != null ? '\nYour GPS: ${lastFix.lat.toStringAsFixed(5)}, ${lastFix.lng.toStringAsFixed(5)}' : ''}',
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.of(dCtx).pop(),
+                                child: const Text('Close'),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
                     ),
-                  ),
-                  const Divider(height: 1),
-                  ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: Color(0xFFF1F5F9),
-                      child: Icon(Icons.share_location_rounded,
-                          color: AppTheme.primaryBlue, size: 20),
-                    ),
-                    title: const Text('Follow my ride',
-                        style: TextStyle(fontWeight: FontWeight.w800)),
-                    subtitle: const Text('Share your location and trip status'),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () {
-                      final msg = activeTrip != null
-                          ? 'GO dUDe Live Trip ${activeTrip.id} (${activeTrip.status}): ${activeTrip.pickupAddress} -> ${activeTrip.destinationAddress}'
-                          : lastFix != null
-                              ? 'GO dUDe Driver Live GPS: ${lastFix.lat.toStringAsFixed(5)}, ${lastFix.lng.toStringAsFixed(5)}'
-                              : 'GO dUDe Driver Live Location';
-                      Clipboard.setData(ClipboardData(text: msg));
-                      Navigator.of(ctx).pop();
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                              'Live location & trip status copied for sharing.'),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: AppTheme.softSurface(ctx),
+                        child: Icon(
+                          Icons.mic_rounded,
+                          color: AppTheme.primaryText(ctx),
+                          size: 20,
                         ),
-                      );
-                    },
-                  ),
-                  const Divider(height: 1),
-                  ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: Color(0xFFF1F5F9),
-                      child: Icon(Icons.description_outlined,
-                          color: AppTheme.slate900, size: 20),
+                      ),
+                      title: const Text(
+                        'Record audio',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      subtitle: const Text('Record audio during your trips'),
+                      trailing: OutlinedButton(
+                        onPressed: () {
+                          final next = !audioEnabled;
+                          setModalState(() => audioEnabled = next);
+                          unawaited(
+                            onSaveSafetySettings(next, emergencyContactPhone),
+                          );
+                        },
+                        style: OutlinedButton.styleFrom(
+                          shape: const StadiumBorder(),
+                        ),
+                        child: Text(audioEnabled ? 'Enabled' : 'Set up'),
+                      ),
                     ),
-                    title: const Text('Proof of trip status',
-                        style: TextStyle(fontWeight: FontWeight.w800)),
-                    subtitle:
-                        const Text('Information to show your current status'),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () {
-                      Navigator.of(ctx).pop();
-                      onOpenWaybill();
-                    },
-                  ),
-                  const Divider(height: 1),
-                  ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: Color(0xFFEFF6FF),
-                      child: Icon(Icons.shield_rounded,
-                          color: AppTheme.primaryBlue, size: 20),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: AppTheme.softSurface(ctx),
+                        child: const Icon(
+                          Icons.share_location_rounded,
+                          color: AppTheme.primaryBlue,
+                          size: 20,
+                        ),
+                      ),
+                      title: const Text(
+                        'Follow my ride',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      subtitle: const Text(
+                        'Share your location and trip status',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () {
+                        final msg = activeTrip != null
+                            ? 'GO dUDe Live Trip ${activeTrip.id} (${activeTrip.status}): ${activeTrip.pickupAddress} -> ${activeTrip.destinationAddress}'
+                            : lastFix != null
+                            ? 'GO dUDe Driver Live GPS: ${lastFix.lat.toStringAsFixed(5)}, ${lastFix.lng.toStringAsFixed(5)}'
+                            : 'GO dUDe Driver Live Location';
+                        Clipboard.setData(ClipboardData(text: msg));
+                        Navigator.of(ctx).pop();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Live location & trip status copied for sharing.',
+                            ),
+                          ),
+                        );
+                      },
                     ),
-                    title: const Text('Safety hub',
-                        style: TextStyle(fontWeight: FontWeight.w800)),
-                    subtitle:
-                        const Text('View your safety settings and resources'),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () {
-                      Navigator.of(ctx).pop();
-                      onOpenDrivingTime();
-                    },
-                  ),
-                ],
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: AppTheme.softSurface(ctx),
+                        child: Icon(
+                          Icons.description_outlined,
+                          color: AppTheme.primaryText(ctx),
+                          size: 20,
+                        ),
+                      ),
+                      title: const Text(
+                        'Proof of trip status',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      subtitle: const Text(
+                        'Information to show your current status',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        onOpenWaybill();
+                      },
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: AppTheme.isDark(ctx)
+                            ? AppTheme.primaryBlue.withValues(alpha: 0.22)
+                            : const Color(0xFFEFF6FF),
+                        child: const Icon(
+                          Icons.shield_rounded,
+                          color: AppTheme.primaryBlue,
+                          size: 20,
+                        ),
+                      ),
+                      title: const Text(
+                        'Safety hub',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      subtitle: const Text(
+                        'View your safety settings and resources',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        onOpenDrivingTime();
+                      },
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-        );
-      },
-    );
-  },
-);
+          );
+        },
+      );
+    },
+  );
 }

@@ -78,7 +78,8 @@ class RideVehicleEstimate {
         baseFareLKR: (json['baseFareLKR'] as num).toInt(),
         distanceChargeLKR: (json['distanceChargeLKR'] as num).toInt(),
         parcelHandlingFeeLKR: (json['parcelHandlingFeeLKR'] as num).toInt(),
-        outboundFareLKR: (json['outboundFareLKR'] as num?)?.toInt() ??
+        outboundFareLKR:
+            (json['outboundFareLKR'] as num?)?.toInt() ??
             (json['totalFareLKR'] as num).toInt(),
         returnFareLKR: (json['returnFareLKR'] as num?)?.toInt() ?? 0,
         waitMinutes: (json['waitMinutes'] as num?)?.toInt() ?? 0,
@@ -119,13 +120,14 @@ class RideEstimateResponse {
       RideEstimateResponse(
         tripType: json['tripType'] as String? ?? 'one_way',
         distanceKm: (json['distanceKm'] as num).toDouble(),
-        outboundDistanceKm: (json['outboundDistanceKm'] as num?)?.toDouble() ??
+        outboundDistanceKm:
+            (json['outboundDistanceKm'] as num?)?.toDouble() ??
             (json['distanceKm'] as num).toDouble(),
         returnDistanceKm: (json['returnDistanceKm'] as num?)?.toDouble() ?? 0,
         estimatedMinutes: (json['estimatedMinutes'] as num).toInt(),
         outboundEstimatedMinutes:
             (json['outboundEstimatedMinutes'] as num?)?.toInt() ??
-                (json['estimatedMinutes'] as num).toInt(),
+            (json['estimatedMinutes'] as num).toInt(),
         returnEstimatedMinutes:
             (json['returnEstimatedMinutes'] as num?)?.toInt() ?? 0,
         routeSource: json['routeSource'] as String? ?? 'google',
@@ -197,10 +199,12 @@ class ApiClient {
     this.onTokenRefreshed,
   }) : _http = httpClient ?? http.Client();
 
-  String get _accessKey =>
-      storagePrefix.isEmpty ? _baseAccessKey : 'godude_${storagePrefix}access_token';
-  String get _refreshKey =>
-      storagePrefix.isEmpty ? _baseRefreshKey : 'godude_${storagePrefix}refresh_token';
+  String get _accessKey => storagePrefix.isEmpty
+      ? _baseAccessKey
+      : 'godude_${storagePrefix}access_token';
+  String get _refreshKey => storagePrefix.isEmpty
+      ? _baseRefreshKey
+      : 'godude_${storagePrefix}refresh_token';
 
   String? get accessToken => _accessToken;
   bool get hasSession => _accessToken != null && _accessToken!.isNotEmpty;
@@ -418,7 +422,9 @@ class ApiClient {
             (e) => BusinessMembershipPlan.fromJson(e as Map<String, dynamic>),
           )
           .toList(),
-      savingsPct: ((res['savingsConfig'] as Map<String, dynamic>?)?['savingsPct'] as num?)
+      savingsPct:
+          ((res['savingsConfig'] as Map<String, dynamic>?)?['savingsPct']
+                  as num?)
               ?.toDouble() ??
           10.0,
     );
@@ -626,10 +632,7 @@ class ApiClient {
   }
 
   Future<ActivityBooking> retryRideDispatch(String bookingId) async {
-    final res = await _request(
-      'POST',
-      '/api/rides/$bookingId/retry-dispatch',
-    );
+    final res = await _request('POST', '/api/rides/$bookingId/retry-dispatch');
     return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
   }
 
@@ -644,15 +647,8 @@ class ApiClient {
     required double destLat,
     required double destLng,
     String? vehicleType,
-    required String parcelCategory,
-    required String parcelDescription,
     required int parcelCount,
     required double weightKg,
-    int? lengthCm,
-    int? widthCm,
-    int? heightCm,
-    bool isFragile = false,
-    String? handlingPrecautions,
     String? promoCode,
   }) async {
     return _request(
@@ -664,16 +660,8 @@ class ApiClient {
         'destLat': destLat,
         'destLng': destLng,
         'vehicleType': ?vehicleType,
-        'parcelCategory': parcelCategory,
-        'parcelDescription': parcelDescription,
         'parcelCount': parcelCount,
         'weightKg': weightKg,
-        'lengthCm': ?lengthCm,
-        'widthCm': ?widthCm,
-        'heightCm': ?heightCm,
-        'isFragile': isFragile,
-        if (handlingPrecautions != null && handlingPrecautions.isNotEmpty)
-          'handlingPrecautions': handlingPrecautions,
         if (promoCode != null && promoCode.isNotEmpty) 'promoCode': promoCode,
       },
     );
@@ -686,22 +674,13 @@ class ApiClient {
     required String pickupAddress,
     required double pickupLat,
     required double pickupLng,
-    String? pickupInstructions,
     required String recipientName,
     required String recipientPhone,
     required String destinationAddress,
     required double destLat,
     required double destLng,
-    String? deliveryInstructions,
-    required String parcelCategory,
-    required String parcelDescription,
     required int parcelCount,
     required double weightKg,
-    int? lengthCm,
-    int? widthCm,
-    int? heightCm,
-    bool isFragile = false,
-    String? handlingPrecautions,
     required String paymentMethod,
     String? promoCode,
     String? idempotencyKey,
@@ -716,22 +695,13 @@ class ApiClient {
         'pickupAddress': pickupAddress,
         'pickupLat': pickupLat,
         'pickupLng': pickupLng,
-        'pickupInstructions': ?pickupInstructions,
         'recipientName': recipientName,
         'recipientPhone': recipientPhone,
         'destinationAddress': destinationAddress,
         'destLat': destLat,
         'destLng': destLng,
-        'deliveryInstructions': ?deliveryInstructions,
-        'parcelCategory': parcelCategory,
-        'parcelDescription': parcelDescription,
         'parcelCount': parcelCount,
         'weightKg': weightKg,
-        'lengthCm': ?lengthCm,
-        'widthCm': ?widthCm,
-        'heightCm': ?heightCm,
-        'isFragile': isFragile,
-        'handlingPrecautions': ?handlingPrecautions,
         'paymentMethod': paymentMethod,
         if (promoCode != null && promoCode.isNotEmpty) 'promoCode': promoCode,
         if (idempotencyKey != null && idempotencyKey.isNotEmpty)
@@ -767,9 +737,7 @@ class ApiClient {
     return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
   }
 
-  Future<ActivityBooking> markParcelArrivedDestination(
-    String bookingId,
-  ) async {
+  Future<ActivityBooking> markParcelArrivedDestination(String bookingId) async {
     final res = await _request(
       'POST',
       '/api/parcels/$bookingId/arrived-destination',
@@ -808,10 +776,7 @@ class ApiClient {
     final res = await _request(
       'POST',
       '/api/parcels/$bookingId/delivery-failed',
-      body: {
-        'reason': reason,
-        'initiateReturn': initiateReturn,
-      },
+      body: {'reason': reason, 'initiateReturn': initiateReturn},
     );
     return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
   }
@@ -928,10 +893,7 @@ class ApiClient {
     );
   }
 
-  Future<Map<String, dynamic>> fetchDriverRequests({
-    double? lat,
-    double? lng,
-  }) {
+  Future<Map<String, dynamic>> fetchDriverRequests({double? lat, double? lng}) {
     final qs = (lat != null && lng != null) ? '?lat=$lat&lng=$lng' : '';
     return _request('GET', '/api/driver/requests$qs');
   }
@@ -1036,9 +998,7 @@ class ApiClient {
     await _request(
       'POST',
       '/api/me/notifications/read',
-      body: {
-        if (ids != null && ids.isNotEmpty) 'ids': ids,
-      },
+      body: {if (ids != null && ids.isNotEmpty) 'ids': ids},
     );
   }
 
@@ -1047,11 +1007,15 @@ class ApiClient {
     required bool acceptsParcels,
     required bool acceptsDeliveries,
   }) {
-    return _request('PATCH', '/api/driver/preferences', body: {
-      'acceptsRides': acceptsRides,
-      'acceptsParcels': acceptsParcels,
-      'acceptsDeliveries': acceptsDeliveries,
-    });
+    return _request(
+      'PATCH',
+      '/api/driver/preferences',
+      body: {
+        'acceptsRides': acceptsRides,
+        'acceptsParcels': acceptsParcels,
+        'acceptsDeliveries': acceptsDeliveries,
+      },
+    );
   }
 
   Future<ActivityBooking> completeRide(
@@ -1420,11 +1384,7 @@ class ApiClient {
     final res = await _request(
       'POST',
       '/api/merchant/menu/$itemId/addons',
-      body: {
-        'label': label,
-        'priceLKR': priceLKR,
-        'groupName': groupName,
-      },
+      body: {'label': label, 'priceLKR': priceLKR, 'groupName': groupName},
     );
     return Map<String, dynamic>.from(res['addon'] as Map);
   }
@@ -1487,7 +1447,9 @@ class ApiClient {
       '/api/locations/search?q=${Uri.encodeQueryComponent(query)}',
     );
     return (res['locations'] as List<dynamic>? ?? [])
-        .map((e) => SriLankaLocation.fromJson(Map<String, dynamic>.from(e as Map)))
+        .map(
+          (e) => SriLankaLocation.fromJson(Map<String, dynamic>.from(e as Map)),
+        )
         .toList();
   }
 

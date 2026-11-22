@@ -569,7 +569,7 @@ class _ActivityViewState extends State<ActivityView> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      'Parcel: ${b.parcelDetails!['parcelCategory']} · ${b.parcelDetails!['parcelCount']}x · ${b.parcelDetails!['weightKg']} kg${b.parcelDetails!['isFragile'] == true ? " · FRAGILE" : ""}',
+                                      'Parcel: ${b.parcelDetails!['parcelCount']}x · ${b.parcelDetails!['weightKg']} kg',
                                       style: TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w800,
@@ -1448,7 +1448,7 @@ class _ActivityViewState extends State<ActivityView> {
                     ),
                   ),
                 Text(
-                  '${tpl['parcelCategory']} · ${tpl['parcelCount']}x · ${tpl['weightKg']} kg',
+                  '${tpl['parcelCount']}x · ${tpl['weightKg']} kg',
                   style: const TextStyle(
                       fontSize: 12, fontWeight: FontWeight.bold),
                 ),
@@ -1506,28 +1506,15 @@ class _ActivityViewState extends State<ActivityView> {
                           pickupAddress: tpl['pickupAddress'] as String,
                           pickupLat: (tpl['pickupLat'] as num).toDouble(),
                           pickupLng: (tpl['pickupLng'] as num).toDouble(),
-                          pickupInstructions:
-                              tpl['pickupInstructions'] as String?,
                           recipientName: tpl['recipientName'] as String,
                           recipientPhone: tpl['recipientPhone'] as String,
                           destinationAddress:
                               tpl['destinationAddress'] as String,
                           destLat: (tpl['destLat'] as num).toDouble(),
                           destLng: (tpl['destLng'] as num).toDouble(),
-                          deliveryInstructions:
-                              tpl['deliveryInstructions'] as String?,
-                          parcelCategory: tpl['parcelCategory'] as String,
-                          parcelDescription:
-                              tpl['parcelDescription'] as String,
                           parcelCount:
                               ((tpl['parcelCount'] as num?) ?? 1).toInt(),
                           weightKg: (tpl['weightKg'] as num).toDouble(),
-                          lengthCm: (tpl['lengthCm'] as num?)?.toInt(),
-                          widthCm: (tpl['widthCm'] as num?)?.toInt(),
-                          heightCm: (tpl['heightCm'] as num?)?.toInt(),
-                          isFragile: tpl['isFragile'] == true,
-                          handlingPrecautions:
-                              tpl['handlingPrecautions'] as String?,
                           paymentMethod: tpl['paymentMethod'] as String? ??
                               original.paymentMethod,
                           idempotencyKey:

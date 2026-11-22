@@ -74,10 +74,8 @@ class _PickDropViewState extends State<PickDropView> {
   late String _destinationId;
   late VehicleTypeId _selectedVehicleId;
 
-  // Stage control for PickMe-style passenger ride flow:
-  // true  => First screen: One way / Return trip location search & quick pickers (Screenshots 1, 3, 4)
-  // false => Second screen: Map route, Vehicle types, Fare & Payment confirm (Screenshot 2 + Vehicles)
-  bool _showLocationStep = true;
+  // Open directly into booking interface; location picker opens only on field tap
+  bool _showLocationStep = false;
   bool _hasSelectedStopOrDrop = false;
   _RideLocationField _activeField = _RideLocationField.drop;
 
@@ -112,39 +110,19 @@ class _PickDropViewState extends State<PickDropView> {
   List<SriLankaLocation> _recentLocations = [];
   bool _showInlineResults = false;
 
-  // Parcel controllers
-  final TextEditingController _parcelNoteController = TextEditingController();
+  // Parcel controllers (6 simplified fields)
   final TextEditingController _senderNameController = TextEditingController();
   final TextEditingController _senderPhoneController = TextEditingController();
-  final TextEditingController _pickupInstrController = TextEditingController();
   final TextEditingController _recipientNameController = TextEditingController();
   final TextEditingController _recipientPhoneController = TextEditingController();
-  final TextEditingController _deliveryInstrController = TextEditingController();
-  final TextEditingController _parcelDescController =
-      TextEditingController(text: 'General Parcel Package');
   final TextEditingController _parcelWeightController =
       TextEditingController(text: '2.0');
   final TextEditingController _parcelCountController =
       TextEditingController(text: '1');
-  final TextEditingController _parcelLengthController = TextEditingController();
-  final TextEditingController _parcelWidthController = TextEditingController();
-  final TextEditingController _parcelHeightController = TextEditingController();
-  String _parcelCategory = 'Small Packages';
-  bool _isFragile = false;
   Map<String, dynamic>? _parcelServerQuote;
   String? _receiptPickupOtp;
   String? _receiptDeliveryOtp;
   String _paymentMethod = 'Card (PayHere)';
-
-  static const List<String> _parcelCategories = [
-    'Documents',
-    'Small Packages',
-    'Electronics',
-    'Clothing',
-    'Food Packages',
-    'Household Items',
-    'Other Eligible Packages',
-  ];
 
   RideEstimateResponse? _serverEstimate;
   List<NearbyDriver> _nearbyDrivers = [];
@@ -197,9 +175,8 @@ class _PickDropViewState extends State<PickDropView> {
     _senderNameController.text = widget.profile?.fullName ?? '';
     _senderPhoneController.text = widget.profile?.phone ?? '';
 
-    // Show PickMe Location Selector as Screen 1 for Passenger Rides unless active ride / parcel / flexible
-    _showLocationStep =
-        !_isParcel && _bookingMode == 'p2p' && widget.activeRide == null;
+    // Always open directly into Ride or Parcel booking interface from Home
+    _showLocationStep = false;
 
     _syncPickupTextFromOrigin();
 
@@ -211,15 +188,10 @@ class _PickDropViewState extends State<PickDropView> {
       _showLocationStep = false;
       _senderNameController.text = pd['senderName'] as String? ?? '';
       _senderPhoneController.text = pd['senderPhone'] as String? ?? '';
-      _pickupInstrController.text = pd['pickupInstructions'] as String? ?? '';
       _recipientNameController.text = pd['recipientName'] as String? ?? '';
       _recipientPhoneController.text = pd['recipientPhone'] as String? ?? '';
-      _deliveryInstrController.text = pd['deliveryInstructions'] as String? ?? '';
-      _parcelCategory = pd['parcelCategory'] as String? ?? 'Small Packages';
-      _parcelDescController.text = pd['parcelDescription'] as String? ?? 'Parcel';
       _parcelCountController.text = '${pd['parcelCount'] ?? 1}';
       _parcelWeightController.text = '${pd['weightKg'] ?? 2.0}';
-      _isFragile = pd['isFragile'] as bool? ?? false;
     }
 
     unawaited(_loadRecentLocations());
@@ -238,19 +210,12 @@ class _PickDropViewState extends State<PickDropView> {
     _pickupFocus.dispose();
     _stopFocus.dispose();
     _dropFocus.dispose();
-    _parcelNoteController.dispose();
     _senderNameController.dispose();
     _senderPhoneController.dispose();
-    _pickupInstrController.dispose();
     _recipientNameController.dispose();
     _recipientPhoneController.dispose();
-    _deliveryInstrController.dispose();
-    _parcelDescController.dispose();
     _parcelWeightController.dispose();
     _parcelCountController.dispose();
-    _parcelLengthController.dispose();
-    _parcelWidthController.dispose();
-    _parcelHeightController.dispose();
     super.dispose();
   }
 
@@ -670,7 +635,6 @@ class _PickDropViewState extends State<PickDropView> {
       if (pEst != null) {
         final handling = (pEst['parcelHandlingFeeLKR'] as num?)?.toInt() ?? 0;
         final extra = ((pEst['weightSurchargeLKR'] as num?)?.toInt() ?? 0) +
-            ((pEst['fragileSurchargeLKR'] as num?)?.toInt() ?? 0) +
             ((pEst['extraParcelFeeLKR'] as num?)?.toInt() ?? 0);
         return PointToPointFareResult(
           baseFareLKR: (pEst['baseFareLKR'] as num?)?.toInt() ?? 0,
@@ -2074,16 +2038,8 @@ class _PickDropViewState extends State<PickDropView> {
               pickupLng: _originLoc.lng,
               destLat: _destLoc.lat,
               destLng: _destLoc.lng,
-              parcelCategory: _parcelCategory,
-              parcelDescription: _parcelDescController.text.trim().isEmpty
-                  ? 'Parcel Package'
-                  : _parcelDescController.text.trim(),
               parcelCount: count < 1 ? 1 : count,
               weightKg: weightKg <= 0 ? 1.0 : weightKg,
-              lengthCm: int.tryParse(_parcelLengthController.text.trim()),
-              widthCm: int.tryParse(_parcelWidthController.text.trim()),
-              heightCm: int.tryParse(_parcelHeightController.text.trim()),
-              isFragile: _isFragile,
             );
           } catch (e) {
             parcelErr = e.toString().replaceFirst('Exception: ', '');
@@ -2105,23 +2061,31 @@ class _PickDropViewState extends State<PickDropView> {
     }
   }
 
+  String? _validateParcelForm() {
+    final weight = double.tryParse(_parcelWeightController.text.trim()) ?? 0;
+    if (weight <= 0) {
+      return 'Enter a valid parcel weight (kg).';
+    }
+    final count = int.tryParse(_parcelCountController.text.trim()) ?? 0;
+    if (count < 1) {
+      return 'Enter a valid number of parcels (at least 1).';
+    }
+    if (_senderNameController.text.trim().length < 2 ||
+        _senderPhoneController.text.trim().length < 9) {
+      return 'Please enter a valid sender name and Sri Lankan phone number.';
+    }
+    if (_recipientNameController.text.trim().length < 2 ||
+        _recipientPhoneController.text.trim().length < 9) {
+      return 'Please enter a valid recipient name and Sri Lankan phone number.';
+    }
+    return null;
+  }
+
   void _openBookingConfirmation() {
     if (_bookingMode == 'p2p' && _isParcel) {
-      if (_senderNameController.text.trim().length < 2 ||
-          _senderPhoneController.text.trim().length < 9) {
-        setState(() => _errorMsg =
-            'Please enter a valid sender name and Sri Lankan phone number.');
-        return;
-      }
-      if (_recipientNameController.text.trim().length < 2 ||
-          _recipientPhoneController.text.trim().length < 9) {
-        setState(() => _errorMsg =
-            'Please enter a valid recipient name and Sri Lankan phone number.');
-        return;
-      }
-      final weight = double.tryParse(_parcelWeightController.text.trim()) ?? 0;
-      if (weight <= 0) {
-        setState(() => _errorMsg = 'Enter a valid parcel weight (kg).');
+      final err = _validateParcelForm();
+      if (err != null) {
+        setState(() => _errorMsg = err);
         return;
       }
     }
@@ -2140,21 +2104,9 @@ class _PickDropViewState extends State<PickDropView> {
     if (api == null) return;
 
     if (_bookingMode == 'p2p' && _isParcel) {
-      if (_senderNameController.text.trim().length < 2 ||
-          _senderPhoneController.text.trim().length < 9) {
-        setState(() => _errorMsg =
-            'Please enter a valid sender name and Sri Lankan phone number.');
-        return;
-      }
-      if (_recipientNameController.text.trim().length < 2 ||
-          _recipientPhoneController.text.trim().length < 9) {
-        setState(() => _errorMsg =
-            'Please enter a valid recipient name and Sri Lankan phone number.');
-        return;
-      }
-      final weight = double.tryParse(_parcelWeightController.text.trim()) ?? 0;
-      if (weight <= 0) {
-        setState(() => _errorMsg = 'Enter a valid parcel weight (kg).');
+      final err = _validateParcelForm();
+      if (err != null) {
+        setState(() => _errorMsg = err);
         return;
       }
     }
@@ -2180,24 +2132,13 @@ class _PickDropViewState extends State<PickDropView> {
           pickupAddress: _originLoc.address,
           pickupLat: _originLoc.lat,
           pickupLng: _originLoc.lng,
-          pickupInstructions: _pickupInstrController.text.trim(),
           recipientName: _recipientNameController.text.trim(),
           recipientPhone: _recipientPhoneController.text.trim(),
           destinationAddress: _destLoc.address,
           destLat: _destLoc.lat,
           destLng: _destLoc.lng,
-          deliveryInstructions: _deliveryInstrController.text.trim(),
-          parcelCategory: _parcelCategory,
-          parcelDescription: _parcelDescController.text.trim().isEmpty
-              ? 'Parcel Package'
-              : _parcelDescController.text.trim(),
           parcelCount: int.tryParse(_parcelCountController.text.trim()) ?? 1,
           weightKg: double.tryParse(_parcelWeightController.text.trim()) ?? 1.0,
-          lengthCm: int.tryParse(_parcelLengthController.text.trim()),
-          widthCm: int.tryParse(_parcelWidthController.text.trim()),
-          heightCm: int.tryParse(_parcelHeightController.text.trim()),
-          isFragile: _isFragile,
-          handlingPrecautions: _parcelNoteController.text.trim(),
           paymentMethod: _paymentMethod,
           idempotencyKey: _activeBookingIdempotencyKey,
         );
@@ -2602,80 +2543,7 @@ class _PickDropViewState extends State<PickDropView> {
           ),
 
           if (_pickupGpsNotice != null || _isDetectingPickupGps)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              color: _isDetectingPickupGps
-                  ? const Color(0xFFEFF6FF)
-                  : const Color(0xFFFFFBEB),
-              child: Row(
-                children: [
-                  if (_isDetectingPickupGps)
-                    const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  else
-                    const Icon(Icons.location_off_rounded,
-                        size: 16, color: Color(0xFFB45309)),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      _isDetectingPickupGps
-                          ? 'Detecting your current GPS location...'
-                          : _pickupGpsNotice!,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: _isDetectingPickupGps
-                            ? AppTheme.primaryBlue
-                            : const Color(0xFF92400E),
-                      ),
-                    ),
-                  ),
-                  if (!_isDetectingPickupGps) ...[
-                    if (_pickupGpsStatus ==
-                            GpsFixStatus.permissionDeniedForever ||
-                        _pickupGpsStatus == GpsFixStatus.serviceDisabled)
-                      TextButton(
-                        onPressed: () {
-                          if (_pickupGpsStatus ==
-                              GpsFixStatus.permissionDeniedForever) {
-                            unawaited(widget.locationService?.openAppSettings());
-                          } else {
-                            unawaited(
-                                widget.locationService?.openLocationSettings());
-                          }
-                        },
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        child: const Text(
-                          'Settings',
-                          style: TextStyle(
-                              fontSize: 11.5, fontWeight: FontWeight.w800),
-                        ),
-                      ),
-                    TextButton(
-                      onPressed: () =>
-                          _autoDetectInitialGpsPickup(forceManualReset: true),
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      child: const Text(
-                        'Retry GPS',
-                        style: TextStyle(
-                            fontSize: 11.5, fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+            _buildPickupGpsBanner(context),
 
           // Live Autocomplete Results (when user types in Pickup / Stop / Drop)
           if (_showInlineResults) ...[
@@ -3128,13 +2996,7 @@ class _PickDropViewState extends State<PickDropView> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         InkWell(
-                          onTap: () {
-                            if (!_isParcel && _bookingMode == 'p2p') {
-                              setState(() => _showLocationStep = true);
-                            } else {
-                              widget.onBackHome();
-                            }
-                          },
+                          onTap: widget.onBackHome,
                           borderRadius: BorderRadius.circular(12),
                           child: Container(
                             padding: const EdgeInsets.symmetric(
@@ -3143,16 +3005,14 @@ class _PickDropViewState extends State<PickDropView> {
                               color: Colors.white.withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(12),
                             ),
-                            child: Row(
+                            child: const Row(
                               children: [
-                                const Icon(Icons.arrow_back,
+                                Icon(Icons.arrow_back,
                                     size: 16, color: Colors.white),
-                                const SizedBox(width: 4),
+                                SizedBox(width: 4),
                                 Text(
-                                  !_isParcel && _bookingMode == 'p2p'
-                                      ? 'Locations'
-                                      : 'Home',
-                                  style: const TextStyle(
+                                  'Home',
+                                  style: TextStyle(
                                     color: Colors.white,
                                     fontSize: 12,
                                     fontWeight: FontWeight.bold,
@@ -3163,23 +3023,27 @@ class _PickDropViewState extends State<PickDropView> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        const Flexible(
+                        Flexible(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
                               Text(
-                                'GO DUDE Pick & Drop',
+                                _isParcel
+                                    ? 'GO DUDE Parcel Delivery'
+                                    : 'GO DUDE Ride Booking',
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
+                                style: const TextStyle(
                                   color: AppTheme.skyBlue,
                                   fontSize: 15,
                                   fontWeight: FontWeight.w900,
                                 ),
                               ),
                               Text(
-                                'Live GPS Ride-Hailing & Logistics',
+                                _isParcel
+                                    ? 'Islandwide Express Courier'
+                                    : 'Live GPS Ride-Hailing',
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
+                                style: const TextStyle(
                                   color: Color(0xFFBAE6FD),
                                   fontSize: 10,
                                   fontWeight: FontWeight.bold,
@@ -3190,32 +3054,34 @@ class _PickDropViewState extends State<PickDropView> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: _buildModeTab(
-                              id: 'p2p',
-                              title: 'Point to Point',
-                              sub: 'Fixed Drop Location',
+                    if (!_isParcel) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: _buildModeTab(
+                                id: 'p2p',
+                                title: 'Point to Point',
+                                sub: 'Fixed Drop Location',
+                              ),
                             ),
-                          ),
-                          Expanded(
-                            child: _buildModeTab(
-                              id: 'flexible',
-                              title: 'Flexible Ride',
-                              sub: 'GPS Metered · Open Drop',
+                            Expanded(
+                              child: _buildModeTab(
+                                id: 'flexible',
+                                title: 'Flexible',
+                                sub: 'GPS Metered · Open Drop',
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
@@ -3225,31 +3091,15 @@ class _PickDropViewState extends State<PickDropView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (_pickupGpsNotice != null || _isDetectingPickupGps) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: _buildPickupGpsBanner(context),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     if (activeTrip != null) ...[
                       _buildActiveRideLiveBanner(activeTrip),
-                      const SizedBox(height: 14),
-                    ],
-
-                    if (_bookingMode == 'p2p') ...[
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _buildP2PSubTab(
-                              isParcel: false,
-                              title: 'Passenger Ride',
-                              icon: Icons.person,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: _buildP2PSubTab(
-                              isParcel: true,
-                              title: 'Courier / Parcel',
-                              icon: Icons.local_shipping,
-                            ),
-                          ),
-                        ],
-                      ),
                       const SizedBox(height: 14),
                     ],
 
@@ -4063,9 +3913,9 @@ class _PickDropViewState extends State<PickDropView> {
         serviceLabel: 'Parcel Delivery',
         accentColor: AppTheme.primaryBlue,
         serviceIcon: Icons.inventory_2_rounded,
-        headline: '$_parcelCategory · ${_selectedVehicle.name}',
+        headline: 'Parcel Delivery · ${_selectedVehicle.name}',
         subheadline:
-            '${_routeMetrics.distanceKm.toStringAsFixed(1)} km · $parcelCount pkg · ${parcelWeight.toStringAsFixed(1)} kg${_isFragile ? ' · Fragile' : ''}',
+            '${_routeMetrics.distanceKm.toStringAsFixed(1)} km · $parcelCount parcel${parcelCount > 1 ? 's' : ''} · ${parcelWeight.toStringAsFixed(1)} kg',
         routeAndDetailRows: [
           ConfirmationDetailRow(
             icon: Icons.radio_button_checked_rounded,
@@ -4073,7 +3923,7 @@ class _PickDropViewState extends State<PickDropView> {
             label: 'PICKUP LOCATION & SENDER',
             value: _originLoc.address,
             subtitle:
-                '${_senderNameController.text.trim()} · ${_senderPhoneController.text.trim()}${_pickupInstrController.text.trim().isNotEmpty ? '\nNote: ${_pickupInstrController.text.trim()}' : ''}',
+                '${_senderNameController.text.trim()} · ${_senderPhoneController.text.trim()}',
           ),
           ConfirmationDetailRow(
             icon: Icons.location_on_rounded,
@@ -4081,17 +3931,16 @@ class _PickDropViewState extends State<PickDropView> {
             label: 'DROP-OFF LOCATION & RECIPIENT',
             value: _destLoc.address,
             subtitle:
-                '${_recipientNameController.text.trim()} · ${_recipientPhoneController.text.trim()}${_deliveryInstrController.text.trim().isNotEmpty ? '\nNote: ${_deliveryInstrController.text.trim()}' : ''}',
+                '${_recipientNameController.text.trim()} · ${_recipientPhoneController.text.trim()}',
           ),
           ConfirmationDetailRow(
             icon: Icons.local_shipping_rounded,
             iconColor: AppTheme.primaryBlue,
             label: 'PARCEL & COURIER',
-            value: _parcelDescController.text.trim().isEmpty
-                ? _parcelCategory
-                : '$_parcelCategory — ${_parcelDescController.text.trim()}',
+            value:
+                '$parcelCount parcel${parcelCount > 1 ? 's' : ''} · ${parcelWeight.toStringAsFixed(1)} kg',
             subtitle:
-                'Vehicle: ${_selectedVehicle.name} · ETA ${_selectedVehicle.etaMins} mins${_parcelNoteController.text.trim().isNotEmpty ? '\nHandling: ${_parcelNoteController.text.trim()}' : ''}',
+                'Vehicle: ${_selectedVehicle.name} · ETA ${_selectedVehicle.etaMins} mins',
           ),
         ],
         fareRows: [
@@ -4359,38 +4208,7 @@ class _PickDropViewState extends State<PickDropView> {
                   color: AppTheme.primaryText(context),
                 ),
               ),
-              const SizedBox(height: 8),
-              SizedBox(
-                height: 32,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: _parcelCategories.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 6),
-                  itemBuilder: (context, idx) {
-                    final cat = _parcelCategories[idx];
-                    final sel = _parcelCategory == cat;
-                    return ChoiceChip(
-                      label: Text(cat, style: const TextStyle(fontSize: 10)),
-                      selected: sel,
-                      onSelected: (_) {
-                        setState(() => _parcelCategory = cat);
-                        unawaited(_refreshEstimateAndNearby());
-                      },
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _parcelDescController,
-                style: const TextStyle(fontSize: 12),
-                decoration: const InputDecoration(
-                  labelText: 'Parcel Description (required)',
-                  isDense: true,
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
@@ -4401,7 +4219,7 @@ class _PickDropViewState extends State<PickDropView> {
                       onChanged: (_) => unawaited(_refreshEstimateAndNearby()),
                       style: const TextStyle(fontSize: 12),
                       decoration: const InputDecoration(
-                        labelText: 'Weight (kg)',
+                        labelText: 'Parcel Weight (kg)',
                         isDense: true,
                         border: OutlineInputBorder(),
                       ),
@@ -4415,21 +4233,11 @@ class _PickDropViewState extends State<PickDropView> {
                       onChanged: (_) => unawaited(_refreshEstimateAndNearby()),
                       style: const TextStyle(fontSize: 12),
                       decoration: const InputDecoration(
-                        labelText: 'Parcels',
+                        labelText: 'Number of Parcels',
                         isDense: true,
                         border: OutlineInputBorder(),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  FilterChip(
-                    label:
-                        const Text('Fragile', style: TextStyle(fontSize: 10)),
-                    selected: _isFragile,
-                    onSelected: (v) {
-                      setState(() => _isFragile = v);
-                      unawaited(_refreshEstimateAndNearby());
-                    },
                   ),
                 ],
               ),
@@ -4454,7 +4262,7 @@ class _PickDropViewState extends State<PickDropView> {
                       keyboardType: TextInputType.phone,
                       style: const TextStyle(fontSize: 11),
                       decoration: const InputDecoration(
-                        labelText: 'Sender Phone',
+                        labelText: 'Sender Phone Number',
                         isDense: true,
                         border: OutlineInputBorder(),
                       ),
@@ -4483,51 +4291,13 @@ class _PickDropViewState extends State<PickDropView> {
                       keyboardType: TextInputType.phone,
                       style: const TextStyle(fontSize: 11),
                       decoration: const InputDecoration(
-                        labelText: 'Recipient Phone',
+                        labelText: 'Recipient Phone Number',
                         isDense: true,
                         border: OutlineInputBorder(),
                       ),
                     ),
                   ),
                 ],
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _pickupInstrController,
-                      style: const TextStyle(fontSize: 11),
-                      decoration: const InputDecoration(
-                        labelText: 'Pickup Instructions',
-                        isDense: true,
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _deliveryInstrController,
-                      style: const TextStyle(fontSize: 11),
-                      decoration: const InputDecoration(
-                        labelText: 'Delivery Instructions',
-                        isDense: true,
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _parcelNoteController,
-                style: const TextStyle(fontSize: 11),
-                decoration: const InputDecoration(
-                  labelText: 'Handling Precautions / Notes',
-                  isDense: true,
-                  border: OutlineInputBorder(),
-                ),
               ),
             ],
           ),
@@ -4634,6 +4404,80 @@ class _PickDropViewState extends State<PickDropView> {
     );
   }
 
+  Widget _buildPickupGpsBanner(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      color: _isDetectingPickupGps
+          ? const Color(0xFFEFF6FF)
+          : const Color(0xFFFFFBEB),
+      child: Row(
+        children: [
+          if (_isDetectingPickupGps)
+            const SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          else
+            const Icon(Icons.location_off_rounded,
+                size: 16, color: Color(0xFFB45309)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              _isDetectingPickupGps
+                  ? 'Detecting your current GPS location...'
+                  : _pickupGpsNotice!,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: _isDetectingPickupGps
+                    ? AppTheme.primaryBlue
+                    : const Color(0xFF92400E),
+              ),
+            ),
+          ),
+          if (!_isDetectingPickupGps) ...[
+            if (_pickupGpsStatus == GpsFixStatus.permissionDeniedForever ||
+                _pickupGpsStatus == GpsFixStatus.serviceDisabled)
+              TextButton(
+                onPressed: () {
+                  if (_pickupGpsStatus ==
+                      GpsFixStatus.permissionDeniedForever) {
+                    unawaited(widget.locationService?.openAppSettings());
+                  } else {
+                    unawaited(widget.locationService?.openLocationSettings());
+                  }
+                },
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text(
+                  'Settings',
+                  style:
+                      TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                ),
+              ),
+            TextButton(
+              onPressed: () =>
+                  _autoDetectInitialGpsPickup(forceManualReset: true),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text(
+                'Retry GPS',
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildModeTab({
     required String id,
     required String title,
@@ -4673,53 +4517,6 @@ class _PickDropViewState extends State<PickDropView> {
               style: TextStyle(
                 color: isSel ? Colors.white70 : AppTheme.slate400,
                 fontSize: 10,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildP2PSubTab({
-    required bool isParcel,
-    required String title,
-    required IconData icon,
-  }) {
-    final isSel = _isParcel == isParcel;
-    return InkWell(
-      onTap: () {
-        setState(() => _isParcel = isParcel);
-        _refreshEstimateAndNearby();
-      },
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        decoration: BoxDecoration(
-          color: isSel ? AppTheme.primaryBlue : AppTheme.cardSurface(context),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-              color: isSel
-                  ? AppTheme.primaryBlue
-                  : AppTheme.subtleBorder(context)),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon,
-                size: 16,
-                color: isSel ? Colors.white : AppTheme.secondaryText(context)),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: isSel ? Colors.white : AppTheme.primaryText(context),
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                ),
               ),
             ),
           ],

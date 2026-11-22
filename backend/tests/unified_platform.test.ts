@@ -205,14 +205,8 @@ function createParcelBody(vehicleType: 'bike' | 'tuktuk' | 'car', lat: number, l
     destinationAddress: 'Clock Tower Rd, Jaffna',
     destLat: lat + 0.012,
     destLng: lng + 0.01,
-    parcelCategory: 'Documents',
-    parcelDescription: 'Signed legal contract',
     parcelCount: 1,
     weightKg: 1.5,
-    lengthCm: 20,
-    widthCm: 15,
-    heightCm: 5,
-    isFragile: false,
     paymentMethod: 'Cash',
   };
 }

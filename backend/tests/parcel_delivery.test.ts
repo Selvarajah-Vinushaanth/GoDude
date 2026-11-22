@@ -121,21 +121,13 @@ function validParcelBody(overrides: Record<string, unknown> = {}) {
     pickupAddress: '128 Hospital Rd, Jaffna',
     pickupLat: 9.6615,
     pickupLng: 80.0255,
-    pickupInstructions: 'Call at gate',
     recipientName: 'Nimal Fernando',
     recipientPhone: '0719876543',
     destinationAddress: 'Temple Road, Nallur',
     destLat: 9.6742,
     destLng: 80.0294,
-    deliveryInstructions: 'Leave with reception if unavailable',
-    parcelCategory: 'Small Packages',
-    parcelDescription: 'Sealed laptop charger & documents',
     parcelCount: 1,
     weightKg: 2.5,
-    lengthCm: 25,
-    widthCm: 20,
-    heightCm: 10,
-    isFragile: true,
     paymentMethod: 'Card (PayHere)',
     ...overrides,
   };
@@ -185,7 +177,8 @@ test('Parcel Scenarios 1-6, 10-14: Eligibility, GPS coordinates, zone rules, cap
 
   const cfgRes = await api('/api/parcels/config');
   assert.equal(cfgRes.status, 200);
-  assert.ok((cfgRes.json.allowedCategories as string[]).includes('Documents'));
+  assert.ok((cfgRes.json.maxWeightKg as number) > 0);
+  assert.ok((cfgRes.json.maxParcelCount as number) >= 1);
 
   // 1-4: Invalid/missing GPS coordinates
   for (const badCoords of [
@@ -229,7 +222,7 @@ test('Parcel Scenarios 1-6, 10-14: Eligibility, GPS coordinates, zone rules, cap
     body: { enforceServiceZones: false },
   });
 
-  // 10: Parcel exceeds bike capacity (15kg > 8kg Bike max; 45cm len > 35cm Bike max)
+  // 10: Parcel exceeds bike capacity (15kg > 8kg Bike max; 4 parcels > Bike limit)
   const overBikeWeight = await api('/api/parcels', {
     method: 'POST',
     token: cust.token,
@@ -238,18 +231,18 @@ test('Parcel Scenarios 1-6, 10-14: Eligibility, GPS coordinates, zone rules, cap
   assert.equal(overBikeWeight.status, 400);
   assert.match(String(overBikeWeight.json.error), /exceeds.*capacity/i);
 
-  const overBikeDim = await api('/api/parcels', {
+  const overBikeCount = await api('/api/parcels', {
     method: 'POST',
     token: cust.token,
-    body: validParcelBody({ vehicleType: 'bike', weightKg: 2, lengthCm: 50 }),
+    body: validParcelBody({ vehicleType: 'bike', weightKg: 2, parcelCount: 5 }),
   });
-  assert.equal(overBikeDim.status, 400);
+  assert.equal(overBikeCount.status, 400);
 
   // Estimate without pre-selecting bike shows bike compatible=false cleanly while tuktuk/car compatible=true
   const estMixed = await api('/api/parcels/estimate', {
     method: 'POST',
     token: cust.token,
-    body: validParcelBody({ vehicleType: undefined, weightKg: 15, lengthCm: 50 }),
+    body: validParcelBody({ vehicleType: undefined, weightKg: 15 }),
   });
   assert.equal(estMixed.status, 200);
   const estList = estMixed.json.estimates as Array<{
@@ -260,23 +253,15 @@ test('Parcel Scenarios 1-6, 10-14: Eligibility, GPS coordinates, zone rules, cap
   assert.equal(estList.find((e) => e.vehicleType === 'bike')?.compatible, false);
   assert.equal(estList.find((e) => e.vehicleType === 'tuktuk')?.compatible, true);
 
-  // 11: Prohibited parcel category or hazardous keywords rejected
-  const badCategory = await api('/api/parcels', {
+  // 11: Invalid parcel count rejected
+  const badCount = await api('/api/parcels', {
     method: 'POST',
     token: cust.token,
-    body: validParcelBody({ parcelCategory: 'Hazardous Fireworks' }),
+    body: validParcelBody({ parcelCount: 0 }),
   });
-  assert.equal(badCategory.status, 400);
+  assert.equal(badCount.status, 400);
 
-  const badKeyword = await api('/api/parcels', {
-    method: 'POST',
-    token: cust.token,
-    body: validParcelBody({ parcelDescription: 'Box of illegal explosive powder' }),
-  });
-  assert.equal(badKeyword.status, 400);
-  assert.match(String(badKeyword.json.error), /prohibited/i);
-
-  // 12-13: Invalid phone number & invalid weight/dimensions
+  // 12-13: Invalid phone number & invalid weight
   const badPhone = await api('/api/parcels', {
     method: 'POST',
     token: cust.token,

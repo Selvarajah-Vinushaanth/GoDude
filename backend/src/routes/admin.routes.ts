@@ -780,7 +780,8 @@ adminRouter.get('/parcels', async (req: AuthenticatedRequest, res) => {
   const parcelsRes = await query(
     `SELECT b.id, b.status, b.vehicle_type, b.pickup_address, b.destination_address,
             b.total_paid_lkr, b.rider_earnings_lkr, b.platform_commission_lkr, b.created_at,
-            pd.sender_name, pd.recipient_name, pd.parcel_category, pd.weight_kg,
+            pd.sender_name, pd.sender_phone, pd.recipient_name, pd.recipient_phone,
+            pd.parcel_count, pd.weight_kg,
             pd.lifecycle_stage, pd.failure_reason, pd.return_reason
      FROM bookings b
      JOIN parcel_deliveries pd ON pd.booking_id = b.id

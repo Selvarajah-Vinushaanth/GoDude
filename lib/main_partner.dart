@@ -89,7 +89,8 @@ class _PartnerRootShellState extends State<PartnerRootShell>
   bool _authenticated = false;
   bool _socketConnected = false;
   PartnerTab _activeTab = PartnerTab.driverHome;
-  String _restaurantAccountSubView = 'overview'; // 'overview' | 'settings' | 'history'
+  String _restaurantAccountSubView =
+      'overview'; // 'overview' | 'settings' | 'history'
 
   bool get _canAccessDriver => _profile?.role == 'driver';
 
@@ -176,7 +177,9 @@ class _PartnerRootShellState extends State<PartnerRootShell>
         _apiClient.fetchProfile(),
         _apiClient.fetchBookings(),
         bootFuture,
-        _apiClient.fetchNotifications().catchError((_) => <Map<String, dynamic>>[]),
+        _apiClient.fetchNotifications().catchError(
+          (_) => <Map<String, dynamic>>[],
+        ),
       ]);
       final profile = results[0] as CustomerProfile;
       final bookings = results[1] as List<ActivityBooking>;
@@ -224,7 +227,9 @@ class _PartnerRootShellState extends State<PartnerRootShell>
       final results = await Future.wait([
         _apiClient.fetchProfile(),
         _apiClient.fetchBookings(),
-        _apiClient.fetchNotifications().catchError((_) => <Map<String, dynamic>>[]),
+        _apiClient.fetchNotifications().catchError(
+          (_) => <Map<String, dynamic>>[],
+        ),
       ]);
       if (!mounted) return;
       final freshProfile = results[0] as CustomerProfile;
@@ -234,7 +239,8 @@ class _PartnerRootShellState extends State<PartnerRootShell>
         _profile = freshProfile;
         _bookings = freshBookings;
         _driverNotifications = freshNotifications;
-        _driverIsOnline = freshProfile.driverProfile?.isOnline ?? _driverIsOnline;
+        _driverIsOnline =
+            freshProfile.driverProfile?.isOnline ?? _driverIsOnline;
         _restaurantSignal++;
       });
     } catch (_) {}
@@ -534,8 +540,7 @@ class _PartnerRootShellState extends State<PartnerRootShell>
         PartnerTab.driverDiscover ||
         PartnerTab.driverEarnings ||
         PartnerTab.driverInbox ||
-        PartnerTab.driverMenu =>
-          _activeTab,
+        PartnerTab.driverMenu => _activeTab,
         _ => PartnerTab.driverHome,
       };
       final driverSubTab = switch (resolvedDriverTab) {
@@ -605,8 +610,7 @@ class _PartnerRootShellState extends State<PartnerRootShell>
       PartnerTab.restaurantOrders ||
       PartnerTab.restaurantMenu ||
       PartnerTab.restaurantEarnings ||
-      PartnerTab.restaurantAccount =>
-        _activeTab,
+      PartnerTab.restaurantAccount => _activeTab,
       _ => PartnerTab.restaurantOrders,
     };
     final restIdx = switch (resolvedRestTab) {
@@ -707,10 +711,7 @@ class _PartnerRootShellState extends State<PartnerRootShell>
           ),
           Text(
             '${profile.phone.isNotEmpty ? profile.phone : profile.email} · ${profile.accountId}',
-            style: const TextStyle(
-              color: AppTheme.skyBlue,
-              fontSize: 12,
-            ),
+            style: const TextStyle(color: AppTheme.skyBlue, fontSize: 12),
           ),
           const SizedBox(height: 6),
           Text(
@@ -803,8 +804,7 @@ class _PartnerRootShellState extends State<PartnerRootShell>
           Expanded(
             child: ActivityView(
               bookings: _bookings,
-              currentLocation:
-                  _locations.isNotEmpty ? _locations.first : null,
+              currentLocation: _locations.isNotEmpty ? _locations.first : null,
               isPartnerMode: true,
               onCancelBooking: (id) async {
                 await _apiClient.cancelBooking(id);
@@ -825,48 +825,51 @@ class _PartnerRootShellState extends State<PartnerRootShell>
         children: [
           _buildAccountHeaderCard(profile),
           const SizedBox(height: 16),
-          ListTile(
-            tileColor: AppTheme.cardSurface(context),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-            leading: const Icon(
-              Icons.storefront_rounded,
-              color: AppTheme.foodGreen,
-            ),
-            title: Text(
-              'Store Profile & Delivery Settings',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: AppTheme.primaryText(context),
-              ),
-            ),
-            subtitle: const Text('Location, prep time, radius & delivery fee'),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () =>
-                setState(() => _restaurantAccountSubView = 'settings'),
+          const GlassAppearanceCard(
+            margin: EdgeInsets.only(bottom: 12),
           ),
-          const SizedBox(height: 10),
-          ListTile(
-            tileColor: AppTheme.cardSurface(context),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-            ),
-            leading: const Icon(
-              Icons.history_rounded,
-              color: AppTheme.savingsOrange,
-            ),
-            title: Text(
-              'Completed Order History',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: AppTheme.primaryText(context),
+          GlassCard(
+            enableBlur: true,
+            borderRadius: 16,
+            padding: EdgeInsets.zero,
+            margin: const EdgeInsets.only(bottom: 10),
+            onTap: () => setState(() => _restaurantAccountSubView = 'settings'),
+            child: ListTile(
+              leading: const Icon(
+                Icons.storefront_rounded,
+                color: AppTheme.foodGreen,
               ),
+              title: Text(
+                'Store Profile & Delivery Settings',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.primaryText(context),
+                ),
+              ),
+              subtitle: const Text('Location, prep time, radius & delivery fee'),
+              trailing: const Icon(Icons.chevron_right_rounded),
             ),
-            subtitle: const Text('Review past orders and payouts'),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () =>
-                setState(() => _restaurantAccountSubView = 'history'),
+          ),
+          GlassCard(
+            enableBlur: true,
+            borderRadius: 16,
+            padding: EdgeInsets.zero,
+            onTap: () => setState(() => _restaurantAccountSubView = 'history'),
+            child: ListTile(
+              leading: const Icon(
+                Icons.history_rounded,
+                color: AppTheme.savingsOrange,
+              ),
+              title: Text(
+                'Completed Order History',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.primaryText(context),
+                ),
+              ),
+              subtitle: const Text('Review past orders and payouts'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+            ),
           ),
           const SizedBox(height: 18),
           OutlinedButton.icon(

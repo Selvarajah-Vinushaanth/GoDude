@@ -92,19 +92,10 @@ export interface BookingApiRecord {
   parcelDetails: {
     senderName: string;
     senderPhone: string;
-    pickupInstructions: string;
     recipientName: string;
     recipientPhone: string;
-    deliveryInstructions: string;
-    parcelCategory: string;
-    parcelDescription: string;
     parcelCount: number;
     weightKg: number;
-    lengthCm: number | null;
-    widthCm: number | null;
-    heightCm: number | null;
-    isFragile: boolean;
-    handlingPrecautions: string;
     lifecycleStage: string;
     pickupVerifiedAt: string | null;
     parcelCondition: string;
@@ -264,19 +255,10 @@ export async function getBookingByIdForApi(
     const pdRes = await query<{
       sender_name: string;
       sender_phone: string;
-      pickup_instructions: string;
       recipient_name: string;
       recipient_phone: string;
-      delivery_instructions: string;
-      parcel_category: string;
-      parcel_description: string;
       parcel_count: number;
       weight_kg: string;
-      length_cm: number | null;
-      width_cm: number | null;
-      height_cm: number | null;
-      is_fragile: boolean;
-      handling_precautions: string;
       lifecycle_stage: string;
       pickup_verified_at: Date | null;
       parcel_condition: string;
@@ -287,10 +269,9 @@ export async function getBookingByIdForApi(
       return_reason: string | null;
       returned_at: Date | null;
     }>(
-      `SELECT sender_name, sender_phone, pickup_instructions,
-              recipient_name, recipient_phone, delivery_instructions,
-              parcel_category, parcel_description, parcel_count, weight_kg,
-              length_cm, width_cm, height_cm, is_fragile, handling_precautions,
+      `SELECT sender_name, sender_phone,
+              recipient_name, recipient_phone,
+              parcel_count, weight_kg,
               lifecycle_stage, pickup_verified_at, parcel_condition,
               arrived_at_dest_at, delivery_verified_at, recipient_verified_name,
               failure_reason, return_reason, returned_at
@@ -304,19 +285,10 @@ export async function getBookingByIdForApi(
       parcelDetails = {
         senderName: pd.sender_name,
         senderPhone: pd.sender_phone,
-        pickupInstructions: pd.pickup_instructions ?? '',
         recipientName: pd.recipient_name,
         recipientPhone: pd.recipient_phone,
-        deliveryInstructions: pd.delivery_instructions ?? '',
-        parcelCategory: pd.parcel_category,
-        parcelDescription: pd.parcel_description,
         parcelCount: Number(pd.parcel_count),
         weightKg: Number(pd.weight_kg),
-        lengthCm: pd.length_cm !== null ? Number(pd.length_cm) : null,
-        widthCm: pd.width_cm !== null ? Number(pd.width_cm) : null,
-        heightCm: pd.height_cm !== null ? Number(pd.height_cm) : null,
-        isFragile: Boolean(pd.is_fragile),
-        handlingPrecautions: pd.handling_precautions ?? '',
         lifecycleStage: pd.lifecycle_stage,
         pickupVerifiedAt: pd.pickup_verified_at ? new Date(pd.pickup_verified_at).toISOString() : null,
         parcelCondition: pd.parcel_condition ?? '',

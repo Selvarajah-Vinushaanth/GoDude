@@ -890,73 +890,89 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
               children: [
                 if (_restaurant != null &&
                     _restaurant!.approvalStatus != 'approved') ...[
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: (_restaurant!.approvalStatus == 'rejected' ||
-                              _restaurant!.approvalStatus == 'suspended')
-                          ? const Color(0xFFFEF2F2)
-                          : const Color(0xFFFFFBEB),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: (_restaurant!.approvalStatus == 'rejected' ||
-                                _restaurant!.approvalStatus == 'suspended')
-                            ? const Color(0xFFFCA5A5)
-                            : const Color(0xFFFDE68A),
+                  Builder(builder: (ctx) {
+                    final dark = AppTheme.isDark(ctx);
+                    final isBad = _restaurant!.approvalStatus == 'rejected' ||
+                        _restaurant!.approvalStatus == 'suspended';
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: dark
+                            ? (isBad
+                                ? Colors.red.withValues(alpha: 0.16)
+                                : AppTheme.savingsOrange.withValues(alpha: 0.16))
+                            : (isBad
+                                ? const Color(0xFFFEF2F2)
+                                : const Color(0xFFFFFBEB)),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: isBad
+                              ? const Color(0xFFFCA5A5)
+                              : const Color(0xFFFDE68A),
+                        ),
                       ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _restaurant!.approvalStatus == 'rejected'
-                              ? 'Application Rejected by Admin'
-                              : _restaurant!.approvalStatus == 'suspended'
-                                  ? 'Restaurant Account Suspended'
-                                  : 'Awaiting Admin Approval',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w900,
-                            color: (_restaurant!.approvalStatus == 'rejected' ||
-                                    _restaurant!.approvalStatus == 'suspended')
-                                ? const Color(0xFF991B1B)
-                                : const Color(0xFF92400E),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _restaurant!.approvalStatus == 'rejected'
+                                ? 'Application Rejected by Admin'
+                                : _restaurant!.approvalStatus == 'suspended'
+                                    ? 'Restaurant Account Suspended'
+                                    : 'Awaiting Admin Approval',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w900,
+                              color: dark
+                                  ? (isBad
+                                      ? const Color(0xFFFCA5A5)
+                                      : AppTheme.foodYellow)
+                                  : (isBad
+                                      ? const Color(0xFF991B1B)
+                                      : const Color(0xFF92400E)),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          _restaurant!.rejectionReason?.trim().isNotEmpty == true
-                              ? 'Admin note: ${_restaurant!.rejectionReason}'
-                              : 'Store opening is locked until approved by GoDude Admin. Updates apply automatically in real time.',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: (_restaurant!.approvalStatus == 'rejected' ||
-                                    _restaurant!.approvalStatus == 'suspended')
-                                ? const Color(0xFF7F1D1D)
-                                : const Color(0xFF78350F),
+                          const SizedBox(height: 4),
+                          Text(
+                            _restaurant!.rejectionReason?.trim().isNotEmpty ==
+                                    true
+                                ? 'Admin note: ${_restaurant!.rejectionReason}'
+                                : 'Store opening is locked until approved by GoDude Admin. Updates apply automatically in real time.',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: dark
+                                  ? AppTheme.secondaryText(ctx)
+                                  : (isBad
+                                      ? const Color(0xFF7F1D1D)
+                                      : const Color(0xFF78350F)),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
+                        ],
+                      ),
+                    );
+                  }),
                 ],
                 if (_statusMessage != null)
                   Container(
                     margin: const EdgeInsets.only(bottom: 12),
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF0FDF4),
+                      color: AppTheme.isDark(context)
+                          ? AppTheme.foodGreen.withValues(alpha: 0.16)
+                          : const Color(0xFFF0FDF4),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                           color: AppTheme.foodGreen.withValues(alpha: 0.4)),
                     ),
                     child: Text(
                       _statusMessage!,
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
-                          color: Color(0xFF166534)),
+                          color: AppTheme.isDark(context)
+                              ? const Color(0xFF86EFAC)
+                              : const Color(0xFF166534)),
                     ),
                   ),
                 if (_restaurant == null) ...[
@@ -1258,14 +1274,18 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFDCFCE7),
+                          color: AppTheme.isDark(context)
+                              ? AppTheme.foodGreen.withValues(alpha: 0.20)
+                              : const Color(0xFFDCFCE7),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(o.status,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.bold,
-                                color: Color(0xFF166534))),
+                                color: AppTheme.isDark(context)
+                                    ? const Color(0xFF86EFAC)
+                                    : const Color(0xFF166534))),
                       ),
                     ],
                   ),
@@ -1392,17 +1412,21 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFEFF6FF),
+                        color: AppTheme.isDark(context)
+                            ? AppTheme.primaryBlue.withValues(alpha: 0.18)
+                            : const Color(0xFFEFF6FF),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
                         o.driverOrRider != null
                             ? 'Rider ${o.driverOrRider!.name} (${o.status}) handles pickup & delivery completion.'
                             : 'Searching nearby rider for pickup (${o.status})...',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          color: AppTheme.primaryBlue,
+                          color: AppTheme.isDark(context)
+                              ? AppTheme.skyBlue
+                              : AppTheme.primaryBlue,
                         ),
                       ),
                     ),

@@ -69,16 +69,8 @@ export interface ParcelEstimateInput {
   destLat: number;
   destLng: number;
   vehicleType?: string;
-  parcelCategory: string;
-  parcelDescription: string;
   parcelCount: number;
   weightKg: number;
-  lengthCm?: number | null;
-  widthCm?: number | null;
-  heightCm?: number | null;
-  isFragile?: boolean;
-  handlingPrecautions?: string;
-  pickupInstructions?: string;
   promoCode?: string;
 }
 
@@ -94,7 +86,6 @@ export interface ParcelVehicleEstimate {
   distanceChargeLKR: number;
   parcelHandlingFeeLKR: number;
   weightSurchargeLKR: number;
-  fragileSurchargeLKR: number;
   extraParcelFeeLKR: number;
   subtotalLKR: number;
   discountLKR: number;
@@ -257,9 +248,6 @@ export function checkVehicleParcelCompatibility(
   input: {
     parcelCount: number;
     weightKg: number;
-    lengthCm?: number | null;
-    widthCm?: number | null;
-    heightCm?: number | null;
   }
 ): { compatible: boolean; reason: string | null } {
   if (!vehicle.supports_parcel) {
@@ -276,24 +264,6 @@ export function checkVehicleParcelCompatibility(
     return {
       compatible: false,
       reason: `Parcel count (${input.parcelCount}) exceeds ${vehicle.name} limit (${vehicle.max_parcel_count}).`,
-    };
-  }
-  if (input.lengthCm && input.lengthCm > vehicle.max_length_cm) {
-    return {
-      compatible: false,
-      reason: `Parcel length (${input.lengthCm} cm) exceeds ${vehicle.name} limit (${vehicle.max_length_cm} cm).`,
-    };
-  }
-  if (input.widthCm && input.widthCm > vehicle.max_width_cm) {
-    return {
-      compatible: false,
-      reason: `Parcel width (${input.widthCm} cm) exceeds ${vehicle.name} limit (${vehicle.max_width_cm} cm).`,
-    };
-  }
-  if (input.heightCm && input.heightCm > vehicle.max_height_cm) {
-    return {
-      compatible: false,
-      reason: `Parcel height (${input.heightCm} cm) exceeds ${vehicle.name} limit (${vehicle.max_height_cm} cm).`,
     };
   }
   return { compatible: true, reason: null };
@@ -321,40 +291,6 @@ export async function validateParcelGlobalEligibility(
   if (input.parcelCount > cfg.max_global_parcel_count) {
     throw new Error(`Maximum ${cfg.max_global_parcel_count} parcels allowed per booking.`);
   }
-  if (input.lengthCm && (input.lengthCm <= 0 || input.lengthCm > cfg.max_global_length_cm)) {
-    throw new Error(`Parcel length must be between 1 and ${cfg.max_global_length_cm} cm.`);
-  }
-  if (input.widthCm && (input.widthCm <= 0 || input.widthCm > cfg.max_global_width_cm)) {
-    throw new Error(`Parcel width must be between 1 and ${cfg.max_global_width_cm} cm.`);
-  }
-  if (input.heightCm && (input.heightCm <= 0 || input.heightCm > cfg.max_global_height_cm)) {
-    throw new Error(`Parcel height must be between 1 and ${cfg.max_global_height_cm} cm.`);
-  }
-
-  const allowed = (cfg.allowed_categories ?? []).map((c) => c.toLowerCase());
-  if (!allowed.includes(input.parcelCategory.trim().toLowerCase())) {
-    throw new Error(
-      `Unsupported parcel category "${input.parcelCategory}". Allowed: ${(cfg.allowed_categories ?? []).join(', ')}.`
-    );
-  }
-
-  const scanText = [
-    input.parcelCategory,
-    input.parcelDescription,
-    input.handlingPrecautions ?? '',
-    input.pickupInstructions ?? '',
-  ]
-    .join(' ')
-    .toLowerCase();
-
-  for (const kw of cfg.prohibited_keywords ?? []) {
-    const cleanKw = kw.trim().toLowerCase();
-    if (cleanKw && scanText.includes(cleanKw)) {
-      throw new Error(
-        `Prohibited parcel item detected ("${kw}"). Restricted or hazardous items cannot be shipped on GO dUDe.`
-      );
-    }
-  }
 
   if (cfg.enforce_service_zones) {
     await assertZoneServiceability(input.pickupLat, input.pickupLng, 'Pickup', client);
@@ -368,7 +304,6 @@ export function calculateVehicleParcelPricing(params: {
   distanceKm: number;
   weightKg: number;
   parcelCount: number;
-  isFragile: boolean;
   promoOffer?: PromoOfferRow | null;
 }) {
   const { vehicle, cfg } = params;
@@ -380,7 +315,6 @@ export function calculateVehicleParcelPricing(params: {
 
   const extraWeightKg = Math.max(0, params.weightKg - Number(cfg.base_weight_included_kg));
   const weightSurchargeLKR = Math.round(extraWeightKg * cfg.weight_surcharge_per_kg_lkr);
-  const fragileSurchargeLKR = params.isFragile ? cfg.fragile_surcharge_lkr : 0;
   const extraParcelFeeLKR =
     params.parcelCount > 1 ? (params.parcelCount - 1) * cfg.extra_parcel_fee_lkr : 0;
 
@@ -389,7 +323,6 @@ export function calculateVehicleParcelPricing(params: {
     distanceChargeLKR +
     parcelHandlingFeeLKR +
     weightSurchargeLKR +
-    fragileSurchargeLKR +
     extraParcelFeeLKR;
 
   const subtotalLKR = Math.min(
@@ -410,7 +343,6 @@ export function calculateVehicleParcelPricing(params: {
     distanceChargeLKR,
     parcelHandlingFeeLKR,
     weightSurchargeLKR,
-    fragileSurchargeLKR,
     extraParcelFeeLKR,
     subtotalLKR,
     discountLKR,
@@ -462,9 +394,6 @@ export async function estimateParcelDelivery(input: ParcelEstimateInput): Promis
     const compat = checkVehicleParcelCompatibility(v, {
       parcelCount: input.parcelCount,
       weightKg: input.weightKg,
-      lengthCm: input.lengthCm,
-      widthCm: input.widthCm,
-      heightCm: input.heightCm,
     });
     const pricing = calculateVehicleParcelPricing({
       vehicle: v,
@@ -472,7 +401,6 @@ export async function estimateParcelDelivery(input: ParcelEstimateInput): Promis
       distanceKm: route.distanceKm,
       weightKg: input.weightKg,
       parcelCount: input.parcelCount,
-      isFragile: Boolean(input.isFragile),
       promoOffer,
     });
     return {
@@ -518,22 +446,13 @@ export async function createParcelBooking(params: {
   pickupAddress: string;
   pickupLat: number;
   pickupLng: number;
-  pickupInstructions?: string;
   recipientName: string;
   recipientPhone: string;
   destinationAddress: string;
   destLat: number;
   destLng: number;
-  deliveryInstructions?: string;
-  parcelCategory: string;
-  parcelDescription: string;
   parcelCount: number;
   weightKg: number;
-  lengthCm?: number | null;
-  widthCm?: number | null;
-  heightCm?: number | null;
-  isFragile?: boolean;
-  handlingPrecautions?: string;
   paymentMethod: string;
   promoCode?: string;
   idempotencyKey?: string;
@@ -594,16 +513,8 @@ export async function createParcelBooking(params: {
         destLat: params.destLat,
         destLng: params.destLng,
         vehicleType: canonicalVehicleType,
-        parcelCategory: params.parcelCategory,
-        parcelDescription: params.parcelDescription,
         parcelCount: params.parcelCount,
         weightKg: params.weightKg,
-        lengthCm: params.lengthCm,
-        widthCm: params.widthCm,
-        heightCm: params.heightCm,
-        isFragile: params.isFragile,
-        handlingPrecautions: params.handlingPrecautions,
-        pickupInstructions: params.pickupInstructions,
         promoCode: params.promoCode,
       },
       cfg,
@@ -621,9 +532,6 @@ export async function createParcelBooking(params: {
     const compat = checkVehicleParcelCompatibility(vehicle, {
       parcelCount: params.parcelCount,
       weightKg: params.weightKg,
-      lengthCm: params.lengthCm,
-      widthCm: params.widthCm,
-      heightCm: params.heightCm,
     });
     if (!compat.compatible) {
       throw new Error(compat.reason || 'Parcel exceeds selected vehicle capacity.');
@@ -642,7 +550,6 @@ export async function createParcelBooking(params: {
       distanceKm: route.distanceKm,
       weightKg: params.weightKg,
       parcelCount: params.parcelCount,
-      isFragile: Boolean(params.isFragile),
       promoOffer,
     });
 
@@ -657,9 +564,9 @@ export async function createParcelBooking(params: {
     const title = `Courier · ${vehicle.name}`;
     const subtitle = `${params.pickupAddress.split(',')[0]} → ${params.destinationAddress.split(',')[0]}`;
     const parcelSummary = [
-      `Category: ${params.parcelCategory} (${params.parcelCount}x, ${params.weightKg} kg)`,
+      `Parcel: ${params.parcelCount} parcel${params.parcelCount > 1 ? 's' : ''} · ${params.weightKg} kg`,
+      `Sender: ${params.senderName.trim()} (${senderPhone})`,
       `Recipient: ${params.recipientName.trim()} (${recipientPhone})`,
-      params.isFragile ? 'Handling: FRAGILE' : 'Handling: Standard',
       `Route: ${route.distanceKm} km (~${route.estimatedMinutes} mins)`,
     ];
     const initialRadiusKm = env.dispatchRadiiKm[0] ?? 2;
@@ -697,14 +604,13 @@ export async function createParcelBooking(params: {
         params.destLat,
         params.destLng,
         canonicalVehicleType,
-        params.parcelDescription.trim(),
+        `${params.parcelCount} parcel(s), ${params.weightKg} kg`,
         JSON.stringify(route.polyline),
         pricing.baseFareLKR + pricing.distanceChargeLKR,
         pricing.parcelHandlingFeeLKR +
         pricing.weightSurchargeLKR +
-        pricing.fragileSurchargeLKR +
         pricing.extraParcelFeeLKR,
-        pricing.weightSurchargeLKR + pricing.fragileSurchargeLKR + pricing.extraParcelFeeLKR,
+        pricing.weightSurchargeLKR + pricing.extraParcelFeeLKR,
         pricing.discountLKR,
         pricing.totalFareLKR,
         pricing.savingsCreditLKR,
@@ -720,40 +626,29 @@ export async function createParcelBooking(params: {
 
     await client.query(
       `INSERT INTO parcel_deliveries (
-        booking_id, sender_name, sender_phone, pickup_instructions,
-        recipient_name, recipient_phone, delivery_instructions,
-        parcel_category, parcel_description, parcel_count, weight_kg,
-        length_cm, width_cm, height_cm, is_fragile, handling_precautions,
+        booking_id, sender_name, sender_phone,
+        recipient_name, recipient_phone,
+        parcel_count, weight_kg,
         lifecycle_stage, pickup_otp_hash, pickup_otp_enc, pickup_otp_expires_at,
         delivery_otp_hash, delivery_otp_enc, delivery_otp_expires_at,
         pricing_snapshot
       ) VALUES (
-        $1, $2, $3, $4,
-        $5, $6, $7,
-        $8, $9, $10, $11,
-        $12, $13, $14, $15, $16,
+        $1, $2, $3,
+        $4, $5,
+        $6, $7,
         'SEARCHING_FOR_RIDER',
-        $17, $18, NOW() + ($19 || ' minutes')::interval,
-        $20, $21, NOW() + ($19 || ' minutes')::interval,
-        $22::jsonb
+        $8, $9, NOW() + ($10 || ' minutes')::interval,
+        $11, $12, NOW() + ($10 || ' minutes')::interval,
+        $13::jsonb
       )`,
       [
         bookingId,
         params.senderName.trim(),
         senderPhone,
-        (params.pickupInstructions ?? '').trim(),
         params.recipientName.trim(),
         recipientPhone,
-        (params.deliveryInstructions ?? '').trim(),
-        params.parcelCategory.trim(),
-        params.parcelDescription.trim(),
         params.parcelCount,
         params.weightKg,
-        params.lengthCm ?? null,
-        params.widthCm ?? null,
-        params.heightCm ?? null,
-        Boolean(params.isFragile),
-        (params.handlingPrecautions ?? '').trim(),
         pickupHash,
         encryptOtp(pickupOtp),
         String(otpTtlMins),

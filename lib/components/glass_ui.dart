@@ -573,6 +573,64 @@ class GlassFloatingNavBar extends StatelessWidget {
   }
 }
 
+/// Shared Light / Dark Glass Appearance toggle row used in Customer and Partner apps.
+class GlassAppearanceToggleRow extends StatelessWidget {
+  const GlassAppearanceToggleRow({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: ThemeController.instance,
+      builder: (context, _) {
+        final darkOn = ThemeController.instance.isDarkMode;
+        return Row(
+          children: [
+            Icon(
+              darkOn ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
+              size: 22,
+              color: AppTheme.primaryText(context),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text(
+                'Glass Appearance',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.primaryText(context),
+                ),
+              ),
+            ),
+            Switch(
+              value: darkOn,
+              activeThumbColor: AppTheme.skyBlue,
+              onChanged: (_) => ThemeController.instance.toggleLightDark(),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Frosted glass card hosting [GlassAppearanceToggleRow] for settings & menus.
+class GlassAppearanceCard extends StatelessWidget {
+  final EdgeInsetsGeometry? margin;
+
+  const GlassAppearanceCard({super.key, this.margin});
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassCard(
+      enableBlur: true,
+      borderRadius: 16,
+      margin: margin,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      child: const GlassAppearanceToggleRow(),
+    );
+  }
+}
+
 /// Floating frosted notification toast bar.
 class GlassToastBanner extends StatelessWidget {
   final String message;

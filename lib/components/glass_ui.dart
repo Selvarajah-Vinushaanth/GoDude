@@ -119,6 +119,7 @@ class GlassHeroHeader extends StatelessWidget {
   final List<Color> gradientColors;
   final Color glowColor;
   final EdgeInsetsGeometry padding;
+  final bool showChrome;
 
   const GlassHeroHeader({
     super.key,
@@ -130,10 +131,14 @@ class GlassHeroHeader extends StatelessWidget {
     ],
     this.glowColor = AppTheme.skyBlue,
     this.padding = const EdgeInsets.fromLTRB(16, 14, 16, 18),
+    this.showChrome = true,
   });
 
   @override
   Widget build(BuildContext context) {
+    if (!showChrome) {
+      return Padding(padding: padding, child: child);
+    }
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
       child: Container(

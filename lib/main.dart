@@ -93,6 +93,20 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
   List<PromotionalOffer> _offers = [];
   List<BusinessMembershipPlan> _membershipPlans = [];
   double _savingsPct = 10.0;
+  double _rideSavingsPct = 10.0;
+  double _parcelSavingsPct = 10.0;
+
+  /// Highest configured savings rate; used for generic (non-service-specific) labels.
+  double get _headlineSavingsPct =>
+      [_savingsPct, _rideSavingsPct, _parcelSavingsPct]
+          .reduce((a, b) => a > b ? a : b);
+
+  void _applyBootSavings(BootstrapPayload boot) {
+    _savingsPct = boot.savingsPct;
+    _rideSavingsPct = boot.rideSavingsPct;
+    _parcelSavingsPct = boot.parcelSavingsPct;
+    LocaleController.instance.setSavingsPct(_headlineSavingsPct);
+  }
 
   // User State loaded from PostgreSQL
   CustomerProfile? _profile;
@@ -190,7 +204,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
           _charities = List<CharityOrganization>.from(boot.charities);
           _offers = List<PromotionalOffer>.from(boot.offers);
           _membershipPlans = List<BusinessMembershipPlan>.from(boot.membershipPlans);
-          _savingsPct = boot.savingsPct;
+          _applyBootSavings(boot);
         });
       }
     } catch (e) {
@@ -239,7 +253,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         _charities = List<CharityOrganization>.from(boot.charities);
         _offers = List<PromotionalOffer>.from(boot.offers);
         _membershipPlans = List<BusinessMembershipPlan>.from(boot.membershipPlans);
-        _savingsPct = boot.savingsPct;
+        _applyBootSavings(boot);
         if (_appliedOffer != null &&
             !_offers.any((o) => o.id == _appliedOffer!.id)) {
           _appliedOffer = null;
@@ -704,7 +718,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         _charities = List<CharityOrganization>.from(boot.charities);
         _offers = List<PromotionalOffer>.from(boot.offers);
         _membershipPlans = List<BusinessMembershipPlan>.from(boot.membershipPlans);
-        _savingsPct = boot.savingsPct;
+        _applyBootSavings(boot);
       });
     } catch (_) {}
   }
@@ -1486,7 +1500,8 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         profile: profile,
         recentBookings: _bookings,
         initialRebookParcel: _rebookParcelSeed,
-        savingsPct: _savingsPct,
+        rideSavingsPct: _rideSavingsPct,
+        parcelSavingsPct: _parcelSavingsPct,
         onModalVisibilityChanged: (hidden) {
           if (mounted && _suppressBottomNav != hidden) {
             setState(() => _suppressBottomNav = hidden);
@@ -1539,14 +1554,14 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         },
         onBackHome: () =>
             setState(() => _activeService = ActiveServiceView.none),
-        savingsPct: _savingsPct,
+        savingsPct: _headlineSavingsPct,
       );
     }
 
     switch (_activeTab) {
       case MainTab.home:
         return HomeView(
-          savingsPct: _savingsPct,
+          savingsPct: _headlineSavingsPct,
           currentLocation: _currentLocation,
           locations: _locations,
           apiClient: _apiClient,
@@ -1682,7 +1697,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         );
       case MainTab.profile:
         return ProfileView(
-          savingsPct: _savingsPct,
+          savingsPct: _headlineSavingsPct,
           profile: profile,
           bookings: _bookings,
           transactions: _savingsTransactions,
@@ -1804,7 +1819,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
                   const SizedBox(width: 10),
                   Expanded(
                     child: _companionServiceBtn(
-                      title: '${_savingsPct.round()}% Savings',
+                      title: '${_headlineSavingsPct.round()}% Savings',
                       sub: 'Bank & Charity',
                       icon: Icons.savings,
                       isActive: _activeService == ActiveServiceView.savings,
@@ -1939,7 +1954,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '${_savingsPct.round()}% Savings Balance',
+                            '${_headlineSavingsPct.round()}% Savings Balance',
                             style: TextStyle(
                               color: Color(0xFFBAE6FD),
                               fontSize: 10,

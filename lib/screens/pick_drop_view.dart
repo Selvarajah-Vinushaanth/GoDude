@@ -34,7 +34,8 @@ class PickDropView extends StatefulWidget {
   final CustomerProfile? profile;
   final ActivityBooking? initialRebookParcel;
   final List<ActivityBooking> recentBookings;
-  final double savingsPct;
+  final double rideSavingsPct;
+  final double parcelSavingsPct;
   final ValueChanged<bool>? onModalVisibilityChanged;
   final ValueChanged<ActivityBooking> onBookingCreated;
   final VoidCallback onBackHome;
@@ -54,7 +55,8 @@ class PickDropView extends StatefulWidget {
     this.profile,
     this.initialRebookParcel,
     this.recentBookings = const [],
-    this.savingsPct = 10.0,
+    this.rideSavingsPct = 10.0,
+    this.parcelSavingsPct = 10.0,
     this.onModalVisibilityChanged,
     required this.onBookingCreated,
     required this.onBackHome,
@@ -70,6 +72,8 @@ class _PickDropViewState extends State<PickDropView> {
 
   late String _bookingMode; // 'p2p' | 'flexible'
   late bool _isParcel;
+  double get _activeSavingsPct =>
+      _isParcel ? widget.parcelSavingsPct : widget.rideSavingsPct;
   late String _originId;
   late String _destinationId;
   late VehicleTypeId _selectedVehicleId;
@@ -534,19 +538,19 @@ class _PickDropViewState extends State<PickDropView> {
         vehicle,
         _outboundRouteMetrics.distanceKm,
         false,
-        widget.savingsPct,
+        _activeSavingsPct,
       );
       final retLeg = calculatePointToPointFare(
         vehicle,
         _returnRouteMetrics.distanceKm,
         false,
-        widget.savingsPct,
+        _activeSavingsPct,
       );
       // Waiting charges start at LKR 0 until the driver manually starts the waiting timer at the Stop
       final totalFare = outLeg.totalFareLKR + retLeg.totalFareLKR;
       final savings = calculateSavingsAllocation(
         totalFare,
-        savingsPct: widget.savingsPct,
+        savingsPct: _activeSavingsPct,
       );
       return PointToPointFareResult(
         baseFareLKR: outLeg.baseFareLKR + retLeg.baseFareLKR,
@@ -560,7 +564,7 @@ class _PickDropViewState extends State<PickDropView> {
       vehicle,
       _routeMetrics.distanceKm,
       _isParcel,
-      widget.savingsPct,
+      _activeSavingsPct,
     );
   }
 
@@ -3773,7 +3777,7 @@ class _PickDropViewState extends State<PickDropView> {
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: Text(
-                                '+${widget.savingsPct.round()}% Savings: LKR ${_p2pFare.savingsAllocationLKR} will be credited to your Savings Wallet on trip completion.',
+                                '+${_activeSavingsPct.round()}% Savings: LKR ${_p2pFare.savingsAllocationLKR} will be credited to your Savings Wallet on trip completion.',
                                 style: const TextStyle(
                                   fontSize: 11,
                                   color: Color(0xFF7C2D12),
@@ -3789,7 +3793,7 @@ class _PickDropViewState extends State<PickDropView> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'Real-time GPS tracks distance travelled and waiting time via WebSocket. ${widget.savingsPct.round()}% Savings credited automatically upon completion.',
+                              'Real-time GPS tracks distance travelled and waiting time via WebSocket. ${_activeSavingsPct.round()}% Savings credited automatically upon completion.',
                               style: TextStyle(
                                   fontSize: 11, color: AppTheme.slate600),
                             ),
@@ -3963,7 +3967,7 @@ class _PickDropViewState extends State<PickDropView> {
         totalAmountText: 'LKR ${formatLKR(_p2pFare.totalFareLKR)}',
         paymentMethod: _paymentMethod,
         savingsPreviewText:
-            '+${widget.savingsPct.round()}% Savings: LKR ${_p2pFare.savingsAllocationLKR} credited upon delivery.',
+            '+${_activeSavingsPct.round()}% Savings: LKR ${_p2pFare.savingsAllocationLKR} credited upon delivery.',
         errorText: _errorMsg,
         isSubmitting: _isConfirmingPayment,
         onGoBack: () {
@@ -4072,8 +4076,8 @@ class _PickDropViewState extends State<PickDropView> {
           : 'LKR ${formatLKR(_p2pFare.totalFareLKR)}',
       paymentMethod: _paymentMethod,
       savingsPreviewText: isFlexible
-          ? '+${widget.savingsPct.round()}% Savings credited to your Savings Wallet on trip completion.'
-          : '+${widget.savingsPct.round()}% Savings: LKR ${_p2pFare.savingsAllocationLKR} credited on trip completion.',
+          ? '+${_activeSavingsPct.round()}% Savings credited to your Savings Wallet on trip completion.'
+          : '+${_activeSavingsPct.round()}% Savings: LKR ${_p2pFare.savingsAllocationLKR} credited on trip completion.',
       errorText: _errorMsg,
       isSubmitting: _isConfirmingPayment,
       onGoBack: () {

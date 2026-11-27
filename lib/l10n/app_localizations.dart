@@ -40,16 +40,26 @@ class LocaleController extends ChangeNotifier {
   }
 
   String tr(String key) => AppStrings.get(_language, key);
+
+  void setSavingsPct(double pct) {
+    if (AppStrings.savingsPct == pct) return;
+    AppStrings.savingsPct = pct;
+    notifyListeners();
+  }
 }
 
 class AppStrings {
+  /// Live headline savings % (set from bootstrap config); substituted into `{pct}`.
+  static double savingsPct = 10.0;
+
   static String get(AppLanguage lang, String key) {
     final map = switch (lang) {
       AppLanguage.en => _en,
       AppLanguage.ta => _ta,
       AppLanguage.si => _si,
     };
-    return map[key] ?? _en[key] ?? key;
+    final raw = map[key] ?? _en[key] ?? key;
+    return raw.replaceAll('{pct}', savingsPct.round().toString());
   }
 
   static const Map<String, String> _en = {
@@ -62,7 +72,7 @@ class AppStrings {
     'nav_history': 'History',
     'nav_partner': 'Partner',
     'welcome_back': 'Welcome to GO dUDe',
-    'customer_tagline': 'Rides, Courier, Eats & 10% Savings across Sri Lanka',
+    'customer_tagline': 'Rides, Courier, Eats & {pct}% Savings across Sri Lanka',
     'partner_tagline': 'Partner Console · Drivers & Restaurants',
     'driver_partner': 'Driver Partner',
     'restaurant_partner': 'Restaurant Partner',
@@ -96,9 +106,9 @@ class AppStrings {
     'service_ride': 'Ride\nBooking',
     'service_ride_sub': 'Bike, Tuk & Car',
     'service_savings': 'Savings &\nDeals',
-    'service_savings_sub': '10% Cashback',
-    'savings_banner_title': '10% Automatic Savings Wallet',
-    'savings_banner_sub': 'Every ride & food order credits 10% directly to your wallet.',
+    'service_savings_sub': '{pct}% Cashback',
+    'savings_banner_title': '{pct}% Automatic Savings Wallet',
+    'savings_banner_sub': 'Every ride & food order credits {pct}% directly to your wallet.',
     'popular_restaurants': 'Popular Restaurants & Kitchens',
     'pickup_point': 'Pickup Point',
     'dropoff_point': 'Drop-off Point',
@@ -130,7 +140,7 @@ class AppStrings {
     'nav_history': 'வரலாறு',
     'nav_partner': 'கூட்டாளர்',
     'welcome_back': 'GO dUDe-க்கு வரவேற்கிறோம்',
-    'customer_tagline': 'இலங்கை முழுவதும் சவாரி, பார்சல், உணவு & 10% சேமிப்பு',
+    'customer_tagline': 'இலங்கை முழுவதும் சவாரி, பார்சல், உணவு & {pct}% சேமிப்பு',
     'partner_tagline': 'கூட்டாளர் தளம் · ஓட்டுநர்கள் & உணவகங்கள்',
     'driver_partner': 'ஓட்டுநர் கூட்டாளர்',
     'restaurant_partner': 'உணவக கூட்டாளர்',
@@ -164,9 +174,9 @@ class AppStrings {
     'service_ride': 'சவாரி\nபதிவு',
     'service_ride_sub': 'பைக், ஆட்டோ & கார்',
     'service_savings': 'சேமிப்பு &\nசலுகைகள்',
-    'service_savings_sub': '10% மீள்பணம்',
-    'savings_banner_title': '10% தானியங்கி சேமிப்புப் பணப்பை',
-    'savings_banner_sub': 'ஒவ்வொரு சவாரி & உணவு ஆர்டரிலும் 10% உங்கள் சேமிப்பில் சேரும்.',
+    'service_savings_sub': '{pct}% மீள்பணம்',
+    'savings_banner_title': '{pct}% தானியங்கி சேமிப்புப் பணப்பை',
+    'savings_banner_sub': 'ஒவ்வொரு சவாரி & உணவு ஆர்டரிலும் {pct}% உங்கள் சேமிப்பில் சேரும்.',
     'popular_restaurants': 'பிரபல உணவகங்கள்',
     'pickup_point': 'ஏறும் இடம் (Pickup)',
     'dropoff_point': 'இறங்கும் இடம் (Drop-off)',
@@ -198,7 +208,7 @@ class AppStrings {
     'nav_history': 'ඉතිහාසය',
     'nav_partner': 'හවුල්කරු',
     'welcome_back': 'GO dUDe වෙත සාදරයෙන් පිළිගනිමු',
-    'customer_tagline': 'ශ්‍රී ලංකාව පුරා ගමන්, පාර්සල්, ආහාර සහ 10% ඉතුරුම්',
+    'customer_tagline': 'ශ්‍රී ලංකාව පුරා ගමන්, පාර්සල්, ආහාර සහ {pct}% ඉතුරුම්',
     'partner_tagline': 'හවුල්කරු පුවරුව · රියදුරන් සහ ආපනශාලා',
     'driver_partner': 'රියදුරු හවුල්කරු',
     'restaurant_partner': 'ආපනශාලා හවුල්කරු',
@@ -232,9 +242,9 @@ class AppStrings {
     'service_ride': 'ගමන්\nවෙන්කරවීම',
     'service_ride_sub': 'බයික්, ත්‍රීවීල් සහ කාර්',
     'service_savings': 'ඉතුරුම් සහ\nදීමනා',
-    'service_savings_sub': '10% මුදල් ආපසු',
-    'savings_banner_title': '10% ස්වයංක්‍රීය ඉතුරුම් පසුම්බිය',
-    'savings_banner_sub': 'සෑම ගමනකින් සහ ආහාර ඇණවුමකින්ම 10% ඔබේ ඉතුරුම් ගිණුමට.',
+    'service_savings_sub': '{pct}% මුදල් ආපසු',
+    'savings_banner_title': '{pct}% ස්වයංක්‍රීය ඉතුරුම් පසුම්බිය',
+    'savings_banner_sub': 'සෑම ගමනකින් සහ ආහාර ඇණවුමකින්ම {pct}% ඔබේ ඉතුරුම් ගිණුමට.',
     'popular_restaurants': 'ජනප්‍රිය ආපනශාලා',
     'pickup_point': 'පිටත්වන ස්ථානය (Pickup)',
     'dropoff_point': 'ගමනාන්තය (Drop-off)',

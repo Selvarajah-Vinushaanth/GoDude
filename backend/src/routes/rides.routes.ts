@@ -69,7 +69,9 @@ ridesRouter.post('/rides/estimate', async (req, res) => {
         radiusKm: 10,
       }),
       query<{ savings_pct?: string | number }>(
-        `SELECT savings_pct FROM ride_config WHERE id = 'default' LIMIT 1`
+        data.isParcel
+          ? `SELECT savings_pct FROM parcel_config WHERE id = 'default' LIMIT 1`
+          : `SELECT savings_pct FROM ride_config WHERE id = 'default' LIMIT 1`
       ),
     ]);
 

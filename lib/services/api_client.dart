@@ -25,6 +25,8 @@ class BootstrapPayload {
   final List<PromotionalOffer> offers;
   final List<BusinessMembershipPlan> membershipPlans;
   final double savingsPct;
+  final double rideSavingsPct;
+  final double parcelSavingsPct;
 
   const BootstrapPayload({
     required this.locations,
@@ -35,6 +37,8 @@ class BootstrapPayload {
     required this.offers,
     required this.membershipPlans,
     this.savingsPct = 10.0,
+    this.rideSavingsPct = 10.0,
+    this.parcelSavingsPct = 10.0,
   });
 }
 
@@ -424,6 +428,16 @@ class ApiClient {
           .toList(),
       savingsPct:
           ((res['savingsConfig'] as Map<String, dynamic>?)?['savingsPct']
+                  as num?)
+              ?.toDouble() ??
+          10.0,
+      rideSavingsPct:
+          ((res['savingsConfig'] as Map<String, dynamic>?)?['rideSavingsPct']
+                  as num?)
+              ?.toDouble() ??
+          10.0,
+      parcelSavingsPct:
+          ((res['savingsConfig'] as Map<String, dynamic>?)?['parcelSavingsPct']
                   as num?)
               ?.toDouble() ??
           10.0,

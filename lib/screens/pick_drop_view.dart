@@ -3773,7 +3773,7 @@ class _PickDropViewState extends State<PickDropView> {
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: Text(
-                                '+10% Savings: LKR ${_p2pFare.savingsAllocationLKR} will be credited to your Savings Wallet on trip completion.',
+                                '+${widget.savingsPct.round()}% Savings: LKR ${_p2pFare.savingsAllocationLKR} will be credited to your Savings Wallet on trip completion.',
                                 style: const TextStyle(
                                   fontSize: 11,
                                   color: Color(0xFF7C2D12),
@@ -3788,8 +3788,8 @@ class _PickDropViewState extends State<PickDropView> {
                                   fontSize: 13, fontWeight: FontWeight.w900),
                             ),
                             const SizedBox(height: 4),
-                            const Text(
-                              'Real-time GPS tracks distance travelled and waiting time via WebSocket. 10% Savings credited automatically upon completion.',
+                            Text(
+                              'Real-time GPS tracks distance travelled and waiting time via WebSocket. ${widget.savingsPct.round()}% Savings credited automatically upon completion.',
                               style: TextStyle(
                                   fontSize: 11, color: AppTheme.slate600),
                             ),

@@ -1698,7 +1698,7 @@ class _FoodsViewState extends State<FoodsView> {
                                                 ),
                                               ),
                                               Text(
-                                                'LKR ${formatLKR(topItem.priceLKR)} · +LKR ${(rest.deliveryFeeLKR * 0.1).round()} Delivery Savings',
+                                                'LKR ${formatLKR(topItem.priceLKR)} · +LKR ${(rest.deliveryFeeLKR * widget.savingsPct / 100).round()} Delivery Savings',
                                                 style: const TextStyle(
                                                   fontSize: 11,
                                                   fontWeight: FontWeight.bold,
@@ -2152,7 +2152,7 @@ class _FoodsViewState extends State<FoodsView> {
                                                   ],
                                                 ),
                                                 Text(
-                                                  '+LKR ${((_activeRestaurant?.deliveryFeeLKR ?? 0) * 0.1).round()} Delivery Savings',
+                                                  '+LKR ${((_activeRestaurant?.deliveryFeeLKR ?? 0) * widget.savingsPct / 100).round()} Delivery Savings',
                                                   style: const TextStyle(
                                                     fontSize: 10,
                                                     fontWeight: FontWeight.bold,

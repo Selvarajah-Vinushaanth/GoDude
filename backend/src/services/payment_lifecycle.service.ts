@@ -438,7 +438,7 @@ export async function captureBookingPayment(
       capturedAmount,
       `pay-${params.bookingId}`,
       isCash
-        ? 'Cash collected by rider; 10% savings deducted from rider balance'
+        ? `Cash collected by rider; ${Number(params.savingsPct ?? 10)}% savings deducted from rider balance`
         : 'Card/QR payment captured upon successful completion',
     ]
   );
@@ -491,7 +491,7 @@ export async function captureBookingPayment(
     return;
   }
 
-  // CASH PAYMENT: customer paid rider directly in cash -> deduct 10% savings from rider's account balance
+  // CASH PAYMENT: customer paid rider directly in cash -> deduct configured savings % from rider's account balance
   if (savingsEarned > 0) {
     if (resolvedDriverId) {
       const existingDeduction = await client.query<{ id: string }>(
@@ -546,7 +546,7 @@ export async function captureBookingPayment(
             : 'Pending Recovery';
       const dwNote =
         shortfallLkr === 0
-          ? `10% Cash savings contribution (LKR ${savingsEarned}) deducted from rider wallet.`
+          ? `${pct}% Cash savings contribution (LKR ${savingsEarned}) deducted from rider wallet.`
           : `Insufficient rider balance (LKR ${balBefore}): deducted LKR ${coveredLkr}, shortfall LKR ${shortfallLkr} queued for auto-recovery.`;
 
       await client.query(

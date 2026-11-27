@@ -1864,7 +1864,7 @@ class _DriverModeViewState extends State<DriverModeView> {
               Text(
                 _netBalanceLKR < 0
                     ? 'Your balance is negative because of your recent cash trips'
-                    : 'Card trip earnings & cash trip 10% savings deductions settle automatically here.',
+                    : 'Card trip earnings & cash trip savings deductions settle automatically here.',
                 style: TextStyle(
                   fontSize: 12.5,
                   color: AppTheme.secondaryText(context),

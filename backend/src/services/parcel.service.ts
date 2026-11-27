@@ -332,7 +332,7 @@ export function calculateVehicleParcelPricing(params: {
   const discountLKR = calculatePromoDiscount(subtotalLKR, params.promoOffer);
   const totalFareLKR = Math.max(0, subtotalLKR - discountLKR);
 
-  const commissionPct = Math.max(0, Math.min(40, Number(cfg.platform_commission_pct)));
+  const commissionPct = Math.max(0, Math.min(45, Number(cfg.platform_commission_pct)));
   const platformCommissionLKR = Math.round((totalFareLKR * commissionPct) / 100);
   const riderEarningsLKR = Math.max(0, totalFareLKR - platformCommissionLKR);
   const savingsPct = Math.max(0, Math.min(100, Number(cfg.savings_pct ?? 10)));
@@ -1049,7 +1049,7 @@ async function completeParcelDeliveryInner(params: {
       ? Math.max(0, Math.round((Date.now() - new Date(b.started_at).getTime()) / 1000))
       : 0;
     const payMethod = params.paymentMethod || b.payment_method;
-    const commissionPct = Math.max(0, Math.min(40, Number(cfg.platform_commission_pct)));
+    const commissionPct = Math.max(0, Math.min(45, Number(cfg.platform_commission_pct)));
     const commissionLkr =
       b.platform_commission_lkr > 0
         ? b.platform_commission_lkr

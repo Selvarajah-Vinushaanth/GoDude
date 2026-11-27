@@ -148,6 +148,9 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshCatalog());
+    }
     if (state == AppLifecycleState.resumed && _authenticated) {
       if (!_hasManualHomeLocationOverride) {
         unawaited(_detectLiveGps(silent: true));
@@ -1543,6 +1546,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
     switch (_activeTab) {
       case MainTab.home:
         return HomeView(
+          savingsPct: _savingsPct,
           currentLocation: _currentLocation,
           locations: _locations,
           apiClient: _apiClient,
@@ -1678,6 +1682,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         );
       case MainTab.profile:
         return ProfileView(
+          savingsPct: _savingsPct,
           profile: profile,
           bookings: _bookings,
           transactions: _savingsTransactions,
@@ -1799,7 +1804,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
                   const SizedBox(width: 10),
                   Expanded(
                     child: _companionServiceBtn(
-                      title: '10% Savings',
+                      title: '${_savingsPct.round()}% Savings',
                       sub: 'Bank & Charity',
                       icon: Icons.savings,
                       isActive: _activeService == ActiveServiceView.savings,
@@ -1933,8 +1938,8 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            '10% Savings Balance',
+                          Text(
+                            '${_savingsPct.round()}% Savings Balance',
                             style: TextStyle(
                               color: Color(0xFFBAE6FD),
                               fontSize: 10,

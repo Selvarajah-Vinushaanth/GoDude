@@ -18,9 +18,11 @@ class ProfileView extends StatefulWidget {
   final VoidCallback? onOpenSavings;
   final VoidCallback? onOpenOffers;
   final VoidCallback onSignOut;
+  final double savingsPct;
 
   const ProfileView({
     super.key,
+    this.savingsPct = 10.0,
     required this.profile,
     required this.bookings,
     required this.transactions,
@@ -176,7 +178,7 @@ class _ProfileViewState extends State<ProfileView> {
                   child: _buildMetricBox(
                     label: 'Total Saved',
                     value: 'LKR ${formatLKR(lifetimeSaved)}',
-                    sub: '10% Auto',
+                    sub: '${widget.savingsPct.round()}% Auto',
                     color: AppTheme.savingsOrange,
                   ),
                 ),
@@ -423,10 +425,10 @@ class _ProfileViewState extends State<ProfileView> {
                   const SizedBox(height: 12),
                 ],
                 if (widget.profile.bankAccounts.isEmpty)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.symmetric(vertical: 12),
                     child: Text(
-                      'Link a Sri Lankan bank account to withdraw your 10% Savings balance. Cards & LankaPay QR are supported at checkout.',
+                      'Link a Sri Lankan bank account to withdraw your ${widget.savingsPct.round()}% Savings balance. Cards & LankaPay QR are supported at checkout.',
                       style: TextStyle(fontSize: 12, color: AppTheme.slate500),
                     ),
                   )
@@ -477,7 +479,7 @@ class _ProfileViewState extends State<ProfileView> {
                       widget.onOpenSavings!();
                     },
                     icon: const Icon(Icons.savings_outlined, size: 18),
-                    label: const Text('View 10% Savings Ledger & Withdrawals'),
+                    label: Text('View ${widget.savingsPct.round()}% Savings Ledger & Withdrawals'),
                   ),
                 ],
               ],
@@ -512,8 +514,8 @@ class _ProfileViewState extends State<ProfileView> {
             const SizedBox(height: 12),
             _policySummaryTile(
               ctx,
-              '10% Automatic Savings Policy',
-              'GO dUDe credits 10% of eligible delivery fees & completed rides directly to your savings ledger.',
+              '${widget.savingsPct.round()}% Automatic Savings Policy',
+              'GO dUDe credits ${widget.savingsPct.round()}% of eligible delivery fees & completed rides directly to your savings ledger.',
             ),
             const Divider(height: 16),
             _policySummaryTile(
@@ -586,7 +588,7 @@ class _ProfileViewState extends State<ProfileView> {
             ),
             const SizedBox(height: 8),
             Text(
-              'GO dUDe is Sri Lanka\'s super app for passenger rides, return journeys, courier parcels, GoDude Eats food delivery, and automated 10% customer savings.',
+              'GO dUDe is Sri Lanka\'s super app for passenger rides, return journeys, courier parcels, GoDude Eats food delivery, and automated ${widget.savingsPct.round()}% customer savings.',
               style: TextStyle(fontSize: 12, color: AppTheme.secondaryText(ctx)),
             ),
             const SizedBox(height: 12),
@@ -849,7 +851,7 @@ class _ProfileViewState extends State<ProfileView> {
                               ),
                               const SizedBox(height: 8),
                               Text(
-                                '10% Wallet Balance · LKR ${formatLKR(ledger.totalBalanceLKR)}',
+                                '${widget.savingsPct.round()}% Wallet Balance · LKR ${formatLKR(ledger.totalBalanceLKR)}',
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 12,

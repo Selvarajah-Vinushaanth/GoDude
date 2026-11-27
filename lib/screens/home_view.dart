@@ -37,8 +37,11 @@ class HomeView extends StatefulWidget {
   final ValueChanged<MainTab> onNavigateTab;
   final ValueChanged<PromotionalOffer> onApplyOfferCode;
 
+  final double savingsPct;
+
   const HomeView({
     super.key,
+    this.savingsPct = 10.0,
     required this.currentLocation,
     required this.locations,
     this.apiClient,
@@ -1742,7 +1745,7 @@ class _HomeViewState extends State<HomeView> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Expanded(
+                          Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -1755,7 +1758,7 @@ class _HomeViewState extends State<HomeView> {
                                   ),
                                 ),
                                 Text(
-                                  '10% Automatic Savings Credited on Every Order',
+                                  '${widget.savingsPct.round()}% Automatic Savings Credited on Every Order',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(

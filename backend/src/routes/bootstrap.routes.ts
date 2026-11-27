@@ -21,6 +21,7 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
       plansRes,
       deliveryCfgRes,
       rideCfgRes,
+      parcelCfgRes,
     ] = await Promise.all([
       query(
         `SELECT id, name, area, city, address, lat, lng
@@ -54,6 +55,9 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
       query<{ platform_commission_pct?: string | number; savings_pct?: string | number }>(
         `SELECT platform_commission_pct, savings_pct FROM ride_config WHERE id = 'default' LIMIT 1`
       ),
+      query<{ platform_commission_pct?: string | number; savings_pct?: string | number }>(
+        `SELECT platform_commission_pct, savings_pct FROM parcel_config WHERE id = 'default' LIMIT 1`
+      ).catch(() => ({ rows: [] as Array<{ platform_commission_pct?: string | number; savings_pct?: string | number }> })),
     ]);
 
     const addonsByItem = new Map<string, Array<{ id: string; label: string; priceLKR: number }>>();
@@ -152,6 +156,8 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
         savingsPct: Number(deliveryCfgRes.rows[0]?.savings_pct ?? 10),
         rideSavingsPct: Number(rideCfgRes.rows[0]?.savings_pct ?? 10),
         rideCommissionPct: Number(rideCfgRes.rows[0]?.platform_commission_pct ?? 15),
+        parcelSavingsPct: Number(parcelCfgRes.rows[0]?.savings_pct ?? 10),
+        parcelCommissionPct: Number(parcelCfgRes.rows[0]?.platform_commission_pct ?? 15),
         serviceFeeLKR: Number(deliveryCfgRes.rows[0]?.service_fee_lkr ?? 0),
         foodBasis: 'delivery_fee',
       },

@@ -125,6 +125,19 @@ paymentsRouter.post('/payhere/notify', async (req, res) => {
 
       if (verified) {
         if (isAlreadyCompleted) {
+          const pctTable =
+            booking.service_type === 'Food Delivery'
+              ? 'delivery_config'
+              : booking.service_type === 'Parcel Delivery'
+                ? 'parcel_config'
+                : 'ride_config';
+          const livePctRes = await client.query<{ savings_pct?: string | number }>(
+            `SELECT savings_pct FROM ${pctTable} WHERE id = 'default' LIMIT 1`
+          );
+          const liveSavingsPct = Math.max(
+            0,
+            Math.min(100, Number(livePctRes.rows[0]?.savings_pct ?? 10))
+          );
           await captureBookingPayment(client, {
             bookingId: booking.id,
             userId: booking.customer_id,
@@ -136,7 +149,7 @@ paymentsRouter.post('/payhere/notify', async (req, res) => {
             bookingTitle: booking.title,
             savingsEligibleAmountLkr: booking.delivery_or_service_fee_lkr,
             savingsEarnedLkr: booking.savings_earned_lkr,
-            savingsPct: 10,
+            savingsPct: liveSavingsPct,
           });
         } else {
           await client.query(

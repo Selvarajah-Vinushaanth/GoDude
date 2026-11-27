@@ -760,6 +760,11 @@ adminRouter.patch('/parcel-config', async (req: AuthenticatedRequest, res) => {
         JSON.stringify({ ...d, adminAccountId: req.user?.accountId ?? 'ADM-ALLOWLIST' }),
       ]
     ).catch(() => {});
+    getSocketIo()?.emit('catalog:updated', {
+      reason: 'parcel_config_updated',
+      platformCommissionPct: Number(upd.rows[0]?.platform_commission_pct ?? 15),
+      parcelSavingsPct: Number(upd.rows[0]?.savings_pct ?? 10),
+    });
     res.json({ config: upd.rows[0] });
   } catch (err) {
     res.status(400).json({

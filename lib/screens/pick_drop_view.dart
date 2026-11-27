@@ -34,6 +34,7 @@ class PickDropView extends StatefulWidget {
   final CustomerProfile? profile;
   final ActivityBooking? initialRebookParcel;
   final List<ActivityBooking> recentBookings;
+  final int catalogRevision;
   final double rideSavingsPct;
   final double parcelSavingsPct;
   final ValueChanged<bool>? onModalVisibilityChanged;
@@ -55,6 +56,7 @@ class PickDropView extends StatefulWidget {
     this.profile,
     this.initialRebookParcel,
     this.recentBookings = const [],
+    this.catalogRevision = 0,
     this.rideSavingsPct = 10.0,
     this.parcelSavingsPct = 10.0,
     this.onModalVisibilityChanged,
@@ -226,6 +228,12 @@ class _PickDropViewState extends State<PickDropView> {
   @override
   void didUpdateWidget(covariant PickDropView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.catalogRevision != oldWidget.catalogRevision ||
+        widget.rideSavingsPct != oldWidget.rideSavingsPct ||
+        widget.parcelSavingsPct != oldWidget.parcelSavingsPct) {
+      // Admin changed settings: drop cached quotes' staleness by re-requesting.
+      unawaited(_refreshEstimateAndNearby());
+    }
     final oldLoc = oldWidget.currentLocation;
     final newLoc = widget.currentLocation;
     final locationChanged = oldLoc.id != newLoc.id ||

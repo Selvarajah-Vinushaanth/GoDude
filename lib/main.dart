@@ -93,6 +93,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
   List<PromotionalOffer> _offers = [];
   List<BusinessMembershipPlan> _membershipPlans = [];
   double _savingsPct = 10.0;
+  int _catalogRevision = 0;
   double _rideSavingsPct = 10.0;
   double _parcelSavingsPct = 10.0;
 
@@ -719,6 +720,9 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         _offers = List<PromotionalOffer>.from(boot.offers);
         _membershipPlans = List<BusinessMembershipPlan>.from(boot.membershipPlans);
         _applyBootSavings(boot);
+        // Tell open quote screens to re-request server quotes so LKR amounts
+        // (savings, fees, commission-driven fares) match the new settings.
+        _catalogRevision++;
       });
     } catch (_) {}
   }
@@ -1480,6 +1484,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         }),
         onGoToActivity: () => _handleNavigateMainTab(MainTab.activity),
         savingsPct: _savingsPct,
+        catalogRevision: _catalogRevision,
       );
     }
 
@@ -1502,6 +1507,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         initialRebookParcel: _rebookParcelSeed,
         rideSavingsPct: _rideSavingsPct,
         parcelSavingsPct: _parcelSavingsPct,
+        catalogRevision: _catalogRevision,
         onModalVisibilityChanged: (hidden) {
           if (mounted && _suppressBottomNav != hidden) {
             setState(() => _suppressBottomNav = hidden);

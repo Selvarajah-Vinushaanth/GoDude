@@ -45,6 +45,7 @@ class FoodsView extends StatefulWidget {
   final VoidCallback onBackHome;
   final VoidCallback onGoToActivity;
   final double savingsPct;
+  final int catalogRevision;
 
   const FoodsView({
     super.key,
@@ -74,6 +75,7 @@ class FoodsView extends StatefulWidget {
     required this.onBackHome,
     required this.onGoToActivity,
     this.savingsPct = 10.0,
+    this.catalogRevision = 0,
   });
 
   @override
@@ -206,6 +208,11 @@ class _FoodsViewState extends State<FoodsView> {
   @override
   void didUpdateWidget(covariant FoodsView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.catalogRevision != oldWidget.catalogRevision ||
+        widget.savingsPct != oldWidget.savingsPct) {
+      // Admin changed settings: re-request the server quote so LKR amounts update.
+      unawaited(_refreshEstimate());
+    }
     final locationChanged =
         widget.currentLocation.id != oldWidget.currentLocation.id ||
         (widget.currentLocation.lat - oldWidget.currentLocation.lat).abs() >

@@ -548,8 +548,83 @@ class _FakeApiClient extends ApiClient {
   }) async => {'offers': []};
 }
 
+class _CountingEstimateApiClient extends _FakeApiClient {
+  int estimateCalls = 0;
+
+  @override
+  Future<RideEstimateResponse> estimateRide({
+    required double originLat,
+    required double originLng,
+    required double destLat,
+    required double destLng,
+    bool isParcel = false,
+    String tripType = 'one_way',
+    String returnMode = 'wait_and_return',
+    int waitMinutes = 0,
+    double? returnOriginLat,
+    double? returnOriginLng,
+    double? returnDestLat,
+    double? returnDestLng,
+  }) {
+    estimateCalls++;
+    return super.estimateRide(
+      originLat: originLat,
+      originLng: originLng,
+      destLat: destLat,
+      destLng: destLng,
+      isParcel: isParcel,
+      tripType: tripType,
+      returnMode: returnMode,
+      waitMinutes: waitMinutes,
+    );
+  }
+}
+
 void main() {
   SharedPreferences.setMockInitialValues({});
+
+  testWidgets(
+    'PickDropView re-requests its server quote when admin settings change (catalogRevision / savings %)',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final api = _CountingEstimateApiClient();
+      Widget build({required int revision, required double ridePct}) =>
+          MaterialApp(
+            home: Scaffold(
+              body: PickDropView(
+                initialMode: 'p2p',
+                initialIsParcel: false,
+                locations: _testLocations,
+                currentLocation: _testLocations.first,
+                vehicles: _testVehicles,
+                apiClient: api,
+                catalogRevision: revision,
+                rideSavingsPct: ridePct,
+                onBookingCreated: (_) {},
+                onBackHome: () {},
+                onGoToActivity: () {},
+              ),
+            ),
+          );
+      await tester.pumpWidget(build(revision: 0, ridePct: 10));
+      await tester.pumpAndSettle();
+      final before = api.estimateCalls;
+
+      await tester.pumpWidget(build(revision: 1, ridePct: 20));
+      await tester.pumpAndSettle();
+      expect(api.estimateCalls, greaterThan(before));
+
+      final afterChange = api.estimateCalls;
+      await tester.pumpWidget(build(revision: 1, ridePct: 20));
+      await tester.pumpAndSettle();
+      expect(api.estimateCalls, afterChange);
+    },
+  );
 
   testWidgets('GoDudeApp unauthenticated launch displays OTP Sign-In screen', (
     WidgetTester tester,

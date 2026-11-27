@@ -20,6 +20,7 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
       offersRes,
       plansRes,
       deliveryCfgRes,
+      rideCfgRes,
     ] = await Promise.all([
       query(
         `SELECT id, name, area, city, address, lat, lng
@@ -49,6 +50,9 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
       query('SELECT * FROM business_membership_plans ORDER BY monthly_price_lkr ASC'),
       query<{ savings_pct?: string | number; service_fee_lkr?: number }>(
         `SELECT savings_pct, service_fee_lkr FROM delivery_config WHERE id = 'default' LIMIT 1`
+      ),
+      query<{ platform_commission_pct?: string | number; savings_pct?: string | number }>(
+        `SELECT platform_commission_pct, savings_pct FROM ride_config WHERE id = 'default' LIMIT 1`
       ),
     ]);
 
@@ -146,6 +150,8 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
       })),
       savingsConfig: {
         savingsPct: Number(deliveryCfgRes.rows[0]?.savings_pct ?? 10),
+        rideSavingsPct: Number(rideCfgRes.rows[0]?.savings_pct ?? 10),
+        rideCommissionPct: Number(rideCfgRes.rows[0]?.platform_commission_pct ?? 15),
         serviceFeeLKR: Number(deliveryCfgRes.rows[0]?.service_fee_lkr ?? 0),
         foodBasis: 'delivery_fee',
       },

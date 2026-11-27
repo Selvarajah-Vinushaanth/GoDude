@@ -635,3 +635,47 @@ test('Migration 020 & findNearbyDrivers enforce driver service preferences and m
     )
   );
 });
+
+test('Migration 024 & ride_config apply dedicated ride commission and savings rates to Ride bookings', async () => {
+  const { createRideBooking } = await import('../src/services/dispatch.service.js');
+  const origRes = await pool.query<{ platform_commission_pct: string; savings_pct: string }>(
+    `SELECT platform_commission_pct, savings_pct FROM ride_config WHERE id = 'default' LIMIT 1`
+  );
+  const origComm = Number(origRes.rows[0]?.platform_commission_pct ?? 15);
+  const origSav = Number(origRes.rows[0]?.savings_pct ?? 10);
+
+  const cust = await createTestUser('customer');
+  try {
+    await pool.query(
+      `UPDATE ride_config SET platform_commission_pct = 20.00, savings_pct = 12.00 WHERE id = 'default'`
+    );
+    const created = await createRideBooking({
+      customerId: cust.id,
+      bookingMode: 'p2p',
+      isParcel: false,
+      vehicleType: 'tuktuk',
+      pickupAddress: 'Kollupitiya Junction',
+      pickupLat: 6.9147,
+      pickupLng: 79.8501,
+      destinationAddress: 'Bambalapitiya',
+      destLat: 6.8935,
+      destLng: 79.8551,
+      paymentMethod: 'Cash',
+    });
+    cleanupBookingIds.push(created.booking.id);
+
+    const expectedSavings = Math.round(created.booking.subtotalLKR * 0.12);
+    const expectedCommission = Math.round(created.booking.totalPaidLKR * 0.2);
+    assert.equal(created.booking.savingsEarnedLKR, expectedSavings);
+    assert.equal(created.booking.platformCommissionLKR, expectedCommission);
+    assert.equal(
+      created.booking.riderEarningsLKR,
+      Math.max(0, created.booking.totalPaidLKR - expectedCommission)
+    );
+  } finally {
+    await pool.query(
+      `UPDATE ride_config SET platform_commission_pct = $1, savings_pct = $2 WHERE id = 'default'`,
+      [origComm, origSav]
+    );
+  }
+});

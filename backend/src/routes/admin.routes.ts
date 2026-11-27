@@ -501,6 +501,49 @@ adminRouter.patch('/delivery-config', async (req: AuthenticatedRequest, res) => 
   }
 });
 
+adminRouter.get('/ride-config', async (_req: AuthenticatedRequest, res) => {
+  const cfg = await query(`SELECT * FROM ride_config WHERE id = 'default' LIMIT 1`);
+  res.json({ config: cfg.rows[0] ?? null });
+});
+
+const rideConfigSchema = z.object({
+  platformCommissionPct: z.number().min(0).max(45).optional(),
+  savingsPct: z.number().min(0).max(50).optional(),
+});
+
+adminRouter.patch('/ride-config', async (req: AuthenticatedRequest, res) => {
+  try {
+    const data = rideConfigSchema.parse(req.body);
+    const upd = await query(
+      `UPDATE ride_config
+       SET platform_commission_pct = COALESCE($1, platform_commission_pct),
+           savings_pct = COALESCE($2, savings_pct),
+           updated_at = NOW()
+       WHERE id = 'default'
+       RETURNING *`,
+      [data.platformCommissionPct ?? null, data.savingsPct ?? null]
+    );
+    await query(
+      `INSERT INTO admin_audit_logs (admin_user_id, action, target_type, target_id, details)
+       VALUES ($1, 'update_ride_config', 'ride_config', 'default', $2::jsonb)`,
+      [
+        safeAuditAdminUserId(req.user?.sub),
+        JSON.stringify({ ...data, adminAccountId: req.user?.accountId ?? 'ADM-ALLOWLIST' }),
+      ]
+    ).catch(() => {});
+    getSocketIo()?.emit('catalog:updated', {
+      reason: 'ride_config_updated',
+      platformCommissionPct: Number(upd.rows[0]?.platform_commission_pct ?? 15),
+      savingsPct: Number(upd.rows[0]?.savings_pct ?? 10),
+    });
+    res.json({ config: upd.rows[0] ?? null });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to update ride configuration',
+    });
+  }
+});
+
 const deliveryZoneSchema = z.object({
   name: z.string().trim().min(2).max(100),
   city: z.string().trim().min(2).max(80),

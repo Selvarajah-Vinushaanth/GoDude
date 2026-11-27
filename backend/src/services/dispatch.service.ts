@@ -44,6 +44,30 @@ import {
 } from './availability.service.js';
 import { recordCompletedTripDrivingSeconds } from './driving_time.service.js';
 
+async function getRideRatesConfig(client?: PoolClient): Promise<{
+  platformCommissionPct: number;
+  savingsPct: number;
+}> {
+  const runner = client
+    ? (sql: string) =>
+        client.query<{ platform_commission_pct?: string | number; savings_pct?: string | number }>(
+          sql
+        )
+    : (sql: string) =>
+        query<{ platform_commission_pct?: string | number; savings_pct?: string | number }>(sql);
+  const res = await runner(
+    `SELECT platform_commission_pct, savings_pct FROM ride_config WHERE id = 'default' LIMIT 1`
+  );
+  const row = res.rows[0];
+  return {
+    platformCommissionPct: Math.max(
+      0,
+      Math.min(45, Number(row?.platform_commission_pct ?? 15))
+    ),
+    savingsPct: Math.max(0, Math.min(50, Number(row?.savings_pct ?? 10))),
+  };
+}
+
 function isDispatchableBookingStatus(serviceType: string, status: string): boolean {
   if (serviceType === 'Food Delivery') {
     return status === 'Preparing' || status === 'Ready for Pickup';
@@ -612,13 +636,15 @@ export async function createRideBooking(params: {
       ? Math.max(0, Math.min(240, Math.round(params.waitMinutes ?? 0)))
       : 0;
 
-  const savCfgRes = await query<{ savings_pct?: string | number }>(
-    `SELECT savings_pct FROM delivery_config WHERE id = 'default' LIMIT 1`
-  );
-  const configuredSavingsPct = Math.max(
-    0,
-    Math.min(100, Number(savCfgRes.rows[0]?.savings_pct ?? 10))
-  );
+  const rideRates = params.isParcel ? null : await getRideRatesConfig();
+  const parcelSavRes = params.isParcel
+    ? await query<{ savings_pct?: string | number }>(
+        `SELECT savings_pct FROM parcel_config WHERE id = 'default' LIMIT 1`
+      )
+    : null;
+  const configuredSavingsPct = params.isParcel
+    ? Math.max(0, Math.min(100, Number(parcelSavRes?.rows[0]?.savings_pct ?? 10)))
+    : rideRates!.savingsPct;
 
   let routeDistanceKm = 0;
   let outboundDistanceKm = 0;
@@ -788,13 +814,21 @@ export async function createRideBooking(params: {
   const initialRadiusKm = env.dispatchRadiiKm[0] ?? 2;
 
   await withTransaction(async (client) => {
-    const commCfgRes = await client.query<{ platform_commission_pct: string | number }>(
-      `SELECT platform_commission_pct FROM parcel_config WHERE id = 'default' LIMIT 1`
-    );
-    const commissionPct = Math.max(
-      0,
-      Math.min(40, Number(commCfgRes.rows[0]?.platform_commission_pct ?? 15))
-    );
+    const commissionPct = params.isParcel
+      ? Math.max(
+          0,
+          Math.min(
+            45,
+            Number(
+              (
+                await client.query<{ platform_commission_pct: string | number }>(
+                  `SELECT platform_commission_pct FROM parcel_config WHERE id = 'default' LIMIT 1`
+                )
+              ).rows[0]?.platform_commission_pct ?? 15
+            )
+          )
+        )
+      : (await getRideRatesConfig(client)).platformCommissionPct;
     const platformCommissionLKR =
       totalPaidLKR > 0 ? Math.round((totalPaidLKR * commissionPct) / 100) : 0;
     const riderEarningsLKR = Math.max(0, totalPaidLKR - platformCommissionLKR);
@@ -1755,19 +1789,14 @@ export async function recordTripGpsPoint(params: {
         : booking.dest_lng;
 
     if (booking.booking_mode === 'flexible' && booking.vehicle_type) {
-      const [vRes, savCfg] = await Promise.all([
+      const [vRes, rideRates] = await Promise.all([
         client.query<VehicleTierRow>(
           'SELECT * FROM vehicle_types WHERE id = $1',
           [booking.vehicle_type]
         ),
-        client.query<{ savings_pct?: string | number }>(
-          `SELECT savings_pct FROM delivery_config WHERE id = 'default' LIMIT 1`
-        ),
+        getRideRatesConfig(client),
       ]);
-      const savingsPct = Math.max(
-        0,
-        Math.min(100, Number(savCfg.rows[0]?.savings_pct ?? 10))
-      );
+      const savingsPct = rideRates.savingsPct;
       if (vRes.rows[0]) {
         const flex = calculateFlexibleRideFare(
           vRes.rows[0],
@@ -2090,18 +2119,15 @@ export async function startReturnLeg(params: {
     let nextTotal = Number(b.total_paid_lkr);
 
     if (b.wait_started_at && !b.wait_ended_at) {
-      const vRes = b.vehicle_type
-        ? await client.query<{ per_min_wait_lkr: number }>(
-            'SELECT per_min_wait_lkr FROM vehicle_types WHERE id = $1 LIMIT 1',
-            [b.vehicle_type]
-          )
-        : { rows: [] as Array<{ per_min_wait_lkr: number }> };
-      const savCfg = await client.query<{ savings_pct?: string | number }>(
-        `SELECT savings_pct FROM delivery_config WHERE id = 'default' LIMIT 1`
-      );
-      const commCfg = await client.query<{ platform_commission_pct?: string | number }>(
-        `SELECT platform_commission_pct FROM parcel_config WHERE id = 'default' LIMIT 1`
-      );
+      const [vRes, rideRates] = await Promise.all([
+        b.vehicle_type
+          ? client.query<{ per_min_wait_lkr: number }>(
+              'SELECT per_min_wait_lkr FROM vehicle_types WHERE id = $1 LIMIT 1',
+              [b.vehicle_type]
+            )
+          : Promise.resolve({ rows: [] as Array<{ per_min_wait_lkr: number }> }),
+        getRideRatesConfig(client),
+      ]);
 
       const perMinWaitLkr = Math.max(0, Number(vRes.rows[0]?.per_min_wait_lkr ?? 12));
       const elapsedSec = Math.max(
@@ -2119,12 +2145,9 @@ export async function startReturnLeg(params: {
       const discount = Math.max(0, Number(b.discount_lkr ?? 0));
       nextTotal = Math.max(0, nextSubtotal - discount);
 
-      const savingsPct = Math.max(0, Math.min(100, Number(savCfg.rows[0]?.savings_pct ?? 10)));
+      const savingsPct = rideRates.savingsPct;
       const nextSavings = Math.round(nextTotal * (savingsPct / 100));
-      const commissionPct = Math.max(
-        0,
-        Math.min(40, Number(commCfg.rows[0]?.platform_commission_pct ?? 15))
-      );
+      const commissionPct = rideRates.platformCommissionPct;
       const nextCommission = Math.round((nextTotal * commissionPct) / 100);
       const nextRiderEarnings = Math.max(0, nextTotal - nextCommission);
 
@@ -2382,20 +2405,16 @@ export async function completeRideTrip(params: {
         ? Number(b.actual_distance_km)
         : Number(b.estimated_distance_km);
 
+    const isRideService =
+      b.service_type === 'Ride Booking' || b.service_type === 'Flexible Ride';
+    const rideRates = isRideService ? await getRideRatesConfig(client) : null;
+
     if (b.booking_mode === 'flexible' && b.vehicle_type) {
-      const [vRes, savCfg] = await Promise.all([
-        client.query<VehicleTierRow>(
-          'SELECT * FROM vehicle_types WHERE id = $1',
-          [b.vehicle_type]
-        ),
-        client.query<{ savings_pct?: string | number }>(
-          `SELECT savings_pct FROM delivery_config WHERE id = 'default' LIMIT 1`
-        ),
-      ]);
-      const savingsPct = Math.max(
-        0,
-        Math.min(100, Number(savCfg.rows[0]?.savings_pct ?? 10))
+      const vRes = await client.query<VehicleTierRow>(
+        'SELECT * FROM vehicle_types WHERE id = $1',
+        [b.vehicle_type]
       );
+      const savingsPct = rideRates!.savingsPct;
       if (vRes.rows[0]) {
         const flex = calculateFlexibleRideFare(
           vRes.rows[0],
@@ -2429,13 +2448,16 @@ export async function completeRideTrip(params: {
       b.booking_mode === 'flexible' ||
       (finalTotalLKR > 0 && finalCommissionLKR === 0 && finalRiderEarningsLKR === 0)
     ) {
-      const commCfgRes = await client.query<{ platform_commission_pct: string | number }>(
-        `SELECT platform_commission_pct FROM parcel_config WHERE id = 'default' LIMIT 1`
-      );
-      const commissionPct = Math.max(
-        0,
-        Math.min(40, Number(commCfgRes.rows[0]?.platform_commission_pct ?? 15))
-      );
+      let commissionPct = rideRates?.platformCommissionPct ?? 15;
+      if (!isRideService) {
+        const commCfgRes = await client.query<{ platform_commission_pct: string | number }>(
+          `SELECT platform_commission_pct FROM parcel_config WHERE id = 'default' LIMIT 1`
+        );
+        commissionPct = Math.max(
+          0,
+          Math.min(45, Number(commCfgRes.rows[0]?.platform_commission_pct ?? 15))
+        );
+      }
       finalCommissionLKR = Math.round((finalTotalLKR * commissionPct) / 100);
       finalRiderEarningsLKR = Math.max(0, finalTotalLKR - finalCommissionLKR);
     }
@@ -2446,13 +2468,35 @@ export async function completeRideTrip(params: {
         ? 'Delivered'
         : 'Completed';
 
-    const savCfgRes = await client.query<{ savings_pct?: string | number }>(
-      `SELECT savings_pct FROM delivery_config WHERE id = 'default' LIMIT 1`
-    );
-    const activeSavingsPct = Math.max(
-      0,
-      Math.min(100, Number(savCfgRes.rows[0]?.savings_pct ?? 10))
-    );
+    const activeSavingsPct = isRideService
+      ? rideRates!.savingsPct
+      : b.service_type === 'Parcel Delivery'
+        ? Math.max(
+            0,
+            Math.min(
+              100,
+              Number(
+                (
+                  await client.query<{ savings_pct?: string | number }>(
+                    `SELECT savings_pct FROM parcel_config WHERE id = 'default' LIMIT 1`
+                  )
+                ).rows[0]?.savings_pct ?? 10
+              )
+            )
+          )
+        : Math.max(
+            0,
+            Math.min(
+              100,
+              Number(
+                (
+                  await client.query<{ savings_pct?: string | number }>(
+                    `SELECT savings_pct FROM delivery_config WHERE id = 'default' LIMIT 1`
+                  )
+                ).rows[0]?.savings_pct ?? 10
+              )
+            )
+          );
 
     await client.query(
       `UPDATE bookings

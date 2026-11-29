@@ -92,6 +92,10 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
         perMinWaitLKR: Number(v.per_min_wait_lkr),
         parcelHandlingFeeLKR: Number(v.parcel_handling_fee_lkr),
         etaMins: Number(v.eta_mins),
+        surgeMultiplier: Number(v.surge_multiplier ?? 1),
+        maxParcelWeightKg: Number(v.max_parcel_weight_kg ?? 10),
+        maxParcelCount: Number(v.max_parcel_count ?? 3),
+        supportsParcel: Boolean(v.supports_parcel ?? true),
       })),
       restaurants: restaurantsRes.rows
         .map((r) => mapRestaurantForApi(r))

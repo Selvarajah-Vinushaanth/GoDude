@@ -14,6 +14,9 @@ class SavingsView extends StatefulWidget {
       int amountLKR, CharityOrganization charity) onDonateToCharity;
   final VoidCallback onBackHome;
   final double savingsPct;
+  final double? rideSavingsPct;
+  final double? foodSavingsPct;
+  final double? parcelSavingsPct;
 
   const SavingsView({
     super.key,
@@ -24,6 +27,9 @@ class SavingsView extends StatefulWidget {
     required this.onDonateToCharity,
     required this.onBackHome,
     this.savingsPct = 10.0,
+    this.rideSavingsPct,
+    this.foodSavingsPct,
+    this.parcelSavingsPct,
   });
 
   @override
@@ -49,6 +55,17 @@ class _SavingsViewState extends State<SavingsView> {
 
   // Simulator
   int _simulatorSampleLKR = 1000;
+  String _simulatorService = 'ride'; // 'ride' | 'food' | 'parcel'
+
+  double get _ridePct => widget.rideSavingsPct ?? widget.savingsPct;
+  double get _foodPct => widget.foodSavingsPct ?? widget.savingsPct;
+  double get _parcelPct => widget.parcelSavingsPct ?? widget.savingsPct;
+
+  double get _activeSimPct => switch (_simulatorService) {
+        'food' => _foodPct,
+        'parcel' => _parcelPct,
+        _ => _ridePct,
+      };
 
   @override
   void initState() {
@@ -185,7 +202,7 @@ class _SavingsViewState extends State<SavingsView> {
         summarizeSavingsLedger(widget.transactions, currentYearMonth);
     final simResult = calculateSavingsAllocation(
       _simulatorSampleLKR,
-      savingsPct: widget.savingsPct,
+      savingsPct: _activeSimPct,
     );
 
     return Stack(
@@ -443,7 +460,7 @@ class _SavingsViewState extends State<SavingsView> {
                       size: 16, color: AppTheme.savingsOrange),
                   const SizedBox(width: 6),
                   Text(
-                    '${widget.savingsPct.round()}% Savings Rule Calculator',
+                    '${_activeSimPct.round()}% Savings Rule Calculator',
                     style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.bold,
@@ -453,9 +470,52 @@ class _SavingsViewState extends State<SavingsView> {
               ),
               const SizedBox(height: 6),
               Text(
-                '${widget.savingsPct.round()}% of every eligible delivery fee / trip amount is credited automatically to your savings wallet.',
+                'Live reward rates synced from platform settings: Rides ${_ridePct.round()}% · Food Delivery ${_foodPct.round()}% · Parcels ${_parcelPct.round()}%.',
                 style: TextStyle(
                     fontSize: 11, color: AppTheme.mutedText(context)),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  ('ride', 'Ride ${_ridePct.round()}%'),
+                  ('food', 'Food ${_foodPct.round()}%'),
+                  ('parcel', 'Parcel ${_parcelPct.round()}%'),
+                ].map((entry) {
+                  final isSel = _simulatorService == entry.$1;
+                  return Expanded(
+                    child: InkWell(
+                      onTap: () => setState(() => _simulatorService = entry.$1),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(horizontal: 2.5),
+                        padding: const EdgeInsets.symmetric(vertical: 5),
+                        decoration: BoxDecoration(
+                          color: isSel
+                              ? AppTheme.primaryBlue.withValues(
+                                  alpha: AppTheme.isDark(context) ? 0.25 : 0.1)
+                              : AppTheme.chipSurface(context),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: isSel
+                                ? AppTheme.primaryBlue
+                                : Colors.transparent,
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          entry.$2,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: isSel
+                                ? AppTheme.primaryBlue
+                                : AppTheme.secondaryText(context),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
               ),
               const SizedBox(height: 10),
               Row(
@@ -526,7 +586,7 @@ class _SavingsViewState extends State<SavingsView> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        Text('${widget.savingsPct.round()}% Savings',
+                        Text('${_activeSimPct.round()}% Savings',
                             style: const TextStyle(
                                 fontSize: 10, color: AppTheme.savingsOrange)),
                         Text('+LKR ${formatLKR(simResult.savingsCreditLKR)}',

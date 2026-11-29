@@ -445,10 +445,12 @@ PointToPointFareResult calculatePointToPointFare(
   bool isParcelDelivery = false,
   double savingsPct = 10.0,
 ]) {
-  final baseFareLKR = vehicle.baseFareLKR;
+  final surge = vehicle.surgeMultiplier <= 0 ? 1.0 : vehicle.surgeMultiplier;
+  final baseFareLKR = (vehicle.baseFareLKR * surge).round();
   final billableKm = math.max(0.0, distanceKm - 1.0);
-  final distanceChargeLKR = (billableKm * vehicle.perKmRateLKR).round();
-  final parcelHandlingFeeLKR = isParcelDelivery ? 80 : 0;
+  final distanceChargeLKR = (billableKm * vehicle.perKmRateLKR * surge).round();
+  final parcelHandlingFeeLKR =
+      isParcelDelivery ? vehicle.parcelHandlingFeeLKR : 0;
 
   final totalFareLKR = baseFareLKR + distanceChargeLKR + parcelHandlingFeeLKR;
   final eligibleBase = baseFareLKR + distanceChargeLKR;
@@ -470,9 +472,10 @@ FlexibleRideFareResult calculateFlexibleRideRunningFare(
   int elapsedSeconds, {
   double savingsPct = 10.0,
 }) {
-  final baseFareLKR = vehicle.baseFareLKR;
+  final surge = vehicle.surgeMultiplier <= 0 ? 1.0 : vehicle.surgeMultiplier;
+  final baseFareLKR = (vehicle.baseFareLKR * surge).round();
   final distanceFareLKR =
-      (math.max(0.0, travelledKm) * vehicle.perKmRateLKR).round();
+      (math.max(0.0, travelledKm) * vehicle.perKmRateLKR * surge).round();
   final elapsedMinutes = elapsedSeconds ~/ 60;
   final timeChargeLKR = elapsedMinutes * vehicle.perMinWaitLKR;
   final runningTotalLKR = baseFareLKR + distanceFareLKR + timeChargeLKR;

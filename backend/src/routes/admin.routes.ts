@@ -232,7 +232,20 @@ adminRouter.patch('/vehicles/:id', async (req: AuthenticatedRequest, res) => {
       res.status(404).json({ error: 'Vehicle tier not found.' });
       return;
     }
-    getSocketIo()?.emit('catalog:updated', { reason: 'vehicle_pricing_updated' });
+    await query(
+      `INSERT INTO admin_audit_logs (admin_user_id, action, target_type, target_id, details)
+       VALUES ($1, 'update_vehicle_pricing', 'vehicle_type', $2, $3::jsonb)`,
+      [
+        safeAuditAdminUserId(req.user?.sub),
+        String(req.params.id),
+        JSON.stringify({ ...data, adminAccountId: req.user?.accountId ?? 'ADM-ALLOWLIST' }),
+      ]
+    ).catch(() => {});
+    getSocketIo()?.emit('catalog:updated', {
+      reason: 'vehicle_pricing_updated',
+      vehicleId: String(req.params.id),
+      surgeMultiplier: Number(upd.rows[0]?.surge_multiplier ?? 1),
+    });
     res.json({ vehicle: upd.rows[0] });
   } catch (err) {
     res.status(400).json({
@@ -489,9 +502,20 @@ adminRouter.patch('/delivery-config', async (req: AuthenticatedRequest, res) => 
         data.savingsPct ?? null,
       ]
     );
+    await query(
+      `INSERT INTO admin_audit_logs (admin_user_id, action, target_type, target_id, details)
+       VALUES ($1, 'update_delivery_config', 'delivery_config', 'default', $2::jsonb)`,
+      [
+        safeAuditAdminUserId(req.user?.sub),
+        JSON.stringify({ ...data, adminAccountId: req.user?.accountId ?? 'ADM-ALLOWLIST' }),
+      ]
+    ).catch(() => {});
     getSocketIo()?.emit('catalog:updated', {
       reason: 'delivery_config_updated',
       savingsPct: Number(upd.rows[0]?.savings_pct ?? 10),
+      serviceFeeLKR: Number(upd.rows[0]?.service_fee_lkr ?? 0),
+      baseFeeLKR: Number(upd.rows[0]?.base_fee_lkr ?? 100),
+      perKmFeeLKR: Number(upd.rows[0]?.per_km_fee_lkr ?? 35),
     });
     res.json({ config: upd.rows[0] });
   } catch (err) {
@@ -575,6 +599,10 @@ adminRouter.post('/delivery-zones', async (req: AuthenticatedRequest, res) => {
         data.isActive,
       ]
     );
+    getSocketIo()?.emit('catalog:updated', {
+      reason: 'delivery_zone_created',
+      zoneId: ins.rows[0]?.id,
+    });
     res.status(201).json({ zone: ins.rows[0] });
   } catch (err) {
     res.status(400).json({
@@ -809,6 +837,10 @@ adminRouter.patch('/parcel-vehicle-rules/:vehicleId', async (req: AuthenticatedR
       res.status(404).json({ error: 'Vehicle tier not found.' });
       return;
     }
+    getSocketIo()?.emit('catalog:updated', {
+      reason: 'parcel_vehicle_rules_updated',
+      vehicleId: String(req.params.vehicleId),
+    });
     res.json({ vehicleRule: upd.rows[0] });
   } catch (err) {
     res.status(400).json({

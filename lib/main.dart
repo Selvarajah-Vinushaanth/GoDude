@@ -492,6 +492,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
             _socketService.subscribeToBooking(b.id);
           }
           unawaited(_syncBookingsFromServer());
+          unawaited(_refreshCatalog());
         }
       },
       onCatalogUpdated: (event) {
@@ -643,6 +644,28 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
 
   void _handleRealtimeCatalogEvent(Map<String, dynamic> event) {
     if (mounted && event.isNotEmpty) {
+      final reason = event['reason'] as String?;
+      if (reason == 'ride_config_updated' && event['savingsPct'] is num) {
+        setState(() {
+          _rideSavingsPct = (event['savingsPct'] as num).toDouble();
+          LocaleController.instance.setSavingsPct(_headlineSavingsPct);
+          _catalogRevision++;
+        });
+      } else if (reason == 'parcel_config_updated' &&
+          event['parcelSavingsPct'] is num) {
+        setState(() {
+          _parcelSavingsPct = (event['parcelSavingsPct'] as num).toDouble();
+          LocaleController.instance.setSavingsPct(_headlineSavingsPct);
+          _catalogRevision++;
+        });
+      } else if (reason == 'delivery_config_updated' &&
+          event['savingsPct'] is num) {
+        setState(() {
+          _savingsPct = (event['savingsPct'] as num).toDouble();
+          LocaleController.instance.setSavingsPct(_headlineSavingsPct);
+          _catalogRevision++;
+        });
+      }
       final restRaw = event['restaurant'];
       if (restRaw is Map) {
         try {
@@ -735,13 +758,21 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
       ]);
       if (!mounted) return;
       final refreshedProfile = results[0] as CustomerProfile;
+      final savRes = results[1] as SavingsSummaryResponse;
       setState(() {
         _profile = refreshedProfile;
         _bookmarkedIds
           ..clear()
           ..addAll(refreshedProfile.favoriteRestaurantIds);
-        _savingsTransactions =
-            (results[1] as SavingsSummaryResponse).transactions;
+        _savingsTransactions = savRes.transactions;
+        _savingsPct = savRes.savingsPct;
+        if (savRes.rideSavingsPct != null) {
+          _rideSavingsPct = savRes.rideSavingsPct!;
+        }
+        if (savRes.parcelSavingsPct != null) {
+          _parcelSavingsPct = savRes.parcelSavingsPct!;
+        }
+        LocaleController.instance.setSavingsPct(_headlineSavingsPct);
       });
     } catch (_) {}
   }
@@ -888,16 +919,19 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
       if (service == ActiveServiceView.foods) {
         _foodSearchSeed = foodQuery ?? '';
         _foodRestaurantSeed = restaurantId;
-        final shouldRefresh = _lastCatalogRefreshAt == null ||
-            DateTime.now().difference(_lastCatalogRefreshAt!) >
-                const Duration(seconds: 15);
-        if (shouldRefresh) {
-          _lastCatalogRefreshAt = DateTime.now();
-          unawaited(_refreshCatalog());
-        }
       } else if (service == ActiveServiceView.pickdrop) {
         _pickDropModeSeed = pickDropMode ?? 'p2p';
         _pickDropParcelSeed = isParcel ?? false;
+      }
+      final shouldRefresh = _lastCatalogRefreshAt == null ||
+          DateTime.now().difference(_lastCatalogRefreshAt!) >
+              const Duration(seconds: 10);
+      if (shouldRefresh || service == ActiveServiceView.savings) {
+        _lastCatalogRefreshAt = DateTime.now();
+        unawaited(_refreshCatalog());
+      }
+      if (service == ActiveServiceView.savings) {
+        unawaited(_refreshSavingsAndProfile());
       }
       _activeService = service;
     });
@@ -1561,6 +1595,9 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         onBackHome: () =>
             setState(() => _activeService = ActiveServiceView.none),
         savingsPct: _headlineSavingsPct,
+        rideSavingsPct: _rideSavingsPct,
+        foodSavingsPct: _savingsPct,
+        parcelSavingsPct: _parcelSavingsPct,
       );
     }
 

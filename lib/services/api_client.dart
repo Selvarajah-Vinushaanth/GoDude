@@ -155,6 +155,8 @@ class SavingsSummaryResponse {
   final int totalWithdrawnLKR;
   final int totalDonatedLKR;
   final double savingsPct;
+  final double? rideSavingsPct;
+  final double? parcelSavingsPct;
   final List<SavingsTransaction> transactions;
 
   const SavingsSummaryResponse({
@@ -165,6 +167,8 @@ class SavingsSummaryResponse {
     required this.totalWithdrawnLKR,
     required this.totalDonatedLKR,
     this.savingsPct = 10.0,
+    this.rideSavingsPct,
+    this.parcelSavingsPct,
     required this.transactions,
   });
 
@@ -178,6 +182,8 @@ class SavingsSummaryResponse {
       totalWithdrawnLKR: (summary['totalWithdrawnLKR'] as num).toInt(),
       totalDonatedLKR: (summary['totalDonatedLKR'] as num).toInt(),
       savingsPct: (json['savingsPct'] as num?)?.toDouble() ?? 10.0,
+      rideSavingsPct: (json['rideSavingsPct'] as num?)?.toDouble(),
+      parcelSavingsPct: (json['parcelSavingsPct'] as num?)?.toDouble(),
       transactions: (json['transactions'] as List<dynamic>? ?? [])
           .map((e) => SavingsTransaction.fromJson(e as Map<String, dynamic>))
           .toList(),

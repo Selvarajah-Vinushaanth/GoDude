@@ -549,6 +549,7 @@ class VehicleOption {
   final int perMinWaitLKR;
   final int parcelHandlingFeeLKR;
   final int etaMins;
+  final double surgeMultiplier;
 
   const VehicleOption({
     required this.id,
@@ -561,6 +562,7 @@ class VehicleOption {
     required this.perMinWaitLKR,
     this.parcelHandlingFeeLKR = 80,
     required this.etaMins,
+    this.surgeMultiplier = 1.0,
   });
 
   factory VehicleOption.fromJson(Map<String, dynamic> json) => VehicleOption(
@@ -575,6 +577,8 @@ class VehicleOption {
         parcelHandlingFeeLKR:
             (json['parcelHandlingFeeLKR'] as num?)?.toInt() ?? 80,
         etaMins: (json['etaMins'] as num?)?.toInt() ?? 4,
+        surgeMultiplier:
+            (json['surgeMultiplier'] as num?)?.toDouble() ?? 1.0,
       );
 }
 

@@ -21,6 +21,8 @@ import '../utils/calculations.dart';
 
 enum _RideLocationField { pickup, stop, drop }
 
+enum _RideFlowStep { mapHome, locationSearch, routeAndVehicles }
+
 class PickDropView extends StatefulWidget {
   final String initialMode; // 'p2p' | 'flexible'
   final bool initialIsParcel;
@@ -80,10 +82,27 @@ class _PickDropViewState extends State<PickDropView> {
   late String _destinationId;
   late VehicleTypeId _selectedVehicleId;
 
-  // Open directly into booking interface; location picker opens only on field tap
-  bool _showLocationStep = false;
+  // Sequential Ride Booking flow: Step 1 (Map) -> Step 2 (Location Search) -> Step 3 (Route & Vehicles) -> Step 4 (Confirm)
+  _RideFlowStep _rideStep = _RideFlowStep.mapHome;
+  bool get _showLocationStep =>
+      !_isParcel && _rideStep == _RideFlowStep.locationSearch;
   bool _hasSelectedStopOrDrop = false;
   _RideLocationField _activeField = _RideLocationField.drop;
+
+  // Step 1 Map drag / reverse-geocode state
+  gmap.GoogleMapController? _step1MapCtrl;
+  bool _step1DraggingMap = false;
+  LatLngCoord? _step1MapCenter;
+  Timer? _step1GeocodeDebounce;
+  bool _step1SkipNextCameraIdle = false;
+
+  // Step 3 Note, Promo, Friend & Savings Banner UI state
+  final TextEditingController _rideNoteController = TextEditingController();
+  final TextEditingController _ridePromoController = TextEditingController();
+  bool _hideSavingsBanner = false;
+  String _friendName = '';
+  String _friendPhone = '';
+  DateTime? _rideScheduledAt;
 
   // Return trip field semantics:
   // In Return trip: PICKUP (_originLoc) -> STOP (_stopLoc) -> DROP (_finalDropLoc, auto-populated from _originLoc!)
@@ -148,7 +167,7 @@ class _PickDropViewState extends State<PickDropView> {
   GpsFix? _lastGeocodedPickupFix;
 
   void _syncModalVisibility() {
-    final open = _showBookingConfirmation || _completedBookingReceipt != null;
+    final open = !_isParcel || _showBookingConfirmation || _completedBookingReceipt != null;
     if (_lastModalOpenNotified != open) {
       _lastModalOpenNotified = open;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -177,12 +196,20 @@ class _PickDropViewState extends State<PickDropView> {
         .firstWhere((l) => l.id != widget.currentLocation.id,
             orElse: () => widget.locations.last)
         .id;
-    _selectedVehicleId = VehicleTypeId.bike;
+    _selectedVehicleId = (!_isParcel &&
+            widget.vehicles.any((v) => v.id == VehicleTypeId.tuktuk))
+        ? VehicleTypeId.tuktuk
+        : (widget.vehicles.isNotEmpty
+            ? widget.vehicles.first.id
+            : VehicleTypeId.bike);
+    _paymentMethod = _isParcel ? 'Card (PayHere)' : 'Cash';
     _senderNameController.text = widget.profile?.fullName ?? '';
     _senderPhoneController.text = widget.profile?.phone ?? '';
 
-    // Always open directly into Ride or Parcel booking interface from Home
-    _showLocationStep = false;
+    // Start Ride Booking on Step 1 (Full Map + Pickup/Drop Card); Flexible opens Route & Vehicles directly
+    _rideStep = (!_isParcel && _bookingMode == 'flexible')
+        ? _RideFlowStep.routeAndVehicles
+        : _RideFlowStep.mapHome;
 
     _syncPickupTextFromOrigin();
 
@@ -191,7 +218,7 @@ class _PickDropViewState extends State<PickDropView> {
       final pd = rebook.parcelDetails!;
       _isParcel = true;
       _bookingMode = 'p2p';
-      _showLocationStep = false;
+      _rideStep = _RideFlowStep.routeAndVehicles;
       _senderNameController.text = pd['senderName'] as String? ?? '';
       _senderPhoneController.text = pd['senderPhone'] as String? ?? '';
       _recipientNameController.text = pd['recipientName'] as String? ?? '';
@@ -210,12 +237,15 @@ class _PickDropViewState extends State<PickDropView> {
   void dispose() {
     unawaited(_pickupStreamSub?.cancel());
     _inlineSearchDebounce?.cancel();
+    _step1GeocodeDebounce?.cancel();
     _pickupFieldController.dispose();
     _stopFieldController.dispose();
     _dropFieldController.dispose();
     _pickupFocus.dispose();
     _stopFocus.dispose();
     _dropFocus.dispose();
+    _rideNoteController.dispose();
+    _ridePromoController.dispose();
     _senderNameController.dispose();
     _senderPhoneController.dispose();
     _recipientNameController.dispose();
@@ -901,7 +931,7 @@ class _PickDropViewState extends State<PickDropView> {
           _dropFieldController.text = picked.name;
         }
         if (autoAdvanceToMap) {
-          _showLocationStep = false;
+          _rideStep = _RideFlowStep.routeAndVehicles;
         }
       } else {
         // Explicit Drop override in Return trip
@@ -910,7 +940,7 @@ class _PickDropViewState extends State<PickDropView> {
         _returnDropOverriddenByUser = true;
         _dropFieldController.text = picked.name;
         if (autoAdvanceToMap && _hasSelectedStopOrDrop) {
-          _showLocationStep = false;
+          _rideStep = _RideFlowStep.routeAndVehicles;
         }
       }
     });
@@ -2185,8 +2215,11 @@ class _PickDropViewState extends State<PickDropView> {
               _isReturnTrip && _returnScheduledAt != null
                   ? _returnScheduledAt!.toIso8601String()
                   : null,
-          parcelNote: null,
+          parcelNote: _composedRideNote(),
           paymentMethod: _paymentMethod,
+          promoCode: _ridePromoController.text.trim().isNotEmpty
+              ? _ridePromoController.text.trim()
+              : null,
           idempotencyKey: _activeBookingIdempotencyKey,
         );
       }
@@ -2212,13 +2245,2059 @@ class _PickDropViewState extends State<PickDropView> {
     }
   }
 
+  String? _composedRideNote() {
+    final parts = <String>[];
+    if (_friendName.trim().isNotEmpty) {
+      final phone = _friendPhone.trim();
+      parts.add(
+        phone.isNotEmpty
+            ? 'Book for friend: ${_friendName.trim()} ($phone)'
+            : 'Book for friend: ${_friendName.trim()}',
+      );
+    }
+    if (_rideScheduledAt != null) {
+      parts.add(
+        'Scheduled pickup: ${_rideScheduledAt!.toLocal().toString().substring(0, 16)}',
+      );
+    }
+    if (_rideNoteController.text.trim().isNotEmpty) {
+      parts.add(_rideNoteController.text.trim());
+    }
+    return parts.isEmpty ? null : parts.join(' | ');
+  }
+
+  String _formatSavingsPct(double pct) {
+    return pct == pct.roundToDouble()
+        ? pct.round().toString()
+        : pct.toStringAsFixed(1);
+  }
+
+  String _shortVehicleName(VehicleOption v) {
+    switch (v.id) {
+      case VehicleTypeId.tuktuk:
+        return 'Tuk';
+      case VehicleTypeId.bike:
+        return 'Bike';
+      case VehicleTypeId.car:
+        return 'Flex';
+    }
+  }
+
+  String _vehicleSeatCount(VehicleOption v) {
+    switch (v.id) {
+      case VehicleTypeId.tuktuk:
+        return '2';
+      case VehicleTypeId.bike:
+        return '1';
+      case VehicleTypeId.car:
+        return '3';
+    }
+  }
+
+  List<VehicleOption> _orderedRideVehicles() {
+    final list = List<VehicleOption>.from(widget.vehicles);
+    const rank = {
+      VehicleTypeId.tuktuk: 0,
+      VehicleTypeId.bike: 1,
+      VehicleTypeId.car: 2,
+    };
+    list.sort((a, b) => (rank[a.id] ?? 9).compareTo(rank[b.id] ?? 9));
+    return list;
+  }
+
+  String _shortPaymentLabel() {
+    if (_paymentMethod == 'Cash') return 'Cash';
+    if (_paymentMethod.toLowerCase().contains('lankapay')) return 'LankaPay';
+    return 'Card';
+  }
+
+  void _openLocationSearchStep(_RideLocationField field) {
+    setState(() {
+      _activeField = field;
+      _rideStep = _RideFlowStep.locationSearch;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (field == _RideLocationField.pickup) {
+        _pickupFocus.requestFocus();
+      } else if (field == _RideLocationField.stop) {
+        _stopFocus.requestFocus();
+      } else {
+        _dropFocus.requestFocus();
+      }
+    });
+  }
+
+  Future<void> _pickRideScheduleTime() async {
+    final now = DateTime.now();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: _rideScheduledAt ?? now,
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 30)),
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(
+        _rideScheduledAt ?? now.add(const Duration(minutes: 30)),
+      ),
+    );
+    if (time == null || !mounted) return;
+    setState(() {
+      _rideScheduledAt = DateTime(
+        date.year,
+        date.month,
+        date.day,
+        time.hour,
+        time.minute,
+      );
+    });
+  }
+
+  Future<void> _openBookForFriendModal() async {
+    final nameCtrl = TextEditingController(text: _friendName);
+    final phoneCtrl = TextEditingController(text: _friendPhone);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.cardSurface(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          16,
+          20,
+          MediaQuery.of(ctx).viewInsets.bottom + 24,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppTheme.subtleBorder(ctx),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Book for a friend',
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.primaryText(ctx),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Share rider name and contact number with the assigned driver.',
+              style: TextStyle(fontSize: 12.5, color: AppTheme.mutedText(ctx)),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: nameCtrl,
+              decoration: InputDecoration(
+                labelText: 'Friend Name',
+                hintText: 'e.g. Kasun Perera',
+                prefixIcon: const Icon(Icons.person_outline_rounded),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: phoneCtrl,
+              keyboardType: TextInputType.phone,
+              decoration: InputDecoration(
+                labelText: 'Friend Mobile Number',
+                hintText: '07X XXX XXXX',
+                prefixIcon: const Icon(Icons.phone_outlined),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                if (_friendName.isNotEmpty)
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () {
+                        setState(() {
+                          _friendName = '';
+                          _friendPhone = '';
+                        });
+                        Navigator.pop(ctx);
+                      },
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      child: const Text('Book for Myself'),
+                    ),
+                  ),
+                if (_friendName.isNotEmpty) const SizedBox(width: 10),
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: () {
+                      setState(() {
+                        _friendName = nameCtrl.text.trim();
+                        _friendPhone = phoneCtrl.text.trim();
+                      });
+                      Navigator.pop(ctx);
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF0088FF),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: const Text(
+                      'Save Rider',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    phoneCtrl.dispose();
+  }
+
+  Future<void> _openQuickRideOptionsSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppTheme.cardSurface(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppTheme.subtleBorder(ctx),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Ride Options',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: AppTheme.primaryText(ctx),
+                ),
+              ),
+              const SizedBox(height: 8),
+              ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: Color(0xFFE0F2FE),
+                  child: Icon(Icons.person_outline_rounded,
+                      color: Color(0xFF0088FF)),
+                ),
+                title: Text(
+                  _friendName.isNotEmpty
+                      ? 'Booking for $_friendName'
+                      : 'Book for a friend',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: const Text('Add passenger name & contact number'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  unawaited(_openBookForFriendModal());
+                },
+              ),
+              ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: Color(0xFFFEF3C7),
+                  child: Icon(Icons.speed_rounded, color: Color(0xFFD97706)),
+                ),
+                title: const Text(
+                  'Flexible Open Ride',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: const Text('GPS metered ride without fixed drop-off'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  setState(() {
+                    _bookingMode = 'flexible';
+                    _rideStep = _RideFlowStep.routeAndVehicles;
+                  });
+                  unawaited(_refreshEstimateAndNearby());
+                },
+              ),
+              ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: Color(0xFFDCFCE7),
+                  child: Icon(Icons.favorite_border_rounded,
+                      color: Color(0xFF16A34A)),
+                ),
+                title: const Text(
+                  'Saved Addresses',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: const Text('Choose from Home, Work & saved places'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  unawaited(_openSavedAddressesPicker());
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openPaymentMethodSheet() async {
+    const methods = [
+      ('Cash', Icons.payments_outlined, Color(0xFF22C55E),
+          'Pay driver directly in cash'),
+      ('Card (PayHere)', Icons.credit_card_rounded, Color(0xFF0088FF),
+          'Visa / Mastercard via PayHere'),
+      ('LankaPay QR', Icons.qr_code_2_rounded, Color(0xFFF58220),
+          'Instant Sri Lanka QR payment'),
+    ];
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppTheme.cardSurface(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppTheme.subtleBorder(ctx),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Select Payment Method',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: AppTheme.primaryText(ctx),
+                ),
+              ),
+              const SizedBox(height: 8),
+              ...methods.map((m) {
+                final isSelected = _paymentMethod == m.$1;
+                return ListTile(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  selected: isSelected,
+                  selectedTileColor:
+                      const Color(0xFF0088FF).withValues(alpha: 0.08),
+                  leading: Icon(m.$2, color: m.$3),
+                  title: Text(
+                    m.$1,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(m.$4, style: const TextStyle(fontSize: 12)),
+                  trailing: Icon(
+                    isSelected
+                        ? Icons.check_circle_rounded
+                        : Icons.radio_button_unchecked,
+                    color: isSelected
+                        ? const Color(0xFF0088FF)
+                        : AppTheme.mutedText(ctx),
+                  ),
+                  onTap: () {
+                    setState(() => _paymentMethod = m.$1);
+                    Navigator.pop(ctx);
+                  },
+                );
+              }),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openRideNoteSheet() async {
+    final ctrl = TextEditingController(text: _rideNoteController.text);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.cardSurface(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          16,
+          20,
+          MediaQuery.of(ctx).viewInsets.bottom + 24,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Add note for driver',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.primaryText(ctx),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: ctrl,
+              maxLines: 3,
+              autofocus: true,
+              decoration: InputDecoration(
+                hintText: 'Landmark, gate number, luggage info...',
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            ElevatedButton(
+              onPressed: () {
+                setState(() => _rideNoteController.text = ctrl.text.trim());
+                Navigator.pop(ctx);
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFFCD36A),
+                foregroundColor: const Color(0xFF111827),
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(24),
+                ),
+              ),
+              child: const Text(
+                'Save Note',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    ctrl.dispose();
+  }
+
+  Future<void> _openRidePromoSheet() async {
+    final ctrl = TextEditingController(text: _ridePromoController.text);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.cardSurface(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          16,
+          20,
+          MediaQuery.of(ctx).viewInsets.bottom + 24,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Add Promo Code',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.primaryText(ctx),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: ctrl,
+              textCapitalization: TextCapitalization.characters,
+              autofocus: true,
+              decoration: InputDecoration(
+                hintText: 'Enter promo code (e.g. GODUDE10)',
+                prefixIcon: const Icon(Icons.confirmation_number_outlined),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                if (_ridePromoController.text.isNotEmpty)
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () {
+                        setState(() => _ridePromoController.clear());
+                        Navigator.pop(ctx);
+                      },
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(24),
+                        ),
+                      ),
+                      child: const Text('Remove'),
+                    ),
+                  ),
+                if (_ridePromoController.text.isNotEmpty)
+                  const SizedBox(width: 10),
+                Expanded(
+                  child: ElevatedButton(
+                    onPressed: () {
+                      setState(
+                        () => _ridePromoController.text =
+                            ctrl.text.trim().toUpperCase(),
+                      );
+                      Navigator.pop(ctx);
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF0088FF),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                    ),
+                    child: const Text(
+                      'Apply Promo',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    ctrl.dispose();
+  }
+
+  void _showVehicleFareInfoDialog(VehicleOption v, int totalLkr, int savLkr) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            VehicleIllustration(type: v.id, width: 42, height: 28),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                v.name,
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _fareInfoRow('Base Fare', 'LKR ${formatLKR(v.baseFareLKR)}'),
+            _fareInfoRow('Per km Rate', 'LKR ${v.perKmRateLKR}/km'),
+            _fareInfoRow('Waiting Fee', 'LKR ${v.perMinWaitLKR}/min'),
+            if (v.surgeMultiplier > 1.0)
+              _fareInfoRow(
+                'Surge Multiplier',
+                '${v.surgeMultiplier.toStringAsFixed(2)}x',
+              ),
+            const Divider(height: 18),
+            _fareInfoRow(
+              'Estimated Fare (${_routeMetrics.distanceKm.toStringAsFixed(1)} km)',
+              'LKR ${formatLKR(totalLkr)}',
+              bold: true,
+            ),
+            _fareInfoRow(
+              'GoDude Savings (${_formatSavingsPct(_activeSavingsPct)}%)',
+              '+LKR ${formatLKR(savLkr)}',
+              valueColor: const Color(0xFF16A34A),
+              bold: true,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _fareInfoRow(
+    String label,
+    String value, {
+    bool bold = false,
+    Color? valueColor,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Flexible(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+          ),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+              color: valueColor,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFloatingCircleButton({
+    required IconData icon,
+    required VoidCallback onTap,
+    String? tooltip,
+    Color? iconColor,
+  }) {
+    final dark = AppTheme.isDark(context);
+    return Material(
+      color: dark ? AppTheme.cardSurface(context) : Colors.white,
+      shape: const CircleBorder(),
+      elevation: 4,
+      shadowColor: Colors.black.withValues(alpha: 0.18),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: Tooltip(
+          message: tooltip ?? '',
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Icon(
+              icon,
+              size: 22,
+              color: iconColor ?? AppTheme.primaryText(context),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTopRightRideAvatarButton() {
+    final dark = AppTheme.isDark(context);
+    return Material(
+      color: dark ? AppTheme.cardSurface(context) : Colors.white,
+      shape: const CircleBorder(),
+      elevation: 4,
+      shadowColor: Colors.black.withValues(alpha: 0.18),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: _openQuickRideOptionsSheet,
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              const Icon(
+                Icons.emoji_people_rounded,
+                size: 24,
+                color: Color(0xFFF58220),
+              ),
+              Positioned(
+                left: 8,
+                top: 10,
+                child: Container(
+                  width: 6,
+                  height: 6,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF0088FF),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+              Positioned(
+                right: 8,
+                bottom: 10,
+                child: Container(
+                  width: 7,
+                  height: 7,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFF58220),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     _syncModalVisibility();
-    if (_showLocationStep && _bookingMode == 'p2p' && !_isParcel) {
-      return _buildPickMeLocationStep(context);
+    // Parcel Delivery & Flexible Open Ride continue using the existing booking screen
+    if (_isParcel || _bookingMode == 'flexible') {
+      return _buildConfirmBookingStep(context);
     }
-    return _buildConfirmBookingStep(context);
+    // Sequential Ride Booking Flow:
+    // Screen 1 (Map Home) -> Screen 2 (Location Search) -> Screen 3 (Route & Vehicles) -> Confirm Screen
+    return Stack(
+      children: [
+        if (_rideStep == _RideFlowStep.mapHome)
+          _buildRideMapHomeStep(context)
+        else if (_rideStep == _RideFlowStep.locationSearch)
+          _buildPickMeLocationStep(context)
+        else
+          _buildRideRouteAndVehiclesStep(context),
+        if (_showBookingConfirmation) _buildRideParcelConfirmationStep(),
+        if (_completedBookingReceipt != null) _buildReceiptModal(),
+      ],
+    );
+  }
+
+  // ===========================================================================
+  // SCREEN 1: FULL-SCREEN MAP + LATER / GPS + PICKUP / DROP BOTTOM CARD
+  // ===========================================================================
+  Widget _buildRideMapHomeStep(BuildContext context) {
+    final dark = AppTheme.isDark(context);
+    final activeTrip = widget.activeRide;
+    final pickupLabel = _originLoc.name;
+    final dropPlaceholder = !_hasSelectedStopOrDrop;
+    final dropLabel = _isReturnTrip
+        ? _returnDestLoc.name
+        : (dropPlaceholder ? 'Where are you going?' : _destLoc.name);
+
+    return Stack(
+      children: [
+        // Full-screen interactive map
+        Positioned.fill(
+          child: (_isAutomatedTest || _useDesktopStaticMap)
+              ? LiveRouteMap(
+                  height: double.infinity,
+                  borderRadius: 0,
+                  showOverlays: false,
+                  origin: _originLoc,
+                  destination: null,
+                  vehicleType: _selectedVehicleId,
+                  distanceKm: 0.0,
+                  etaMins: 0,
+                  nearbyDrivers: _nearbyDrivers,
+                  onTapMap: (coord) {
+                    setState(() {
+                      _hasManualOriginOverride = true;
+                      _gpsOriginOverride = coord;
+                      _customOriginLocation = null;
+                    });
+                    unawaited(
+                      _resolveGpsOrPinAddress(
+                        coord.lat,
+                        coord.lng,
+                        isPickup: true,
+                      ),
+                    );
+                    unawaited(_refreshEstimateAndNearby());
+                  },
+                )
+              : gmap.GoogleMap(
+                  initialCameraPosition: gmap.CameraPosition(
+                    target: gmap.LatLng(_originLoc.lat, _originLoc.lng),
+                    zoom: 16.0,
+                  ),
+                  myLocationEnabled: _pickupGpsStatus == GpsFixStatus.ok,
+                  myLocationButtonEnabled: false,
+                  zoomControlsEnabled: false,
+                  mapToolbarEnabled: false,
+                  compassEnabled: false,
+                  onMapCreated: (ctrl) => _step1MapCtrl = ctrl,
+                  onCameraMoveStarted: () {
+                    if (!_step1SkipNextCameraIdle && mounted) {
+                      setState(() => _step1DraggingMap = true);
+                    }
+                  },
+                  onCameraMove: (pos) {
+                    _step1MapCenter = LatLngCoord(
+                      lat: pos.target.latitude,
+                      lng: pos.target.longitude,
+                    );
+                  },
+                  onCameraIdle: () {
+                    if (_step1SkipNextCameraIdle) {
+                      _step1SkipNextCameraIdle = false;
+                      return;
+                    }
+                    if (mounted) {
+                      setState(() => _step1DraggingMap = false);
+                    }
+                    final center = _step1MapCenter;
+                    if (center == null) return;
+                    _step1GeocodeDebounce?.cancel();
+                    _step1GeocodeDebounce =
+                        Timer(const Duration(milliseconds: 350), () {
+                      if (!mounted) return;
+                      setState(() {
+                        _hasManualOriginOverride = true;
+                        _gpsOriginOverride = center;
+                        _customOriginLocation = null;
+                      });
+                      unawaited(
+                        _resolveGpsOrPinAddress(
+                          center.lat,
+                          center.lng,
+                          isPickup: true,
+                        ),
+                      );
+                      unawaited(_refreshEstimateAndNearby());
+                    });
+                  },
+                ),
+        ),
+
+        // Center waving person pin (matching Screenshot 1)
+        Positioned.fill(
+          child: IgnorePointer(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 120),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 140),
+                      transform: Matrix4.translationValues(
+                        0,
+                        _step1DraggingMap ? -8 : 0,
+                        0,
+                      ),
+                      child: const Icon(
+                        Icons.emoji_people_rounded,
+                        size: 48,
+                        color: Color(0xFF1E293B),
+                      ),
+                    ),
+                    Container(
+                      width: _step1DraggingMap ? 14 : 10,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.25),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+
+        // Top floating Back button + Right ride avatar button
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      _buildFloatingCircleButton(
+                        icon: Icons.arrow_back_rounded,
+                        tooltip: 'Back to Home',
+                        onTap: widget.onBackHome,
+                      ),
+                      _buildTopRightRideAvatarButton(),
+                    ],
+                  ),
+                  if (activeTrip != null) ...[
+                    const SizedBox(height: 10),
+                    _buildActiveRideLiveBanner(activeTrip),
+                  ],
+                  if (_pickupGpsNotice != null || _isDetectingPickupGps) ...[
+                    const SizedBox(height: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: _buildPickupGpsBanner(context),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+
+        // Bottom floating Later pill, GPS recenter button & One way / Return trip Route Card
+        Positioned(
+          left: 14,
+          right: 14,
+          bottom: 14,
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    // "Later" pill button (bottom-left above card)
+                    Material(
+                      color: dark ? AppTheme.cardSurface(context) : Colors.white,
+                      borderRadius: BorderRadius.circular(24),
+                      elevation: 4,
+                      shadowColor: Colors.black.withValues(alpha: 0.16),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(24),
+                        onTap: _pickRideScheduleTime,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.schedule_rounded,
+                                size: 18,
+                                color: dark
+                                    ? const Color(0xFFFCD36A)
+                                    : const Color(0xFF4B3621),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                _rideScheduledAt != null
+                                    ? _rideScheduledAt!
+                                        .toLocal()
+                                        .toString()
+                                        .substring(5, 16)
+                                    : 'Later',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.primaryText(context),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    // GPS Recenter button (bottom-right above card)
+                    _buildFloatingCircleButton(
+                      icon: Icons.my_location_rounded,
+                      tooltip: 'Use Current GPS Location',
+                      onTap: () {
+                        unawaited(_useCurrentGps());
+                        if (_step1MapCtrl != null) {
+                          _step1SkipNextCameraIdle = true;
+                          unawaited(
+                            _step1MapCtrl!.animateCamera(
+                              gmap.CameraUpdate.newLatLngZoom(
+                                gmap.LatLng(_originLoc.lat, _originLoc.lng),
+                                16.0,
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+
+                // Main bottom rounded card (matching Screenshot 1)
+                Container(
+                  decoration: BoxDecoration(
+                    color: dark ? AppTheme.cardSurface(context) : Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.14),
+                        blurRadius: 18,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // One way | Return trip* split tabs
+                      ClipRRect(
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(20),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: InkWell(
+                                onTap: () => _onSwitchTripType('one_way'),
+                                child: Container(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 14),
+                                  color: !_isReturnTrip
+                                      ? (dark
+                                          ? Colors.white.withValues(alpha: 0.08)
+                                          : const Color(0xFFF2F3F5))
+                                      : Colors.transparent,
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                        !_isReturnTrip
+                                            ? Icons.check_circle_rounded
+                                            : Icons.radio_button_unchecked,
+                                        size: 19,
+                                        color: !_isReturnTrip
+                                            ? AppTheme.primaryText(context)
+                                            : AppTheme.mutedText(context),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Flexible(
+                                        child: Text(
+                                          'One way',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: !_isReturnTrip
+                                                ? FontWeight.w700
+                                                : FontWeight.w500,
+                                            color: AppTheme.primaryText(context),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: InkWell(
+                                onTap: () => _onSwitchTripType('return'),
+                                child: Container(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 14),
+                                  color: _isReturnTrip
+                                      ? (dark
+                                          ? Colors.white.withValues(alpha: 0.08)
+                                          : const Color(0xFFF2F3F5))
+                                      : Colors.transparent,
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                        _isReturnTrip
+                                            ? Icons.check_circle_rounded
+                                            : Icons.radio_button_unchecked,
+                                        size: 19,
+                                        color: _isReturnTrip
+                                            ? AppTheme.primaryText(context)
+                                            : AppTheme.mutedText(context),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Flexible(
+                                        child: Text(
+                                          'Return trip*',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: _isReturnTrip
+                                                ? FontWeight.w700
+                                                : FontWeight.w500,
+                                            color: AppTheme.primaryText(context),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      // PICKUP / (STOP) / DROP rows
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 10, 10, 12),
+                        child: Column(
+                          children: [
+                            // PICKUP ROW
+                            InkWell(
+                              key: const ValueKey('ride_step1_pickup_row'),
+                              onTap: () => _openLocationSearchStep(
+                                _RideLocationField.pickup,
+                              ),
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 6),
+                                child: Row(
+                                  children: [
+                                    const SizedBox(
+                                      width: 56,
+                                      child: Text(
+                                        'PICKUP',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xFF0095F6),
+                                        ),
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: Text(
+                                        pickupLabel,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 15.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppTheme.primaryText(context),
+                                        ),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Saved Addresses',
+                                      constraints: const BoxConstraints(),
+                                      padding: const EdgeInsets.all(6),
+                                      icon: Icon(
+                                        Icons.favorite_border_rounded,
+                                        size: 22,
+                                        color: AppTheme.primaryText(context),
+                                      ),
+                                      onPressed: _openSavedAddressesPicker,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+
+                            // Vertical 3 dots + subtle horizontal divider
+                            Row(
+                              children: [
+                                SizedBox(
+                                  width: 56,
+                                  child: Column(
+                                    children: List.generate(
+                                      3,
+                                      (_) => Container(
+                                        margin: const EdgeInsets.symmetric(
+                                          vertical: 1.5,
+                                        ),
+                                        width: 3,
+                                        height: 3,
+                                        decoration: BoxDecoration(
+                                          color: AppTheme.mutedText(context)
+                                              .withValues(alpha: 0.5),
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Divider(
+                                    height: 1,
+                                    color: AppTheme.subtleBorder(context),
+                                  ),
+                                ),
+                              ],
+                            ),
+
+                            if (_isReturnTrip) ...[
+                              InkWell(
+                                key: const ValueKey('ride_step1_stop_row'),
+                                onTap: () => _openLocationSearchStep(
+                                  _RideLocationField.stop,
+                                ),
+                                child: Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 6),
+                                  child: Row(
+                                    children: [
+                                      const SizedBox(
+                                        width: 56,
+                                        child: Text(
+                                          'STOP',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xFFE59838),
+                                          ),
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: Text(
+                                          _hasSelectedStopOrDrop
+                                              ? _destLoc.name
+                                              : 'Where are you going?',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 15.5,
+                                            fontWeight: FontWeight.w500,
+                                            color: _hasSelectedStopOrDrop
+                                                ? AppTheme.primaryText(context)
+                                                : AppTheme.mutedText(context),
+                                          ),
+                                        ),
+                                      ),
+                                      IconButton(
+                                        constraints: const BoxConstraints(),
+                                        padding: const EdgeInsets.all(6),
+                                        icon: Icon(
+                                          Icons.add_rounded,
+                                          size: 24,
+                                          color: AppTheme.primaryText(context),
+                                        ),
+                                        onPressed: () =>
+                                            _openLocationSearchStep(
+                                          _RideLocationField.stop,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              Row(
+                                children: [
+                                  SizedBox(
+                                    width: 56,
+                                    child: Column(
+                                      children: List.generate(
+                                        3,
+                                        (_) => Container(
+                                          margin: const EdgeInsets.symmetric(
+                                            vertical: 1.5,
+                                          ),
+                                          width: 3,
+                                          height: 3,
+                                          decoration: BoxDecoration(
+                                            color: AppTheme.mutedText(context)
+                                                .withValues(alpha: 0.5),
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: Divider(
+                                      height: 1,
+                                      color: AppTheme.subtleBorder(context),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+
+                            // DROP ROW
+                            InkWell(
+                              key: const ValueKey('ride_step1_drop_row'),
+                              onTap: () => _openLocationSearchStep(
+                                _isReturnTrip
+                                    ? _RideLocationField.stop
+                                    : _RideLocationField.drop,
+                              ),
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 6),
+                                child: Row(
+                                  children: [
+                                    const SizedBox(
+                                      width: 56,
+                                      child: Text(
+                                        'DROP',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xFFE59838),
+                                        ),
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: Text(
+                                        dropLabel,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 15.5,
+                                          fontWeight: FontWeight.w500,
+                                          color: (!_isReturnTrip &&
+                                                  dropPlaceholder)
+                                              ? AppTheme.mutedText(context)
+                                              : AppTheme.primaryText(context),
+                                        ),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Enter Drop-off',
+                                      constraints: const BoxConstraints(),
+                                      padding: const EdgeInsets.all(6),
+                                      icon: Icon(
+                                        Icons.add_rounded,
+                                        size: 24,
+                                        color: AppTheme.primaryText(context),
+                                      ),
+                                      onPressed: () => _openLocationSearchStep(
+                                        _isReturnTrip
+                                            ? _RideLocationField.stop
+                                            : _RideLocationField.drop,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ===========================================================================
+  // SCREEN 3: ROUTE POLYLINE MAP + SAVINGS BANNER + HORIZONTAL VEHICLES + BOOK NOW
+  // ===========================================================================
+  Widget _buildRideRouteAndVehiclesStep(BuildContext context) {
+    final dark = AppTheme.isDark(context);
+    final activeTrip = widget.activeRide;
+    final liveDriverCoord = activeTrip?.driverOrRider?.lat != null &&
+            activeTrip?.driverOrRider?.lng != null
+        ? LatLngCoord(
+            lat: activeTrip!.driverOrRider!.lat!,
+            lng: activeTrip.driverOrRider!.lng!,
+          )
+        : null;
+    final orderedVehicles = _orderedRideVehicles();
+
+    return Container(
+      color: dark ? AppTheme.cardSurface(context) : Colors.white,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Top Route Map Section with Floating Pickup / Drop Pills
+          Expanded(
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: LiveRouteMap(
+                    height: double.infinity,
+                    borderRadius: 0,
+                    showOverlays: false,
+                    origin: _originLoc,
+                    destination: _destLoc,
+                    returnDestination: _isReturnTrip ? _returnDestLoc : null,
+                    isReturnTrip: _isReturnTrip,
+                    vehicleType: _selectedVehicleId,
+                    distanceKm: activeTrip != null
+                        ? activeTrip.distanceKm
+                        : _routeMetrics.distanceKm,
+                    etaMins: activeTrip != null
+                        ? activeTrip.etaMins
+                        : _routeMetrics.estimatedMinutes,
+                    isFlexibleMode: false,
+                    isTripActive: activeTrip?.status == 'On the Way',
+                    routePolyline: activeTrip?.routePolyline.isNotEmpty == true
+                        ? activeTrip!.routePolyline
+                        : (_serverEstimate?.polyline ?? const []),
+                    returnPolyline: activeTrip != null
+                        ? (activeTrip.isReturnTrip
+                            ? activeTrip.returnRoutePolyline
+                            : const [])
+                        : (_isReturnTrip
+                            ? (_serverEstimate?.returnPolyline ?? const [])
+                            : const []),
+                    nearbyDrivers: _nearbyDrivers,
+                    liveDriverPosition: liveDriverCoord,
+                  ),
+                ),
+
+                // Top floating back & avatar buttons
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              _buildFloatingCircleButton(
+                                icon: Icons.arrow_back_rounded,
+                                tooltip: 'Edit Locations',
+                                onTap: () => setState(
+                                  () => _rideStep = _RideFlowStep.locationSearch,
+                                ),
+                              ),
+                              _buildTopRightRideAvatarButton(),
+                            ],
+                          ),
+                          if (activeTrip != null) ...[
+                            const SizedBox(height: 8),
+                            _buildActiveRideLiveBanner(activeTrip),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+
+                // Floating Drop & Pickup pills over the map (matching Screenshot 3)
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  top: 112,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _buildMapRoutePill(
+                          badgeLabel: 'Drop',
+                          badgeColor: const Color(0xFFF58220),
+                          locationName: _destLoc.name,
+                          onTap: () => _openLocationSearchStep(
+                            _isReturnTrip
+                                ? _RideLocationField.stop
+                                : _RideLocationField.drop,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _buildMapRoutePill(
+                          badgeLabel: 'Pickup',
+                          badgeColor: const Color(0xFF0088FF),
+                          locationName: _originLoc.name,
+                          onTap: () => _openLocationSearchStep(
+                            _RideLocationField.pickup,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Bottom-right GPS recenter button on map
+                Positioned(
+                  right: 14,
+                  bottom: 14,
+                  child: _buildFloatingCircleButton(
+                    icon: Icons.my_location_rounded,
+                    tooltip: 'Detect Live GPS',
+                    onTap: _useCurrentGps,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Green Real-Time Savings Banner (matching Screenshot 3)
+          if (!_hideSavingsBanner)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              color: dark
+                  ? const Color(0xFF14532D).withValues(alpha: 0.45)
+                  : const Color(0xFFEFF8F1),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF2E9E47),
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: const Text(
+                      '%',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'You are saving ${_formatSavingsPct(_activeSavingsPct)}% more on ${_shortVehicleName(_selectedVehicle)}.',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: dark ? Colors.white : const Color(0xFF1E293B),
+                      ),
+                    ),
+                  ),
+                  InkWell(
+                    onTap: () => setState(() => _hideSavingsBanner = true),
+                    child: const Padding(
+                      padding: EdgeInsets.all(4),
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 19,
+                        color: Color(0xFF4CAF50),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+          // Bottom Vehicle Selection + Payment/Note/Promo Bar + Yellow Book Now Button
+          Container(
+            color: dark ? AppTheme.cardSurface(context) : Colors.white,
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_isReturnTrip)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.softSurface(context),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: AppTheme.subtleBorder(context),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Outbound: ${_originLoc.name} → ${_destLoc.name} (${_effectiveOutboundDistanceKm.toStringAsFixed(1)} km)',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  'LKR ${formatLKR(_effectiveOutboundLegFareLKR)}',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Return: ${_returnOriginLoc.name} → ${_returnDestLoc.name} (${_effectiveReturnDistanceKm.toStringAsFixed(1)} km)',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  'LKR ${formatLKR(_effectiveReturnLegFareLKR)}',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+
+                    // Horizontal Vehicle Cards (Tuk, Bike, Flex — matching Screenshot 3)
+                    SizedBox(
+                      height: 156,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: orderedVehicles.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 10),
+                        itemBuilder: (ctx, i) {
+                          final v = orderedVehicles[i];
+                          final isSel = _selectedVehicleId == v.id;
+                          final est = _serverEstimate?.estimates
+                              .where((e) => e.vehicleType == v.id)
+                              .firstOrNull;
+                          final fallbackFare =
+                              _calculateFallbackVehicleFare(v);
+                          final totalLkr =
+                              est?.totalFareLKR ?? fallbackFare.totalFareLKR;
+                          final savLkr = est?.savingsAllocationLKR ??
+                              fallbackFare.savingsAllocationLKR;
+                          final refOriginalLkr = totalLkr + savLkr;
+
+                          return InkWell(
+                            onTap: () =>
+                                setState(() => _selectedVehicleId = v.id),
+                            borderRadius: BorderRadius.circular(14),
+                            child: Container(
+                              width: 126,
+                              padding: const EdgeInsets.fromLTRB(8, 12, 8, 10),
+                              decoration: BoxDecoration(
+                                color: isSel
+                                    ? (dark
+                                        ? Colors.white.withValues(alpha: 0.08)
+                                        : const Color(0xFFF6F7F9))
+                                    : (dark
+                                        ? AppTheme.cardSurface(context)
+                                        : Colors.white),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: isSel
+                                      ? (dark
+                                          ? Colors.white
+                                          : const Color(0xFF1F2937))
+                                      : AppTheme.subtleBorder(context),
+                                  width: isSel ? 1.5 : 1,
+                                ),
+                              ),
+                              child: Column(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  VehicleIllustration(
+                                    type: v.id,
+                                    width: 64,
+                                    height: 40,
+                                  ),
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        _shortVehicleName(v),
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppTheme.primaryText(context),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Icon(
+                                        Icons.person_outline_rounded,
+                                        size: 13,
+                                        color: AppTheme.mutedText(context),
+                                      ),
+                                      Text(
+                                        _vehicleSeatCount(v),
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: AppTheme.mutedText(context),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Column(
+                                    children: [
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              'LKR ${formatLKR(totalLkr)}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 13.5,
+                                                fontWeight: FontWeight.w800,
+                                                color: AppTheme.primaryText(
+                                                    context),
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 3),
+                                          InkWell(
+                                            onTap: () =>
+                                                _showVehicleFareInfoDialog(
+                                              v,
+                                              totalLkr,
+                                              savLkr,
+                                            ),
+                                            child: const Icon(
+                                              Icons.info_outline_rounded,
+                                              size: 13,
+                                              color: Color(0xFF0EA5E9),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      if (savLkr > 0)
+                                        Text(
+                                          'LKR ${formatLKR(refOriginalLkr)}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: AppTheme.mutedText(context),
+                                            decoration:
+                                                TextDecoration.lineThrough,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      const Icon(
+                                        Icons.star_rounded,
+                                        size: 14,
+                                        color: Color(0xFFFACC15),
+                                      ),
+                                      const SizedBox(width: 3),
+                                      Flexible(
+                                        child: Text(
+                                          'Save LKR ${formatLKR(savLkr)}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppTheme.mutedText(context),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+
+                    const SizedBox(height: 14),
+
+                    // 3-Segment Options Bar: Cash | Add note | Add Promo
+                    Container(
+                      decoration: BoxDecoration(
+                        color: dark ? AppTheme.softSurface(context) : Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: AppTheme.subtleBorder(context),
+                        ),
+                      ),
+                      child: IntrinsicHeight(
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: InkWell(
+                                onTap: _openPaymentMethodSheet,
+                                borderRadius: const BorderRadius.horizontal(
+                                  left: Radius.circular(12),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 13,
+                                    horizontal: 8,
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      const Icon(
+                                        Icons.payments_outlined,
+                                        size: 20,
+                                        color: Color(0xFF22C55E),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Flexible(
+                                        child: Text(
+                                          _shortPaymentLabel(),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppTheme.primaryText(context),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                            VerticalDivider(
+                              width: 1,
+                              color: AppTheme.subtleBorder(context),
+                            ),
+                            Expanded(
+                              child: InkWell(
+                                onTap: _openRideNoteSheet,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 13,
+                                    horizontal: 8,
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                        Icons.edit_note_rounded,
+                                        size: 20,
+                                        color: AppTheme.primaryText(context),
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Flexible(
+                                        child: Text(
+                                          _rideNoteController.text
+                                                  .trim()
+                                                  .isNotEmpty
+                                              ? 'Note added'
+                                              : 'Add note',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppTheme.primaryText(context),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                            VerticalDivider(
+                              width: 1,
+                              color: AppTheme.subtleBorder(context),
+                            ),
+                            Expanded(
+                              child: InkWell(
+                                onTap: _openRidePromoSheet,
+                                borderRadius: const BorderRadius.horizontal(
+                                  right: Radius.circular(12),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 13,
+                                    horizontal: 8,
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                        Icons.confirmation_number_outlined,
+                                        size: 18,
+                                        color: AppTheme.mutedText(context),
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Flexible(
+                                        child: Text(
+                                          _ridePromoController.text
+                                                  .trim()
+                                                  .isNotEmpty
+                                              ? _ridePromoController.text.trim()
+                                              : 'Add Promo',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFF0088FF),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    const SizedBox(height: 14),
+
+                    // Yellow Book Now CTA -> Opens Confirm Screen (Step 4)
+                    SizedBox(
+                      height: 52,
+                      child: ElevatedButton(
+                        key: const ValueKey('pickdrop_review_booking_btn'),
+                        onPressed: _isConfirmingPayment
+                            ? null
+                            : _openBookingConfirmation,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFFCD36A),
+                          foregroundColor: const Color(0xFF111827),
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(28),
+                          ),
+                        ),
+                        child: _isConfirmingPayment
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  color: Color(0xFF111827),
+                                  strokeWidth: 2.2,
+                                ),
+                              )
+                            : const Text(
+                                'Book Now',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMapRoutePill({
+    required String badgeLabel,
+    required Color badgeColor,
+    required String locationName,
+    required VoidCallback onTap,
+  }) {
+    final dark = AppTheme.isDark(context);
+    return Material(
+      color: dark ? AppTheme.cardSurface(context) : Colors.white,
+      borderRadius: BorderRadius.circular(24),
+      elevation: 4,
+      shadowColor: Colors.black.withValues(alpha: 0.16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(24),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(5, 5, 12, 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: badgeColor,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Text(
+                  badgeLabel,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  locationName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.primaryText(context),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   // ===========================================================================
@@ -2232,12 +4311,14 @@ class _PickDropViewState extends State<PickDropView> {
         .where((a) => a.label.toLowerCase() == 'work')
         .firstOrNull;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.only(bottom: 120),
+    return Material(
+      color: AppTheme.cardSurface(context),
+      child: SingleChildScrollView(
+      padding: const EdgeInsets.only(bottom: 60),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Top PickMe-styled Bar with GoDude branding + Skip
+          // Top PickMe-styled Bar with "Book for a friend" pill + Skip (Screenshot 2)
           SafeArea(
             bottom: false,
             child: Padding(
@@ -2249,55 +4330,70 @@ class _PickDropViewState extends State<PickDropView> {
                       Icons.arrow_back_rounded,
                       color: AppTheme.primaryText(context),
                     ),
-                    onPressed: widget.onBackHome,
+                    onPressed: () {
+                      setState(() => _rideStep = _RideFlowStep.mapHome);
+                    },
                   ),
                   Expanded(
                     child: Center(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: AppTheme.primaryBlue,
-                          borderRadius: BorderRadius.circular(24),
-                          boxShadow: [
-                            BoxShadow(
-                              color:
-                                  AppTheme.primaryBlue.withValues(alpha: 0.25),
-                              blurRadius: 8,
-                              offset: const Offset(0, 3),
-                            ),
-                          ],
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.directions_car_rounded,
-                                color: Colors.white, size: 16),
-                            SizedBox(width: 6),
-                            Text(
-                              'GO dUDe Ride',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w800,
+                      child: InkWell(
+                        onTap: _openBookForFriendModal,
+                        borderRadius: BorderRadius.circular(24),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 18, vertical: 9),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0088FF),
+                            borderRadius: BorderRadius.circular(24),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(0xFF0088FF)
+                                    .withValues(alpha: 0.25),
+                                blurRadius: 8,
+                                offset: const Offset(0, 3),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.person_outline_rounded,
+                                  color: Colors.white, size: 18),
+                              const SizedBox(width: 7),
+                              Flexible(
+                                child: Text(
+                                  _friendName.isNotEmpty
+                                      ? 'For $_friendName'
+                                      : 'Book for a friend',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
                   TextButton(
+                    key: const ValueKey('ride_step2_skip_btn'),
                     onPressed: () {
-                      setState(() => _showLocationStep = false);
+                      setState(
+                        () => _rideStep = _RideFlowStep.routeAndVehicles,
+                      );
                       unawaited(_refreshEstimateAndNearby());
                     },
                     child: Text(
                       'Skip',
                       style: TextStyle(
                         color: AppTheme.mutedText(context),
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
@@ -2583,30 +4679,40 @@ class _PickDropViewState extends State<PickDropView> {
                 itemBuilder: (ctx, i) {
                   final loc = _inlineSuggestions[i];
                   return ListTile(
-                    leading: CircleAvatar(
-                      radius: 17,
-                      backgroundColor: AppTheme.primaryBlue.withValues(alpha: 0.1),
-                      child: const Icon(Icons.place_rounded,
-                          size: 18, color: AppTheme.primaryBlue),
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    leading: const CircleAvatar(
+                      radius: 18,
+                      backgroundColor: Color(0xFFFFF3E0),
+                      child: Icon(Icons.location_on_rounded,
+                          size: 20, color: Color(0xFFF58220)),
                     ),
                     title: Text(
                       loc.name,
                       style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
                         color: AppTheme.primaryText(context),
                       ),
                     ),
-                    subtitle: Text(
-                      '${loc.address} · ${loc.city}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: AppTheme.mutedText(context),
-                      ),
+                    subtitle: loc.address.isNotEmpty && loc.address != loc.name
+                        ? Text(
+                            loc.address.contains(loc.city)
+                                ? loc.address
+                                : '${loc.address}, ${loc.city}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.mutedText(context),
+                            ),
+                          )
+                        : null,
+                    trailing: Icon(
+                      Icons.person_pin_circle_outlined,
+                      size: 22,
+                      color: AppTheme.primaryText(context),
                     ),
-                    trailing: const Icon(Icons.chevron_right_rounded, size: 18),
                     onTap: () =>
                         _applySelectedLocation(loc, field: _activeField),
                   );
@@ -2843,31 +4949,86 @@ class _PickDropViewState extends State<PickDropView> {
                 ),
               ),
 
+            // Popular Sri Lankan Destinations (orange pin style matching Screenshot 2)
+            for (final loc in widget.locations
+                .where((l) => l.id != _originLoc.id)
+                .take(6))
+              Column(
+                children: [
+                  Divider(height: 1, color: AppTheme.subtleBorder(context)),
+                  ListTile(
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                    leading: const CircleAvatar(
+                      radius: 18,
+                      backgroundColor: Color(0xFFFFF3E0),
+                      child: Icon(Icons.location_on_rounded,
+                          size: 20, color: Color(0xFFF58220)),
+                    ),
+                    title: Text(
+                      loc.name,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.primaryText(context),
+                      ),
+                    ),
+                    subtitle: Text(
+                      loc.address.isNotEmpty ? loc.address : loc.city,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.mutedText(context),
+                      ),
+                    ),
+                    trailing: Icon(
+                      Icons.person_pin_circle_outlined,
+                      size: 21,
+                      color: AppTheme.primaryText(context),
+                    ),
+                    onTap: () {
+                      final target = _isReturnTrip &&
+                              _activeField == _RideLocationField.drop
+                          ? _RideLocationField.drop
+                          : (_isReturnTrip &&
+                                  _activeField != _RideLocationField.pickup
+                              ? _RideLocationField.stop
+                              : _activeField);
+                      _applySelectedLocation(loc, field: target);
+                    },
+                  ),
+                ],
+              ),
+
             if (_hasSelectedStopOrDrop)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                 child: ElevatedButton.icon(
                   onPressed: () {
-                    setState(() => _showLocationStep = false);
+                    setState(
+                      () => _rideStep = _RideFlowStep.routeAndVehicles,
+                    );
                     unawaited(_refreshEstimateAndNearby());
                   },
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primaryBlue,
-                    foregroundColor: Colors.white,
+                    backgroundColor: const Color(0xFFFCD36A),
+                    foregroundColor: const Color(0xFF111827),
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(24),
                     ),
                   ),
                   icon: const Icon(Icons.map_rounded, size: 18),
                   label: const Text(
                     'View Route & Vehicle Fares',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900),
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
                   ),
                 ),
               ),
           ],
         ],
+      ),
       ),
     );
   }
@@ -3236,7 +5397,7 @@ class _PickDropViewState extends State<PickDropView> {
                               if (!_isParcel && _bookingMode == 'p2p') {
                                 setState(() {
                                   _activeField = _RideLocationField.pickup;
-                                  _showLocationStep = true;
+                                  _rideStep = _RideFlowStep.locationSearch;
                                 });
                               } else {
                                 _openLocationSearchModal(isPickup: true);
@@ -3265,7 +5426,7 @@ class _PickDropViewState extends State<PickDropView> {
                                 onTap: () {
                                   setState(() {
                                     _activeField = _RideLocationField.stop;
-                                    _showLocationStep = true;
+                                    _rideStep = _RideFlowStep.locationSearch;
                                   });
                                 },
                                 trailing: IconButton(
@@ -3291,7 +5452,7 @@ class _PickDropViewState extends State<PickDropView> {
                                 onTap: () {
                                   setState(() {
                                     _activeField = _RideLocationField.drop;
-                                    _showLocationStep = true;
+                                    _rideStep = _RideFlowStep.locationSearch;
                                   });
                                 },
                                 trailing: IconButton(
@@ -3317,7 +5478,7 @@ class _PickDropViewState extends State<PickDropView> {
                                   if (!_isParcel) {
                                     setState(() {
                                       _activeField = _RideLocationField.drop;
-                                      _showLocationStep = true;
+                                      _rideStep = _RideFlowStep.locationSearch;
                                     });
                                   } else {
                                     _openLocationSearchModal(isPickup: false);
@@ -4024,6 +6185,20 @@ class _PickDropViewState extends State<PickDropView> {
             ? 'Flexible Open GPS-Metered Ride'
             : '${_isReturnTrip ? 'Round Trip' : 'One-Way'} · ${_routeMetrics.distanceKm.toStringAsFixed(1)} km · ~${_routeMetrics.estimatedMinutes} mins',
       ),
+      if (_composedRideNote() != null)
+        ConfirmationDetailRow(
+          icon: Icons.edit_note_rounded,
+          iconColor: AppTheme.savingsOrange,
+          label: 'DRIVER NOTE & RIDER INFO',
+          value: _composedRideNote()!,
+        ),
+      if (_ridePromoController.text.trim().isNotEmpty)
+        ConfirmationDetailRow(
+          icon: Icons.confirmation_number_outlined,
+          iconColor: const Color(0xFF0088FF),
+          label: 'PROMO CODE',
+          value: _ridePromoController.text.trim(),
+        ),
     ];
 
     final fareRows = isFlexible
@@ -4501,7 +6676,7 @@ class _PickDropViewState extends State<PickDropView> {
         setState(() {
           _bookingMode = id;
           if (id == 'flexible') {
-            _showLocationStep = false;
+            _rideStep = _RideFlowStep.routeAndVehicles;
           }
         });
         _refreshEstimateAndNearby();

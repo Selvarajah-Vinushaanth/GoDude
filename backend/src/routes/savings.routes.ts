@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { query } from '../db/pool.js';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth.js';
 import {
   donateSavingsToCharity,
@@ -14,13 +15,21 @@ savingsRouter.use(requireAuth);
 
 savingsRouter.get('/summary', async (req: AuthenticatedRequest, res) => {
   try {
-    const [ledger, cfg] = await Promise.all([
+    const [ledger, cfg, rideCfgRes, parcelCfgRes] = await Promise.all([
       getSavingsLedgerForUser(req.user!.sub),
       getDeliveryConfig(),
+      query<{ savings_pct?: string | number }>(
+        `SELECT savings_pct FROM ride_config WHERE id = 'default' LIMIT 1`
+      ).catch(() => ({ rows: [] as Array<{ savings_pct?: string | number }> })),
+      query<{ savings_pct?: string | number }>(
+        `SELECT savings_pct FROM parcel_config WHERE id = 'default' LIMIT 1`
+      ).catch(() => ({ rows: [] as Array<{ savings_pct?: string | number }> })),
     ]);
     res.json({
       ...ledger,
       savingsPct: Number(cfg.savings_pct ?? 10),
+      rideSavingsPct: Number(rideCfgRes.rows[0]?.savings_pct ?? 10),
+      parcelSavingsPct: Number(parcelCfgRes.rows[0]?.savings_pct ?? 10),
     });
   } catch (err) {
     res.status(500).json({

@@ -702,25 +702,42 @@ void main() {
       await tester.tap(rideBookingCard.first);
       await tester.pumpAndSettle();
 
-    // Directly opens Ride Booking interface with Point to Point / Flexible and One way / Return trip (NO Passenger/Courier tabs)
-    expect(find.byType(LiveRouteMap), findsWidgets);
-    expect(find.text('Point to Point'), findsOneWidget);
-    expect(find.text('Flexible'), findsOneWidget);
-    expect(find.text('One way'), findsOneWidget);
-    expect(find.text('Return trip'), findsOneWidget);
-    expect(find.text('Passenger Ride'), findsNothing);
-    expect(find.text('Courier / Parcel'), findsNothing);
+      // Step 1: Full-screen Map Home with Later, One way / Return trip*, PICKUP & DROP
+      expect(find.byType(LiveRouteMap), findsWidgets);
+      expect(find.text('Later'), findsOneWidget);
+      expect(find.text('One way'), findsOneWidget);
+      expect(find.text('Return trip*'), findsOneWidget);
+      expect(find.text('PICKUP'), findsOneWidget);
+      expect(find.text('DROP'), findsOneWidget);
+      expect(find.text('Where are you going?'), findsOneWidget);
+      expect(find.text('Passenger Ride'), findsNothing);
+      expect(find.text('Courier / Parcel'), findsNothing);
 
-      final phoneScrollable = find.byType(SingleChildScrollView).first;
-      await tester.drag(phoneScrollable, const Offset(0, -500));
+      // Step 2: Tapping DROP opens Location Search with "Book for a friend" & Skip
+      await tester.tap(find.byKey(const ValueKey('ride_step1_drop_row')));
+      await tester.pumpAndSettle();
+      expect(find.text('Book for a friend'), findsOneWidget);
+      expect(find.text('Skip'), findsOneWidget);
+
+      // Step 3: Tapping Skip (or selecting a place) opens Route & Vehicle Selection
+      await tester.tap(find.byKey(const ValueKey('ride_step2_skip_btn')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Three-Wheeler (Tuk-Tuk)'), findsWidgets);
-      expect(find.text('Car (AC Sedan)'), findsWidgets);
+      expect(find.text('Tuk'), findsWidgets);
+      expect(find.text('Bike'), findsWidgets);
+      expect(find.text('Flex'), findsWidgets);
+      expect(find.textContaining('You are saving'), findsOneWidget);
+      expect(find.text('Cash'), findsOneWidget);
+      expect(find.text('Add note'), findsOneWidget);
+      expect(find.text('Add Promo'), findsOneWidget);
+      expect(find.text('Book Now'), findsOneWidget);
 
-      expect(find.text('Select Payment Method'), findsWidgets);
-      expect(find.text('Card (PayHere)'), findsWidgets);
-      expect(find.text('LankaPay QR'), findsWidgets);
+      // Tapping Cash opens payment method selector (Cash, Card (PayHere), LankaPay QR)
+      await tester.tap(find.text('Cash'));
+      await tester.pumpAndSettle();
+      expect(find.text('Select Payment Method'), findsOneWidget);
+      expect(find.text('Card (PayHere)'), findsOneWidget);
+      expect(find.text('LankaPay QR'), findsOneWidget);
     },
   );
 
@@ -1863,17 +1880,15 @@ void main() {
       expect(find.byType(DropdownButton<String>), findsNothing);
       // Search icons are rendered instead of "Search / Type" text
       expect(find.text('Search / Type'), findsNothing);
-      // Directly opens Ride Booking: Point to Point / Flexible + One way / Return trip
-      expect(find.text('Point to Point'), findsOneWidget);
-      expect(find.text('Flexible'), findsOneWidget);
+      // Opens Ride Booking Step 1: One way / Return trip* + PICKUP & DROP
       expect(find.text('One way'), findsOneWidget);
-      expect(find.text('Return trip'), findsOneWidget);
+      expect(find.text('Return trip*'), findsOneWidget);
       expect(find.text('PICKUP'), findsOneWidget);
       expect(find.text('DROP'), findsOneWidget);
       expect(find.text('STOP'), findsNothing);
 
-      // Switch to Return trip -> reveals STOP field, auto-fills DROP with Pickup, and shows leg breakdown
-      await tester.tap(find.text('Return trip'));
+      // Switch to Return trip* -> reveals STOP field and auto-fills DROP with Pickup
+      await tester.tap(find.text('Return trip*'));
       await tester.pumpAndSettle();
       expect(find.text('PICKUP'), findsOneWidget);
       expect(find.text('STOP'), findsOneWidget);
@@ -1885,17 +1900,15 @@ void main() {
       expect(find.text('15m'), findsNothing);
       expect(find.byType(LiveRouteMap), findsWidgets);
 
-      final scroll = find.byType(Scrollable).first;
-      await tester.scrollUntilVisible(
-        find.textContaining('Outbound:'),
-        200,
-        scrollable: scroll,
-      );
+      // Advance to Step 2 -> Step 3 to verify Outbound & Return leg breakdown
+      await tester.tap(find.byKey(const ValueKey('ride_step1_stop_row')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ride_step2_skip_btn')));
       await tester.pumpAndSettle();
 
       expect(find.textContaining('Outbound:'), findsOneWidget);
       expect(find.textContaining('Return:'), findsOneWidget);
-      expect(find.textContaining('Estimated Return Trip Fare'), findsOneWidget);
+      expect(find.text('Book Now'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -2439,17 +2452,17 @@ void main() {
       expect(find.byKey(const ValueKey('home_ride_search_bar')), findsNothing);
       expect(find.text('Where are you going?'), findsNothing);
 
-      // Selecting Ride Booking opens booking screen directly, and tapping DROP opens search & map location picker
+      // Selecting Ride Booking opens Step 1 Map Home, and tapping DROP opens Step 2 Search & Map picker
       await tester.tap(find.text('Ride\nBooking').first);
       await tester.pumpAndSettle();
 
-      expect(find.text('Point to Point'), findsOneWidget);
-      expect(find.text('Flexible'), findsOneWidget);
+      expect(find.text('Later'), findsOneWidget);
       expect(find.text('One way'), findsOneWidget);
-      expect(find.text('Return trip'), findsOneWidget);
+      expect(find.text('Return trip*'), findsOneWidget);
 
-      await tester.tap(find.text('DROP').first);
+      await tester.tap(find.byKey(const ValueKey('ride_step1_drop_row')));
       await tester.pumpAndSettle();
+      expect(find.text('Book for a friend'), findsOneWidget);
       expect(find.text('Saved Addresses'), findsOneWidget);
       expect(find.text('Set location on map'), findsOneWidget);
 
@@ -2925,7 +2938,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Tapping Review / Book Ride opens Confirmation Screen directly with 0 API calls
+      // Step 1 -> Step 2 (Search) -> Step 3 (Route & Vehicles) -> Step 4 (Confirm Screen)
+      await tester.tap(find.byKey(const ValueKey('ride_step1_drop_row')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ride_step2_skip_btn')));
+      await tester.pumpAndSettle();
+
+      // Tapping Book Now opens Confirmation Screen directly with 0 API calls
       await tester.ensureVisible(
         find.byKey(const ValueKey('pickdrop_review_booking_btn')),
       );
@@ -3100,8 +3119,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(GlassFloatingNavBar), findsOneWidget);
 
-      // 1. Ride Booking inside full GoDudeApp shell opens directly into booking interface
+      // 1. Ride Booking inside full GoDudeApp shell follows Step 1 -> Step 2 -> Step 3 -> Confirm Screen
       await tester.tap(find.text('Ride\nBooking').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ride_step1_drop_row')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ride_step2_skip_btn')));
       await tester.pumpAndSettle();
       await tester.ensureVisible(
         find.byKey(const ValueKey('pickdrop_review_booking_btn')),
@@ -3126,17 +3149,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(api.rideBookingCalls, 1);
 
-      // Close receipt & verify GlassFloatingNavBar reappears so we can return Home
+      // Close receipt -> return back to Home -> verify GlassFloatingNavBar reappears
       await tester.tap(find.byIcon(Icons.close).last);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Edit Locations'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.arrow_back_rounded).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Back to Home'));
       await tester.pumpAndSettle();
       expect(find.byType(GlassFloatingNavBar), findsOneWidget);
-      await tester.tap(
-        find.descendant(
-          of: find.byType(GlassFloatingNavBar),
-          matching: find.text('Home'),
-        ),
-      );
-      await tester.pumpAndSettle();
 
       // 2. Parcel Delivery inside full GoDudeApp shell
       await tester.tap(find.text('Pick &\nDrop').first);

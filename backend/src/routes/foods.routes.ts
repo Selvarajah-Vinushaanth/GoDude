@@ -338,6 +338,21 @@ foodsRouter.post('/orders', requireAuth, async (req: AuthenticatedRequest, res) 
         throw insertErr;
       }
 
+      if (data.promoCode?.trim() && quote.discountLKR > 0) {
+        const claimed = await client.query<{ id: string }>(
+          `UPDATE promotional_offers
+           SET redemption_count = COALESCE(redemption_count, 0) + 1
+           WHERE UPPER(promo_code) = UPPER($1)
+             AND COALESCE(approval_status, 'approved') = 'approved'
+             AND (max_redemptions IS NULL OR COALESCE(redemption_count, 0) < max_redemptions)
+           RETURNING id`,
+          [data.promoCode.trim()]
+        );
+        if (!claimed.rows[0]) {
+          throw new Error('This promotional offer has reached its maximum customer limit.');
+        }
+      }
+
       for (const line of quote.lineRecords) {
         await client.query(
           `INSERT INTO booking_food_items (

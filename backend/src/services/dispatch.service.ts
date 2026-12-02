@@ -608,16 +608,36 @@ export async function createRideBooking(params: {
 
   let promoOffer: PromoOfferRow | null = null;
   if (params.promoCode?.trim()) {
-    const promoRes = await query<PromoOfferRow>(
-      `SELECT id, promo_code, discount_label, min_spend_lkr, max_discount_lkr, valid_until
+    const promoRes = await query<
+      PromoOfferRow & {
+        approval_status?: string;
+        max_redemptions?: number | null;
+        redemption_count?: number;
+      }
+    >(
+      `SELECT id, promo_code, discount_label, min_spend_lkr, max_discount_lkr, valid_until,
+              approval_status, max_redemptions, redemption_count
        FROM promotional_offers
        WHERE UPPER(promo_code) = UPPER($1)`,
       [params.promoCode.trim()]
     );
-    promoOffer = promoRes.rows[0] ?? null;
-    if (!promoOffer) {
+    const rawPromo = promoRes.rows[0] ?? null;
+    if (!rawPromo) {
       throw new Error(`Promo code "${params.promoCode.trim()}" is invalid.`);
     }
+    if ((rawPromo.approval_status ?? 'approved') !== 'approved') {
+      throw new Error(`Promo code "${rawPromo.promo_code}" is pending admin approval.`);
+    }
+    if (
+      rawPromo.max_redemptions !== null &&
+      rawPromo.max_redemptions !== undefined &&
+      Number(rawPromo.redemption_count ?? 0) >= Number(rawPromo.max_redemptions)
+    ) {
+      throw new Error(
+        `Promo code "${rawPromo.promo_code}" has reached its maximum customer limit (${rawPromo.max_redemptions}).`
+      );
+    }
+    promoOffer = rawPromo;
     if (isPromoOfferExpired(promoOffer.valid_until)) {
       throw new Error(`Promo code "${promoOffer.promo_code}" has expired.`);
     }
@@ -920,6 +940,21 @@ export async function createRideBooking(params: {
         initialRadiusKm,
       ]
     );
+
+    if (promoOffer && discountLKR > 0) {
+      const claimed = await client.query<{ id: string }>(
+        `UPDATE promotional_offers
+         SET redemption_count = COALESCE(redemption_count, 0) + 1
+         WHERE id = $1
+           AND COALESCE(approval_status, 'approved') = 'approved'
+           AND (max_redemptions IS NULL OR COALESCE(redemption_count, 0) < max_redemptions)
+         RETURNING id`,
+        [promoOffer.id]
+      );
+      if (!claimed.rows[0]) {
+        throw new Error('This promotional offer has reached its maximum customer limit.');
+      }
+    }
 
     await recordBookingAuthorization(client, {
       bookingId,

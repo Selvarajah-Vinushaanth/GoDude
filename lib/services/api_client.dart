@@ -835,6 +835,14 @@ class ApiClient {
     return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
   }
 
+  /// Generates a public, live shareable tracking web link for Ride Booking & Parcel Delivery.
+  Future<Map<String, dynamic>> createBookingShareLink(String bookingId) async {
+    return _request(
+      'POST',
+      '/api/bookings/$bookingId/share-link',
+    );
+  }
+
   Future<ActivityBooking> rateBooking(
     String bookingId,
     int rating, {

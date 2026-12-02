@@ -820,6 +820,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      // Step 1: Language -> Step 2: Welcome -> Step 3: Your number (shows Driver & Restaurant Partner roles)
+      await tester.tap(find.text('English'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('auth_get_started_btn')));
+      await tester.pumpAndSettle();
       expect(find.text('Driver Partner'), findsOneWidget);
       expect(find.text('Restaurant Partner'), findsOneWidget);
 
@@ -1005,14 +1010,33 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Continue with Google'), findsOneWidget);
-      expect(find.text('Continue with Mobile OTP'), findsOneWidget);
+      // Step 1: Select Language splash screen
+      expect(find.text('Select your language'), findsOneWidget);
+      expect(find.text('English'), findsOneWidget);
+      expect(find.text('සිංහල'), findsOneWidget);
+      expect(find.text('தமிழ்'), findsOneWidget);
 
+      await tester.tap(find.text('English'));
+      await tester.pumpAndSettle();
+
+      // Step 2: Welcome screen with Get started
+      expect(find.text('Get started'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('auth_get_started_btn')));
+      await tester.pumpAndSettle();
+
+      // Step 3: Your number + Google sign-in + live language switching
+      expect(find.text('Your number'), findsWidgets);
+      expect(find.text('Continue with Google'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('auth_lang_pill_btn')));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('தமிழ்'));
       await tester.pumpAndSettle();
       expect(find.text('Google மூலம் தொடரவும்'), findsOneWidget);
 
-      await tester.tap(find.text('සිං'));
+      await tester.tap(find.byKey(const ValueKey('auth_lang_pill_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('සිංහල'));
       await tester.pumpAndSettle();
       expect(find.text('Google ගිණුමෙන් පිවිසෙන්න'), findsOneWidget);
     },

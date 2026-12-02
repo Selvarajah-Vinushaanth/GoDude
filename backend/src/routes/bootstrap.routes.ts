@@ -47,7 +47,13 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
       ),
       query('SELECT * FROM food_addons WHERE is_available = TRUE'),
       query('SELECT * FROM charity_organizations ORDER BY total_raised_on_platform_lkr DESC'),
-      query('SELECT * FROM promotional_offers ORDER BY is_sponsored DESC, created_at DESC'),
+      query(
+        `SELECT *
+         FROM promotional_offers
+         WHERE COALESCE(approval_status, 'approved') = 'approved'
+           AND (max_redemptions IS NULL OR COALESCE(redemption_count, 0) < max_redemptions)
+         ORDER BY is_sponsored DESC, created_at DESC`
+      ),
       query('SELECT * FROM business_membership_plans ORDER BY monthly_price_lkr ASC'),
       query<{ savings_pct?: string | number; service_fee_lkr?: number }>(
         `SELECT savings_pct, service_fee_lkr FROM delivery_config WHERE id = 'default' LIMIT 1`
@@ -146,6 +152,15 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
         validUntil: o.valid_until,
         isSponsored: Boolean(o.is_sponsored),
         accentColor: o.accent_color,
+        approvalStatus: String(o.approval_status ?? 'approved'),
+        maxRedemptions:
+          o.max_redemptions !== null && o.max_redemptions !== undefined
+            ? Number(o.max_redemptions)
+            : null,
+        redemptionCount: Number(o.redemption_count ?? 0),
+        radiusKm: Number(o.radius_km ?? 15),
+        lat: o.lat !== null && o.lat !== undefined ? Number(o.lat) : null,
+        lng: o.lng !== null && o.lng !== undefined ? Number(o.lng) : null,
       })),
       membershipPlans: plansRes.rows.map((p) => ({
         id: p.id,

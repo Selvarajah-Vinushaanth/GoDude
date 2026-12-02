@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../components/booking_confirmation_screen.dart';
 import '../components/glass_ui.dart';
+import '../components/shimmer_skeleton.dart';
 import '../components/visual_assets.dart';
 import '../services/api_client.dart';
 import '../services/location_service.dart';
@@ -4657,8 +4658,8 @@ class _PickDropViewState extends State<PickDropView> {
           if (_showInlineResults) ...[
             if (_isSearchingInline)
               const Padding(
-                padding: EdgeInsets.all(20),
-                child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                padding: EdgeInsets.all(16),
+                child: CardListSkeleton(count: 3),
               )
             else if (_inlineSuggestions.isEmpty)
               Padding(

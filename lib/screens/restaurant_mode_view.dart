@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../components/glass_ui.dart';
+import '../components/shimmer_skeleton.dart';
 import '../services/api_client.dart';
 import '../services/location_service.dart';
 import '../theme/app_theme.dart';
@@ -59,7 +60,6 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
   final TextEditingController _radiusController = TextEditingController(text: '8');
   final TextEditingController _minOrderController = TextEditingController(text: '0');
   final TextEditingController _prepTimeController = TextEditingController(text: '20');
-  final TextEditingController _feeController = TextEditingController(text: '250');
   double? _gpsLat;
   double? _gpsLng;
 
@@ -153,7 +153,6 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
     _radiusController.dispose();
     _minOrderController.dispose();
     _prepTimeController.dispose();
-    _feeController.dispose();
     _dishNameController.dispose();
     _dishCategoryController.dispose();
     _dishDescController.dispose();
@@ -167,7 +166,6 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
     _radiusController.text = rest.deliveryRadiusKm.toStringAsFixed(1);
     _minOrderController.text = rest.minOrderLKR.toString();
     _prepTimeController.text = rest.prepTimeMins.toString();
-    _feeController.text = rest.deliveryFeeLKR.toString();
     _addressController.text = rest.address;
     _cityController.text = rest.city;
     _gpsLat = rest.lat;
@@ -310,7 +308,6 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
         deliveryRadiusKm: double.tryParse(_radiusController.text.trim()),
         minOrderLKR: int.tryParse(_minOrderController.text.trim()),
         prepTimeMins: int.tryParse(_prepTimeController.text.trim()),
-        deliveryFeeLKR: int.tryParse(_feeController.text.trim()),
       );
       await _loadMerchantData();
     } catch (e) {
@@ -380,7 +377,6 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
         deliveryRadiusKm: double.tryParse(_radiusController.text.trim()),
         minOrderLKR: int.tryParse(_minOrderController.text.trim()),
         prepTimeMins: int.tryParse(_prepTimeController.text.trim()),
-        deliveryFeeLKR: int.tryParse(_feeController.text.trim()),
         address: _addressController.text.trim(),
         city: _cityController.text.trim(),
         lat: _gpsLat,
@@ -612,8 +608,9 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return const Center(
-        child: CircularProgressIndicator(color: AppTheme.foodGreen),
+      return const SingleChildScrollView(
+        padding: EdgeInsets.all(16),
+        child: CardListSkeleton(count: 5),
       );
     }
 
@@ -1875,30 +1872,13 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                 ],
               ),
               const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _prepTimeController,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                          labelText: 'Default Prep Time (mins)',
-                          border: OutlineInputBorder(),
-                          isDense: true),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _feeController,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                          labelText: 'Delivery Fee (LKR)',
-                          border: OutlineInputBorder(),
-                          isDense: true),
-                    ),
-                  ),
-                ],
+              TextField(
+                controller: _prepTimeController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                    labelText: 'Default Prep Time (mins)',
+                    border: OutlineInputBorder(),
+                    isDense: true),
               ),
               const SizedBox(height: 12),
               ElevatedButton(

@@ -18,6 +18,7 @@ import { paymentsRouter } from './routes/payments.routes.js';
 import { profileRouter } from './routes/profile.routes.js';
 import { ridesRouter } from './routes/rides.routes.js';
 import { savingsRouter } from './routes/savings.routes.js';
+import { trackingRouter } from './routes/tracking.routes.js';
 
 export function createApp() {
   const app = express();
@@ -88,6 +89,7 @@ export function createApp() {
   app.use('/api', bootstrapRouter);
   app.use('/api', profileRouter);
   app.use('/api', ridesRouter);
+  app.use(trackingRouter);
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'Endpoint not found' });

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'components/glass_ui.dart';
+import 'components/shimmer_skeleton.dart';
 import 'components/visual_assets.dart';
 import 'l10n/app_localizations.dart';
 import 'screens/activity_view.dart';
@@ -1167,17 +1168,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
   Widget build(BuildContext context) {
     if (_initializing) {
       return const Scaffold(
-        backgroundColor: AppTheme.darkNavy,
-        body: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              GoDudeBrandLogo(size: 'lg'),
-              SizedBox(height: 16),
-              CircularProgressIndicator(color: AppTheme.skyBlue),
-            ],
-          ),
-        ),
+        body: AppBootstrapSkeleton(),
       );
     }
 
@@ -1707,6 +1698,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
           offers: _offers,
           membershipPlans: _membershipPlans,
           locations: _locations,
+          currentLocation: _currentLocation,
           appliedOffer: _appliedOffer,
           onClaimOffer: (off) {
             setState(() => _appliedOffer = off);

@@ -457,16 +457,36 @@ export async function validateAndPriceFoodOrder(params: {
 
   let promoOffer: PromoOfferRow | null = null;
   if (params.promoCode?.trim()) {
-    const pRes = await exec<PromoOfferRow>(
-      `SELECT id, promo_code, discount_label, min_spend_lkr, max_discount_lkr, valid_until
+    const pRes = await exec<
+      PromoOfferRow & {
+        approval_status?: string;
+        max_redemptions?: number | null;
+        redemption_count?: number;
+      }
+    >(
+      `SELECT id, promo_code, discount_label, min_spend_lkr, max_discount_lkr, valid_until,
+              approval_status, max_redemptions, redemption_count
        FROM promotional_offers
        WHERE UPPER(promo_code) = UPPER($1)`,
       [params.promoCode.trim()]
     );
-    promoOffer = pRes.rows[0] ?? null;
-    if (!promoOffer) {
+    const rawPromo = pRes.rows[0] ?? null;
+    if (!rawPromo) {
       throw new Error(`Promo code "${params.promoCode.trim()}" is invalid.`);
     }
+    if ((rawPromo.approval_status ?? 'approved') !== 'approved') {
+      throw new Error(`Promo code "${rawPromo.promo_code}" is pending admin approval.`);
+    }
+    if (
+      rawPromo.max_redemptions !== null &&
+      rawPromo.max_redemptions !== undefined &&
+      Number(rawPromo.redemption_count ?? 0) >= Number(rawPromo.max_redemptions)
+    ) {
+      throw new Error(
+        `Promo code "${rawPromo.promo_code}" has reached its maximum customer limit (${rawPromo.max_redemptions}).`
+      );
+    }
+    promoOffer = rawPromo;
     if (isPromoOfferExpired(promoOffer.valid_until)) {
       throw new Error(`Promo code "${promoOffer.promo_code}" has expired.`);
     }
@@ -506,13 +526,10 @@ export async function validateAndPriceFoodOrder(params: {
   }
 
   const baseKm = Number(config.base_km ?? 2.0);
-  const baseFee =
-    params.deliveryLat !== undefined
-      ? Math.max(
-          config.min_fee_lkr,
-          Number(restaurant.delivery_fee_lkr ?? zoneBaseFee ?? config.base_fee_lkr)
-        )
-      : Number(restaurant.delivery_fee_lkr);
+  const baseFee = Math.max(
+    config.min_fee_lkr,
+    Number(zoneBaseFee ?? config.base_fee_lkr)
+  );
   const perKmFee = Number(zonePerKmFee ?? config.per_km_fee_lkr);
 
   let deliveryFeeLKR =
@@ -521,7 +538,7 @@ export async function validateAndPriceFoodOrder(params: {
       : baseFee;
 
   if (params.deliveryLat !== undefined) {
-    deliveryFeeLKR = Math.min(config.max_fee_lkr, Math.max(config.min_fee_lkr, deliveryFeeLKR));
+    deliveryFeeLKR = Math.max(config.min_fee_lkr, deliveryFeeLKR);
   }
   if (
     config.free_delivery_min_order_lkr !== null &&
@@ -632,16 +649,13 @@ export async function discoverRestaurants(params: {
       const prepMins = Number(r.prep_time_mins ?? r.delivery_time_mins ?? 20);
       const dynamicEta = hasGps ? prepMins + travelMins : Number(r.delivery_time_mins);
       const baseKm = Number(config.base_km ?? 2.0);
-      const baseFee = Math.max(config.min_fee_lkr, Number(r.delivery_fee_lkr ?? config.base_fee_lkr));
+      const baseFee = Math.max(config.min_fee_lkr, Number(config.base_fee_lkr));
       const dynamicFee = hasGps
-        ? Math.min(
-            config.max_fee_lkr,
-            Math.max(
-              config.min_fee_lkr,
-              Math.round(baseFee + Math.max(0, distKm - baseKm) * config.per_km_fee_lkr)
-            )
+        ? Math.max(
+            config.min_fee_lkr,
+            Math.round(baseFee + Math.max(0, distKm - baseKm) * config.per_km_fee_lkr)
           )
-        : Number(r.delivery_fee_lkr);
+        : baseFee;
       return mapRestaurantForApi(r, {
         distanceKm: distKm,
         deliveryTimeMins: dynamicEta,

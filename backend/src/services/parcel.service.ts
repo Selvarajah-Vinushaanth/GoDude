@@ -325,10 +325,9 @@ export function calculateVehicleParcelPricing(params: {
     weightSurchargeLKR +
     extraParcelFeeLKR;
 
-  const subtotalLKR = Math.min(
-    cfg.max_delivery_fee_lkr,
-    Math.max(cfg.min_delivery_fee_lkr, rawSubtotalLKR)
-  );
+  // Enforce minimum delivery fee floor without capping long-distance vehicle fares
+  // so Bike, Tuk-Tuk, and Car always preserve distinct per-km pricing at every distance.
+  const subtotalLKR = Math.max(cfg.min_delivery_fee_lkr, rawSubtotalLKR);
   const discountLKR = calculatePromoDiscount(subtotalLKR, params.promoOffer);
   const totalFareLKR = Math.max(0, subtotalLKR - discountLKR);
 
@@ -358,14 +357,39 @@ async function resolvePromoOffer(
   client?: PoolClient
 ): Promise<PromoOfferRow | null> {
   if (!promoCode?.trim()) return null;
-  const sql = `SELECT id, promo_code, discount_label, min_spend_lkr, max_discount_lkr, valid_until
+  const sql = `SELECT id, promo_code, discount_label, min_spend_lkr, max_discount_lkr, valid_until,
+                      approval_status, max_redemptions, redemption_count
                FROM promotional_offers WHERE UPPER(promo_code) = UPPER($1)`;
   const res = client
-    ? await client.query<PromoOfferRow>(sql, [promoCode.trim()])
-    : await query<PromoOfferRow>(sql, [promoCode.trim()]);
+    ? await client.query<
+        PromoOfferRow & {
+          approval_status?: string;
+          max_redemptions?: number | null;
+          redemption_count?: number;
+        }
+      >(sql, [promoCode.trim()])
+    : await query<
+        PromoOfferRow & {
+          approval_status?: string;
+          max_redemptions?: number | null;
+          redemption_count?: number;
+        }
+      >(sql, [promoCode.trim()]);
   const promo = res.rows[0] ?? null;
   if (!promo) {
     throw new Error(`Promo code "${promoCode.trim()}" is invalid.`);
+  }
+  if ((promo.approval_status ?? 'approved') !== 'approved') {
+    throw new Error(`Promo code "${promo.promo_code}" is pending admin approval.`);
+  }
+  if (
+    promo.max_redemptions !== null &&
+    promo.max_redemptions !== undefined &&
+    Number(promo.redemption_count ?? 0) >= Number(promo.max_redemptions)
+  ) {
+    throw new Error(
+      `Promo code "${promo.promo_code}" has reached its maximum customer limit (${promo.max_redemptions}).`
+    );
   }
   if (isPromoOfferExpired(promo.valid_until)) {
     throw new Error(`Promo code "${promo.promo_code}" has expired.`);
@@ -623,6 +647,21 @@ export async function createParcelBooking(params: {
         initialRadiusKm,
       ]
     );
+
+    if (promoOffer && pricing.discountLKR > 0) {
+      const claimed = await client.query<{ id: string }>(
+        `UPDATE promotional_offers
+         SET redemption_count = COALESCE(redemption_count, 0) + 1
+         WHERE id = $1
+           AND COALESCE(approval_status, 'approved') = 'approved'
+           AND (max_redemptions IS NULL OR COALESCE(redemption_count, 0) < max_redemptions)
+         RETURNING id`,
+        [promoOffer.id]
+      );
+      if (!claimed.rows[0]) {
+        throw new Error('This promotional offer has reached its maximum customer limit.');
+      }
+    }
 
     await client.query(
       `INSERT INTO parcel_deliveries (

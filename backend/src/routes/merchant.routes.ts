@@ -326,7 +326,7 @@ merchantRouter.patch('/restaurant', async (req: AuthenticatedRequest, res) => {
         nextStoreStatus,
         data.deliveryTimeMins ?? null,
         data.prepTimeMins ?? null,
-        data.deliveryFeeLKR ?? null,
+        null, // Delivery fees are strictly admin-controlled via delivery_config
         data.deliveryRadiusKm ?? null,
         data.minOrderLKR ?? null,
         data.contactPhone ?? null,

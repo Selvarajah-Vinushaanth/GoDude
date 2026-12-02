@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../components/visual_assets.dart';
 import '../services/api_client.dart';
 import '../theme/app_theme.dart';
@@ -49,6 +50,132 @@ class _ActivityViewState extends State<ActivityView> {
   String? _contactToast;
   final Map<String, int> _selectedRestaurantRatings = {};
   final Map<String, Map<String, dynamic>> _parcelOtpCache = {};
+  final Set<String> _sharingBookingIds = {};
+
+  Future<void> _shareLiveTrackingLink(ActivityBooking booking) async {
+    final api = widget.apiClient;
+    if (api == null) return;
+    setState(() => _sharingBookingIds.add(booking.id));
+    try {
+      final res = await api.createBookingShareLink(booking.id);
+      final shareUrl = res['shareUrl'] as String? ?? '';
+      if (shareUrl.isEmpty || !mounted) return;
+      await Clipboard.setData(ClipboardData(text: shareUrl));
+      if (!mounted) return;
+      await showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: AppTheme.cardSurface(context),
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        builder: (ctx) => SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppTheme.subtleBorder(ctx),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    const CircleAvatar(
+                      radius: 18,
+                      backgroundColor: Color(0xFFE0F2FE),
+                      child: Icon(Icons.share_location_rounded,
+                          size: 20, color: AppTheme.primaryBlue),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Live Tracking Link Ready',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: AppTheme.primaryText(ctx),
+                            ),
+                          ),
+                          Text(
+                            'Copied to clipboard — share with family or recipient to track live on any browser.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.secondaryText(ctx),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppTheme.softSurface(ctx),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppTheme.subtleBorder(ctx)),
+                  ),
+                  child: SelectableText(
+                    shareUrl,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.primaryBlue,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(
+                      text:
+                          'Track my GO dUDe ${booking.serviceType} (${booking.id}) live: $shareUrl',
+                    ));
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    if (mounted) {
+                      setState(() =>
+                          _contactToast = 'Live tracking link copied to clipboard!');
+                    }
+                  },
+                  icon: const Icon(Icons.copy_rounded, size: 18),
+                  label: const Text('Copy Share Message'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryBlue,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _contactToast = e.toString());
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _sharingBookingIds.remove(booking.id));
+      }
+    }
+  }
 
   Future<void> _loadParcelOtps(String bookingId) async {
     final api = widget.apiClient;
@@ -897,6 +1024,45 @@ class _ActivityViewState extends State<ActivityView> {
                                         ),
                                       ],
                                     ],
+                                  ),
+                                ),
+                              ],
+                              if (!widget.isPartnerMode &&
+                                  widget.apiClient != null &&
+                                  b.serviceType != 'Food Delivery') ...[
+                                const SizedBox(height: 10),
+                                OutlinedButton.icon(
+                                  key: ValueKey('share_live_link_${b.id}'),
+                                  onPressed: _sharingBookingIds.contains(b.id)
+                                      ? null
+                                      : () => _shareLiveTrackingLink(b),
+                                  icon: _sharingBookingIds.contains(b.id)
+                                      ? const SizedBox(
+                                          width: 14,
+                                          height: 14,
+                                          child: CircularProgressIndicator(
+                                              strokeWidth: 2),
+                                        )
+                                      : const Icon(
+                                          Icons.share_location_rounded,
+                                          size: 16,
+                                        ),
+                                  label: const Text(
+                                    'Share Live Tracking Link',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppTheme.primaryBlue,
+                                    side: const BorderSide(
+                                        color: AppTheme.primaryBlue),
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 10),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
                                   ),
                                 ),
                               ],

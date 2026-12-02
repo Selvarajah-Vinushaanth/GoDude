@@ -1119,3 +1119,66 @@ adminRouter.post('/drivers/:id/wallet-adjustment', async (req: AuthenticatedRequ
     });
   }
 });
+
+adminRouter.get('/offers', async (_req, res) => {
+  const rows = await query(
+    `SELECT * FROM promotional_offers
+     ORDER BY CASE WHEN COALESCE(approval_status, 'approved') = 'pending' THEN 0 ELSE 1 END ASC,
+              created_at DESC`
+  );
+  res.json({ offers: rows.rows });
+});
+
+adminRouter.patch('/offers/:id/approval', async (req: AuthenticatedRequest, res) => {
+  try {
+    const offerId = String(req.params.id);
+    const body = z
+      .object({
+        approvalStatus: z.enum(['approved', 'rejected', 'pending']),
+        maxRedemptions: z.number().int().min(1).max(100000).nullable().optional(),
+        radiusKm: z.number().min(1).max(150).optional(),
+        rejectionReason: z.string().max(300).optional(),
+      })
+      .parse(req.body);
+
+    const approvedBy = body.approvalStatus === 'approved' ? safeAuditAdminUserId(req.user?.sub) : null;
+    const approvedAt = body.approvalStatus === 'approved' ? new Date() : null;
+    const rejReason = body.approvalStatus === 'rejected' ? (body.rejectionReason ?? null) : null;
+
+    const upd = await query(
+      `UPDATE promotional_offers
+       SET approval_status = $2,
+           max_redemptions = CASE WHEN $3::boolean THEN $4::integer ELSE max_redemptions END,
+           radius_km = COALESCE($5, radius_km),
+           rejection_reason = $6,
+           approved_by = COALESCE($7::uuid, approved_by),
+           approved_at = COALESCE($8::timestamptz, approved_at)
+       WHERE id = $1
+       RETURNING *`,
+      [
+        offerId,
+        body.approvalStatus,
+        body.maxRedemptions !== undefined,
+        body.maxRedemptions ?? null,
+        body.radiusKm ?? null,
+        rejReason,
+        approvedBy,
+        approvedAt,
+      ]
+    );
+    if (!upd.rows[0]) {
+      res.status(404).json({ error: 'Promotional offer not found.' });
+      return;
+    }
+    getSocketIo()?.emit('catalog:updated', {
+      reason: 'offer_approval_updated',
+      offerId,
+      approvalStatus: body.approvalStatus,
+    });
+    res.json({ offer: upd.rows[0] });
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to update offer approval',
+    });
+  }
+});

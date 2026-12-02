@@ -8,6 +8,7 @@ class OffersView extends StatefulWidget {
   final List<PromotionalOffer> offers;
   final List<BusinessMembershipPlan> membershipPlans;
   final List<SriLankaLocation> locations;
+  final SriLankaLocation? currentLocation;
   final PromotionalOffer? appliedOffer;
   final ValueChanged<PromotionalOffer> onClaimOffer;
   final Future<PromotionalOffer> Function({
@@ -25,6 +26,7 @@ class OffersView extends StatefulWidget {
     required this.offers,
     required this.membershipPlans,
     this.locations = const [],
+    this.currentLocation,
     this.appliedOffer,
     required this.onClaimOffer,
     required this.onPublishOffer,
@@ -175,7 +177,28 @@ class _OffersViewState extends State<OffersView> {
 
   @override
   Widget build(BuildContext context) {
+    final userLoc = widget.currentLocation;
     final filtered = widget.offers.where((off) {
+      // Only show admin-approved offers with remaining customer quota
+      if (off.approvalStatus != 'approved') {
+        return false;
+      }
+      if (off.maxRedemptions != null &&
+          off.redemptionCount >= off.maxRedemptions!) {
+        return false;
+      }
+      // Enforce geo-radius when customer location & offer coordinates exist
+      if (userLoc != null && off.lat != null && off.lng != null) {
+        final distKm = calculateDistanceKm(
+          userLoc.lat,
+          userLoc.lng,
+          off.lat!,
+          off.lng!,
+        );
+        if (distKm > off.radiusKm) {
+          return false;
+        }
+      }
       if (_selectedCategory != 'All' && off.category != _selectedCategory) {
         return false;
       }
@@ -536,6 +559,48 @@ class _OffersViewState extends State<OffersView> {
                                 color: AppTheme.secondaryText(context),
                               ),
                             ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: [
+                                if (off.maxRedemptions != null)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.savingsOrange
+                                          .withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      'First ${off.maxRedemptions} customers · ${off.remainingRedemptions} left',
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppTheme.savingsOrange,
+                                      ),
+                                    ),
+                                  ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.foodGreen
+                                        .withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    'Verified · Within ${off.radiusKm.round()} km',
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppTheme.foodGreen,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                             const SizedBox(height: 10),
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -556,11 +621,11 @@ class _OffersViewState extends State<OffersView> {
                                       'Code: ${off.promoCode}',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w800,
                                         fontFamily: 'monospace',
-                                        color: AppTheme.slate900,
+                                        color: AppTheme.primaryText(context),
                                       ),
                                     ),
                                   ),

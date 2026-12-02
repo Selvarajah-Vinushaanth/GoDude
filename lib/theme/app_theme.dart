@@ -201,15 +201,70 @@ class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
+          foregroundColor: slate900,
+          side: const BorderSide(color: slate300),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
           textStyle: const TextStyle(fontWeight: FontWeight.w700),
         ),
       ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: primaryBlue,
+          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: slate100,
+        selectedColor: const Color(0xFFDBEAFE),
+        disabledColor: slate100,
+        checkmarkColor: const Color(0xFF0F3D8A),
+        labelStyle: const TextStyle(
+          color: slate900,
+          fontWeight: FontWeight.w700,
+        ),
+        secondaryLabelStyle: const TextStyle(
+          color: Color(0xFF0F3D8A),
+          fontWeight: FontWeight.w800,
+        ),
+        side: const BorderSide(color: slate300),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+      ),
+      listTileTheme: const ListTileThemeData(
+        textColor: slate900,
+        iconColor: slate700,
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: slate100,
+        selectedColor: const Color(0xFFDBEAFE),
+        disabledColor: slate100,
+        checkmarkColor: const Color(0xFF0F3D8A),
+        labelStyle: const TextStyle(
+          color: slate900,
+          fontWeight: FontWeight.w700,
+        ),
+        secondaryLabelStyle: const TextStyle(
+          color: Color(0xFF0F3D8A),
+          fontWeight: FontWeight.w800,
+        ),
+        side: const BorderSide(color: slate300),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+      ),
+      listTileTheme: const ListTileThemeData(
+        textColor: slate900,
+        iconColor: slate700,
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: Colors.white.withValues(alpha: 0.88),
+        fillColor: Colors.white.withValues(alpha: 0.92),
+        labelStyle: const TextStyle(color: slate600, fontWeight: FontWeight.w600),
+        floatingLabelStyle: const TextStyle(color: primaryBlue, fontWeight: FontWeight.w700),
+        hintStyle: const TextStyle(color: slate400),
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
         border: OutlineInputBorder(
@@ -282,15 +337,48 @@ class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
+          foregroundColor: Colors.white,
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.28)),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
           textStyle: const TextStyle(fontWeight: FontWeight.w700),
         ),
       ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: skyBlue,
+          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: const Color(0xFF172D56),
+        selectedColor: primaryBlue.withValues(alpha: 0.55),
+        disabledColor: const Color(0xFF0F1E3C),
+        checkmarkColor: Colors.white,
+        labelStyle: const TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.w700,
+        ),
+        secondaryLabelStyle: const TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.w800,
+        ),
+        side: BorderSide(color: Colors.white.withValues(alpha: 0.24)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+      ),
+      listTileTheme: const ListTileThemeData(
+        textColor: Colors.white,
+        iconColor: Colors.white70,
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: darkNavy.withValues(alpha: 0.72),
+        fillColor: darkNavy.withValues(alpha: 0.80),
+        labelStyle: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w600),
+        floatingLabelStyle: const TextStyle(color: skyBlue, fontWeight: FontWeight.w700),
+        hintStyle: const TextStyle(color: Colors.white54),
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
         border: OutlineInputBorder(

@@ -946,6 +946,24 @@ test('Driver registration without licenseNumber, location search/reverse geocode
   });
   assert.equal(pubOffer.status, 201);
   const offerId = (pubOffer.json.offer as { id: string }).id;
+  assert.equal((pubOffer.json.offer as { approvalStatus: string }).approvalStatus, 'pending');
+
+  // Pending offers cannot be validated by customers until Admin approves
+  const valPending = await api('/api/offers/validate', {
+    method: 'POST',
+    token: custToken,
+    body: { promoCode: 'LAUNCH20', subtotalLKR: 2000 },
+  });
+  assert.equal(valPending.status, 400);
+
+  // Admin approves the offer with first-100 customer cap & 15 km radius
+  const adminToken = await getAdminToken();
+  const approveOffer = await api(`/api/admin/offers/${offerId}/approval`, {
+    method: 'PATCH',
+    token: adminToken,
+    body: { approvalStatus: 'approved', maxRedemptions: 100, radiusKm: 15 },
+  });
+  assert.equal(approveOffer.status, 200);
 
   const valOk = await api('/api/offers/validate', {
     method: 'POST',
@@ -955,6 +973,30 @@ test('Driver registration without licenseNumber, location search/reverse geocode
   assert.equal(valOk.status, 200);
   assert.equal(valOk.json.valid, true);
   assert.equal(valOk.json.discountLKR, 400);
+  assert.equal(valOk.json.maxRedemptions, 100);
+
+  // Verify long-distance parcel pricing produces distinct vehicle tiers (Bike < Tuk-Tuk < Car)
+  const longParcelEst = await api('/api/parcels/estimate', {
+    method: 'POST',
+    token: custToken,
+    body: {
+      pickupLat: 6.9271,
+      pickupLng: 79.8612,
+      destLat: 9.6615,
+      destLng: 80.0255,
+      parcelCount: 1,
+      weightKg: 1.5,
+    },
+  });
+  assert.equal(longParcelEst.status, 200);
+  const longEsts = longParcelEst.json.estimates as Array<{
+    vehicleType: string;
+    totalFareLKR: number;
+  }>;
+  const bikeLong = longEsts.find((e) => e.vehicleType === 'bike')!.totalFareLKR;
+  const tukLong = longEsts.find((e) => e.vehicleType === 'tuktuk')!.totalFareLKR;
+  const carLong = longEsts.find((e) => e.vehicleType === 'car')!.totalFareLKR;
+  assert.ok(bikeLong < tukLong && tukLong < carLong, `Expected distinct long-distance parcel fares: bike=${bikeLong}, tuk=${tukLong}, car=${carLong}`);
 
   const valLow = await api('/api/offers/validate', {
     method: 'POST',
@@ -967,7 +1009,6 @@ test('Driver registration without licenseNumber, location search/reverse geocode
   const custAdminAttempt = await api('/api/admin/overview', { token: custToken });
   assert.equal(custAdminAttempt.status, 403);
 
-  const adminToken = await getAdminToken();
   const adminOverview = await api('/api/admin/overview', { token: adminToken });
   assert.equal(adminOverview.status, 200);
   assert.ok((adminOverview.json.metrics as Record<string, unknown>).revenue);

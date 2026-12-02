@@ -1021,6 +1021,12 @@ class PromotionalOffer {
   final String validUntil;
   final bool isSponsored;
   final String accentColor;
+  final String approvalStatus;
+  final int? maxRedemptions;
+  final int redemptionCount;
+  final double radiusKm;
+  final double? lat;
+  final double? lng;
 
   const PromotionalOffer({
     required this.id,
@@ -1036,7 +1042,17 @@ class PromotionalOffer {
     required this.validUntil,
     this.isSponsored = false,
     required this.accentColor,
+    this.approvalStatus = 'approved',
+    this.maxRedemptions,
+    this.redemptionCount = 0,
+    this.radiusKm = 15.0,
+    this.lat,
+    this.lng,
   });
+
+  int? get remainingRedemptions => maxRedemptions != null
+      ? (maxRedemptions! - redemptionCount).clamp(0, maxRedemptions!)
+      : null;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -1052,6 +1068,12 @@ class PromotionalOffer {
         'validUntil': validUntil,
         'isSponsored': isSponsored,
         'accentColor': accentColor,
+        'approvalStatus': approvalStatus,
+        'maxRedemptions': maxRedemptions,
+        'redemptionCount': redemptionCount,
+        'radiusKm': radiusKm,
+        'lat': lat,
+        'lng': lng,
       };
 
   factory PromotionalOffer.fromJson(Map<String, dynamic> json) =>
@@ -1069,6 +1091,12 @@ class PromotionalOffer {
         validUntil: json['validUntil'] as String,
         isSponsored: json['isSponsored'] as bool? ?? false,
         accentColor: json['accentColor'] as String,
+        approvalStatus: json['approvalStatus'] as String? ?? 'approved',
+        maxRedemptions: (json['maxRedemptions'] as num?)?.toInt(),
+        redemptionCount: (json['redemptionCount'] as num?)?.toInt() ?? 0,
+        radiusKm: (json['radiusKm'] as num?)?.toDouble() ?? 15.0,
+        lat: (json['lat'] as num?)?.toDouble(),
+        lng: (json['lng'] as num?)?.toDouble(),
       );
 }
 

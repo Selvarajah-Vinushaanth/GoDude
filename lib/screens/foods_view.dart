@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' as gmap;
 import '../types/godude.dart';
 import '../theme/app_theme.dart';
 import '../utils/calculations.dart';
 import '../components/booking_confirmation_screen.dart';
 import '../components/glass_ui.dart';
+import '../components/shimmer_skeleton.dart';
 import '../components/visual_assets.dart';
 import '../services/api_client.dart';
 import '../services/location_service.dart';
@@ -698,8 +701,256 @@ class _FoodsViewState extends State<FoodsView> {
     }
   }
 
+  bool get _isAutomatedTest =>
+      WidgetsBinding.instance.runtimeType.toString().contains('AutomatedTest');
+
+  bool get _useDesktopStaticMap =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.linux ||
+          defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.macOS);
+
+  Future<SriLankaLocation?> _openSetDeliveryLocationOnMapPicker() async {
+    LatLngCoord pinCoord = LatLngCoord(
+      lat: _activeDeliveryLat,
+      lng: _activeDeliveryLng,
+    );
+    String pinTitle = _deliveryAddressController.text.trim().isNotEmpty
+        ? _deliveryAddressController.text.trim()
+        : _deliveryAreaTitle;
+    String pinCity = _deliveryCityLabel;
+    bool resolving = false;
+    bool isDragging = false;
+    Timer? debounce;
+
+    final result = await showModalBottomSheet<SriLankaLocation>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          void resolvePin(double lat, double lng) {
+            pinCoord = LatLngCoord(lat: lat, lng: lng);
+            debounce?.cancel();
+            setModalState(() => resolving = true);
+            debounce = Timer(const Duration(milliseconds: 300), () async {
+              try {
+                if (widget.apiClient != null) {
+                  final loc = await widget.apiClient!.reverseGeocode(lat, lng);
+                  setModalState(() {
+                    pinTitle = loc.name;
+                    pinCity = cleanDisplayCityName(loc.city,
+                        fallbackArea: loc.area, fallbackAddress: loc.address);
+                    resolving = false;
+                  });
+                  return;
+                }
+              } catch (_) {}
+              setModalState(() {
+                pinTitle =
+                    'Pinned (${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)})';
+                resolving = false;
+              });
+            });
+          }
+
+          return Container(
+            height: MediaQuery.of(ctx).size.height * 0.86,
+            decoration: BoxDecoration(
+              color: AppTheme.cardSurface(ctx),
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        icon: Icon(Icons.arrow_back_rounded,
+                            color: AppTheme.primaryText(ctx)),
+                        onPressed: () => Navigator.of(ctx).pop(),
+                      ),
+                      Expanded(
+                        child: Text(
+                          'Set Delivery Location on Map',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.primaryText(ctx),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: Stack(
+                    children: [
+                      if (_isAutomatedTest || _useDesktopStaticMap)
+                        Positioned.fill(
+                          child: LiveRouteMap(
+                            height: double.infinity,
+                            borderRadius: 0,
+                            showOverlays: false,
+                            origin: SriLankaLocation(
+                              id: 'food-map-pin',
+                              name: pinTitle,
+                              area: pinCity,
+                              city: pinCity,
+                              address: pinTitle,
+                              lat: pinCoord.lat,
+                              lng: pinCoord.lng,
+                            ),
+                            destination: null,
+                            vehicleType: VehicleTypeId.bike,
+                            distanceKm: 0,
+                            etaMins: 0,
+                            onTapMap: (c) => resolvePin(c.lat, c.lng),
+                          ),
+                        )
+                      else
+                        Positioned.fill(
+                          child: gmap.GoogleMap(
+                            initialCameraPosition: gmap.CameraPosition(
+                              target: gmap.LatLng(pinCoord.lat, pinCoord.lng),
+                              zoom: 16.0,
+                            ),
+                            myLocationEnabled: true,
+                            myLocationButtonEnabled: false,
+                            zoomControlsEnabled: false,
+                            onCameraMoveStarted: () =>
+                                setModalState(() => isDragging = true),
+                            onCameraMove: (pos) {
+                              pinCoord = LatLngCoord(
+                                lat: pos.target.latitude,
+                                lng: pos.target.longitude,
+                              );
+                            },
+                            onCameraIdle: () {
+                              setModalState(() => isDragging = false);
+                              resolvePin(pinCoord.lat, pinCoord.lng);
+                            },
+                          ),
+                        ),
+                      Center(
+                        child: IgnorePointer(
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 140),
+                            transform: Matrix4.translationValues(
+                                0, isDragging ? -26 : -18, 0),
+                            child: const Icon(
+                              Icons.location_on_rounded,
+                              size: 44,
+                              color: AppTheme.foodGreen,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+                  color: AppTheme.cardSurface(ctx),
+                  child: SafeArea(
+                    top: false,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            const CircleAvatar(
+                              radius: 16,
+                              backgroundColor: Color(0xFFFFF3E0),
+                              child: Icon(Icons.location_on_rounded,
+                                  size: 18, color: Color(0xFFF58220)),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    resolving ? 'Resolving address...' : pinTitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppTheme.primaryText(ctx),
+                                    ),
+                                  ),
+                                  Text(
+                                    pinCity,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: AppTheme.mutedText(ctx),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          height: 48,
+                          child: ElevatedButton(
+                            onPressed: () {
+                              Navigator.of(ctx).pop(
+                                SriLankaLocation(
+                                  id: 'food-pin-${pinCoord.lat.toStringAsFixed(4)}-${pinCoord.lng.toStringAsFixed(4)}',
+                                  name: pinTitle,
+                                  area: pinCity,
+                                  city: pinCity,
+                                  address: pinTitle,
+                                  lat: pinCoord.lat,
+                                  lng: pinCoord.lng,
+                                ),
+                              );
+                            },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.foodGreen,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(24),
+                              ),
+                            ),
+                            child: const Text(
+                              'Confirm Delivery Location',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    debounce?.cancel();
+    return result;
+  }
+
+  /// PickMe-style "Choose Location" screen (Search, Your current location, Set on map, Saved Addresses, Home/Work, Recent)
   Future<void> _openDeliveryLocationSearchModal() async {
     final searchCtrl = TextEditingController();
+    final savedHome = widget.profile.savedAddresses
+        .where((a) => a.label.toLowerCase() == 'home')
+        .firstOrNull;
+    final savedWork = widget.profile.savedAddresses
+        .where((a) => a.label.toLowerCase() == 'work')
+        .firstOrNull;
     final initialSaved = [
       for (final sa in widget.profile.savedAddresses)
         if (sa.lat != null && sa.lng != null)
@@ -716,6 +967,8 @@ class _FoodsViewState extends State<FoodsView> {
     ];
     List<SriLankaLocation> suggestions = List<SriLankaLocation>.from(initialSaved);
     bool searching = false;
+    bool showQueryResults = false;
+    bool detectingGps = false;
     Timer? debounce;
 
     final picked = await showModalBottomSheet<SriLankaLocation>(
@@ -724,6 +977,8 @@ class _FoodsViewState extends State<FoodsView> {
       backgroundColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
+          final dark = AppTheme.isDark(ctx);
+
           void runSearch(String raw) {
             debounce?.cancel();
             final q = raw.trim();
@@ -731,10 +986,14 @@ class _FoodsViewState extends State<FoodsView> {
               setModalState(() {
                 suggestions = List<SriLankaLocation>.from(initialSaved);
                 searching = false;
+                showQueryResults = false;
               });
               return;
             }
-            setModalState(() => searching = true);
+            setModalState(() {
+              searching = true;
+              showQueryResults = true;
+            });
             debounce = Timer(const Duration(milliseconds: 220), () async {
               try {
                 if (widget.apiClient != null) {
@@ -761,115 +1020,479 @@ class _FoodsViewState extends State<FoodsView> {
             });
           }
 
-          return Container(
-            height: MediaQuery.of(ctx).size.height * 0.72,
-            padding: EdgeInsets.fromLTRB(
-              16,
-              14,
-              16,
-              MediaQuery.of(ctx).viewInsets.bottom + 16,
-            ),
-            decoration: BoxDecoration(
-              color: AppTheme.cardSurface(ctx),
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(24)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Future<void> selectSavedAddress(SavedAddress sa) async {
+            if (sa.lat != null && sa.lng != null) {
+              Navigator.of(ctx).pop(
+                SriLankaLocation(
+                  id: 'saved-${sa.id}',
+                  name: sa.label,
+                  area: sa.city,
+                  city: cleanDisplayCityName(sa.city),
+                  address: '${sa.addressLine}, ${sa.city}',
+                  lat: sa.lat!,
+                  lng: sa.lng!,
+                ),
+              );
+            } else {
+              runSearch('${sa.addressLine}, ${sa.city}');
+            }
+          }
+
+          return Material(
+            color: AppTheme.cardSurface(ctx),
+            borderRadius:
+                const BorderRadius.vertical(top: Radius.circular(24)),
+            clipBehavior: Clip.antiAlias,
+            child: SizedBox(
+              height: MediaQuery.of(ctx).size.height * 0.90,
+              child: SafeArea(
+                bottom: false,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.search_rounded,
-                            size: 18, color: AppTheme.foodGreen),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Search Delivery Location',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w900,
-                            color: AppTheme.primaryText(ctx),
+                    // Header: Back arrow + centered "Choose Location"
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
+                      child: Row(
+                        children: [
+                          IconButton(
+                            icon: Icon(Icons.arrow_back_rounded,
+                                color: AppTheme.primaryText(ctx)),
+                            onPressed: () => Navigator.of(ctx).pop(),
+                          ),
+                          Expanded(
+                            child: Text(
+                              'Choose Location',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                                color: AppTheme.primaryText(ctx),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 48),
+                        ],
+                      ),
+                    ),
+
+                    // Rounded Pill Search Bar
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                      child: TextField(
+                        controller: searchCtrl,
+                        onChanged: runSearch,
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: AppTheme.primaryText(ctx),
+                        ),
+                        decoration: InputDecoration(
+                          hintText: 'Search location',
+                          hintStyle: TextStyle(
+                            color: AppTheme.mutedText(ctx),
+                            fontSize: 14,
+                          ),
+                          filled: true,
+                          fillColor: dark
+                              ? Colors.white.withValues(alpha: 0.08)
+                              : const Color(0xFFF3F4F6),
+                          prefixIcon: Icon(Icons.search_rounded,
+                              color: AppTheme.primaryText(ctx)),
+                          suffixIcon: searchCtrl.text.isNotEmpty
+                              ? IconButton(
+                                  icon: Icon(Icons.close_rounded,
+                                      size: 18,
+                                      color: AppTheme.mutedText(ctx)),
+                                  onPressed: () {
+                                    searchCtrl.clear();
+                                    runSearch('');
+                                  },
+                                )
+                              : null,
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 13),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(28),
+                            borderSide: BorderSide.none,
                           ),
                         ),
-                      ],
+                      ),
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.close),
-                      onPressed: () => Navigator.of(ctx).pop(),
+
+                    // Body: Search results OR PickMe Choose Location Options
+                    Expanded(
+                      child: showQueryResults
+                          ? (searching
+                              ? const Center(
+                                  child: CircularProgressIndicator(
+                                      color: AppTheme.foodGreen),
+                                )
+                              : suggestions.isEmpty
+                                  ? Center(
+                                      child: Text(
+                                        'No matching locations found.',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: AppTheme.mutedText(ctx),
+                                        ),
+                                      ),
+                                    )
+                                  : ListView.separated(
+                                      itemCount: suggestions.length,
+                                      separatorBuilder: (_, _) => Divider(
+                                        height: 1,
+                                        color: AppTheme.subtleBorder(ctx),
+                                      ),
+                                      itemBuilder: (ctx, i) {
+                                        final loc = suggestions[i];
+                                        return ListTile(
+                                          leading: const CircleAvatar(
+                                            radius: 17,
+                                            backgroundColor: Color(0xFFFFF3E0),
+                                            child: Icon(
+                                              Icons.location_on_rounded,
+                                              size: 19,
+                                              color: Color(0xFFF58220),
+                                            ),
+                                          ),
+                                          title: Text(
+                                            loc.name,
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppTheme.primaryText(ctx),
+                                            ),
+                                          ),
+                                          subtitle: Text(
+                                            '${loc.address} · ${loc.city}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: AppTheme.mutedText(ctx),
+                                            ),
+                                          ),
+                                          trailing: Icon(
+                                            Icons.chevron_right_rounded,
+                                            color: AppTheme.mutedText(ctx),
+                                          ),
+                                          onTap: () =>
+                                              Navigator.of(ctx).pop(loc),
+                                        );
+                                      },
+                                    ))
+                          : SingleChildScrollView(
+                              padding: const EdgeInsets.only(bottom: 24),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  // Grouped Card: Your current location | Set on map | Saved Addresses
+                                  Container(
+                                    margin: const EdgeInsets.symmetric(
+                                        horizontal: 16),
+                                    decoration: BoxDecoration(
+                                      color: dark
+                                          ? Colors.white.withValues(alpha: 0.06)
+                                          : Colors.white,
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: AppTheme.subtleBorder(ctx),
+                                      ),
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        ListTile(
+                                          leading: detectingGps
+                                              ? const SizedBox(
+                                                  width: 20,
+                                                  height: 20,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                          strokeWidth: 2),
+                                                )
+                                              : Icon(
+                                                  Icons.my_location_rounded,
+                                                  color:
+                                                      AppTheme.primaryText(ctx),
+                                                ),
+                                          title: Text(
+                                            'Your current location',
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppTheme.primaryText(ctx),
+                                            ),
+                                          ),
+                                          trailing: Icon(
+                                            Icons.chevron_right_rounded,
+                                            color: AppTheme.mutedText(ctx),
+                                          ),
+                                          onTap: () async {
+                                            setModalState(
+                                                () => detectingGps = true);
+                                            try {
+                                              if (widget.onDetectLiveGps !=
+                                                  null) {
+                                                await widget.onDetectLiveGps!();
+                                              }
+                                              if (ctx.mounted) {
+                                                Navigator.of(ctx).pop(
+                                                  widget.currentLocation,
+                                                );
+                                              }
+                                            } finally {
+                                              if (ctx.mounted) {
+                                                setModalState(
+                                                    () => detectingGps = false);
+                                              }
+                                            }
+                                          },
+                                        ),
+                                        Divider(
+                                          height: 1,
+                                          color: AppTheme.subtleBorder(ctx),
+                                        ),
+                                        ListTile(
+                                          leading: Icon(
+                                            Icons.pin_drop_outlined,
+                                            color: AppTheme.primaryText(ctx),
+                                          ),
+                                          title: Text(
+                                            'Set on map',
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppTheme.primaryText(ctx),
+                                            ),
+                                          ),
+                                          trailing: Icon(
+                                            Icons.chevron_right_rounded,
+                                            color: AppTheme.mutedText(ctx),
+                                          ),
+                                          onTap: () async {
+                                            final mapPicked =
+                                                await _openSetDeliveryLocationOnMapPicker();
+                                            if (mapPicked != null &&
+                                                ctx.mounted) {
+                                              Navigator.of(ctx).pop(mapPicked);
+                                            }
+                                          },
+                                        ),
+                                        Divider(
+                                          height: 1,
+                                          color: AppTheme.subtleBorder(ctx),
+                                        ),
+                                        ListTile(
+                                          leading: Icon(
+                                            Icons.favorite_border_rounded,
+                                            color: AppTheme.primaryText(ctx),
+                                          ),
+                                          title: Text(
+                                            'Saved Addresses',
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppTheme.primaryText(ctx),
+                                            ),
+                                          ),
+                                          trailing: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                '${widget.profile.savedAddresses.length}',
+                                                style: TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w600,
+                                                  color:
+                                                      AppTheme.mutedText(ctx),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Icon(
+                                                Icons.chevron_right_rounded,
+                                                color: AppTheme.mutedText(ctx),
+                                              ),
+                                            ],
+                                          ),
+                                          onTap: () {
+                                            if (widget.profile.savedAddresses
+                                                .isNotEmpty) {
+                                              unawaited(selectSavedAddress(
+                                                widget.profile.savedAddresses
+                                                    .first,
+                                              ));
+                                            }
+                                          },
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+
+                                  const SizedBox(height: 14),
+
+                                  // Add Home / Home
+                                  ListTile(
+                                    contentPadding: const EdgeInsets.symmetric(
+                                        horizontal: 18, vertical: 2),
+                                    leading: const CircleAvatar(
+                                      radius: 18,
+                                      backgroundColor: Color(0xFFF5B82E),
+                                      child: Icon(Icons.home_rounded,
+                                          size: 20, color: Colors.white),
+                                    ),
+                                    title: Text(
+                                      savedHome != null ? 'Home' : 'Add Home',
+                                      style: TextStyle(
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppTheme.primaryText(ctx),
+                                      ),
+                                    ),
+                                    subtitle: savedHome != null
+                                        ? Text(
+                                            '${savedHome.addressLine}, ${savedHome.city}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: AppTheme.mutedText(ctx),
+                                            ),
+                                          )
+                                        : null,
+                                    trailing: Icon(
+                                      savedHome != null
+                                          ? Icons.chevron_right_rounded
+                                          : Icons.add_rounded,
+                                      color: AppTheme.mutedText(ctx),
+                                    ),
+                                    onTap: () async {
+                                      if (savedHome != null) {
+                                        await selectSavedAddress(savedHome);
+                                      } else {
+                                        final mapPicked =
+                                            await _openSetDeliveryLocationOnMapPicker();
+                                        if (mapPicked != null && ctx.mounted) {
+                                          Navigator.of(ctx).pop(mapPicked);
+                                        }
+                                      }
+                                    },
+                                  ),
+
+                                  // Add Work / Work
+                                  ListTile(
+                                    contentPadding: const EdgeInsets.symmetric(
+                                        horizontal: 18, vertical: 2),
+                                    leading: const CircleAvatar(
+                                      radius: 18,
+                                      backgroundColor: Color(0xFFF5B82E),
+                                      child: Icon(Icons.work_rounded,
+                                          size: 19, color: Colors.white),
+                                    ),
+                                    title: Text(
+                                      savedWork != null ? 'Work' : 'Add Work',
+                                      style: TextStyle(
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppTheme.primaryText(ctx),
+                                      ),
+                                    ),
+                                    subtitle: savedWork != null
+                                        ? Text(
+                                            '${savedWork.addressLine}, ${savedWork.city}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: AppTheme.mutedText(ctx),
+                                            ),
+                                          )
+                                        : null,
+                                    trailing: Icon(
+                                      savedWork != null
+                                          ? Icons.chevron_right_rounded
+                                          : Icons.add_rounded,
+                                      color: AppTheme.mutedText(ctx),
+                                    ),
+                                    onTap: () async {
+                                      if (savedWork != null) {
+                                        await selectSavedAddress(savedWork);
+                                      } else {
+                                        final mapPicked =
+                                            await _openSetDeliveryLocationOnMapPicker();
+                                        if (mapPicked != null && ctx.mounted) {
+                                          Navigator.of(ctx).pop(mapPicked);
+                                        }
+                                      }
+                                    },
+                                  ),
+
+                                  const SizedBox(height: 10),
+
+                                  // Recent locations header
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 18, vertical: 10),
+                                    color: dark
+                                        ? Colors.white.withValues(alpha: 0.04)
+                                        : const Color(0xFFF3F4F6),
+                                    child: Text(
+                                      'Recent locations (${widget.locations.take(5).length})',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppTheme.primaryText(ctx),
+                                      ),
+                                    ),
+                                  ),
+
+                                  for (final loc in widget.locations.take(5)) ...[
+                                    ListTile(
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                              horizontal: 18, vertical: 2),
+                                      leading: const CircleAvatar(
+                                        radius: 17,
+                                        backgroundColor: Color(0xFFFFF3E0),
+                                        child: Icon(Icons.history_rounded,
+                                            size: 19, color: Color(0xFFF58220)),
+                                      ),
+                                      title: Text(
+                                        loc.name,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppTheme.primaryText(ctx),
+                                        ),
+                                      ),
+                                      subtitle: loc.address.isNotEmpty
+                                          ? Text(
+                                              loc.address,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: AppTheme.mutedText(ctx),
+                                              ),
+                                            )
+                                          : null,
+                                      trailing: Icon(
+                                        Icons.chevron_right_rounded,
+                                        color: AppTheme.mutedText(ctx),
+                                      ),
+                                      onTap: () => Navigator.of(ctx).pop(loc),
+                                    ),
+                                    Divider(
+                                      height: 1,
+                                      color: AppTheme.subtleBorder(ctx),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: searchCtrl,
-                  autofocus: true,
-                  onChanged: runSearch,
-                  decoration: InputDecoration(
-                    hintText: 'Type street, landmark, area or city...',
-                    prefixIcon: const Icon(Icons.search_rounded,
-                        color: AppTheme.foodGreen),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                if (searching)
-                  const Padding(
-                    padding: EdgeInsets.all(20),
-                    child: Center(
-                      child: CircularProgressIndicator(
-                        color: AppTheme.foodGreen,
-                      ),
-                    ),
-                  )
-                else
-                  Expanded(
-                    child: suggestions.isEmpty
-                        ? Center(
-                            child: Text(
-                              searchCtrl.text.trim().isEmpty
-                                  ? 'Start typing a location to view live suggestions.'
-                                  : 'No matching locations found.',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: AppTheme.mutedText(ctx),
-                              ),
-                            ),
-                          )
-                        : ListView.separated(
-                            itemCount: suggestions.length,
-                            separatorBuilder: (_, _) =>
-                                const Divider(height: 1),
-                            itemBuilder: (ctx, i) {
-                              final loc = suggestions[i];
-                              return ListTile(
-                                leading: const Icon(
-                                  Icons.location_on_rounded,
-                                  color: AppTheme.foodGreen,
-                                ),
-                                title: Text(
-                                  loc.name,
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  '${loc.address} · ${loc.city}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 11),
-                                ),
-                                onTap: () => Navigator.of(ctx).pop(loc),
-                              );
-                            },
-                          ),
-                  ),
-              ],
+              ),
             ),
           );
         },
@@ -1352,61 +1975,7 @@ class _FoodsViewState extends State<FoodsView> {
 
                       // Restaurants List
                       if (_isDiscoveringRestaurants && matchedResults.isEmpty)
-                        Column(
-                          children: List.generate(
-                            3,
-                            (_) => Container(
-                              margin: const EdgeInsets.only(bottom: 12),
-                              padding: const EdgeInsets.all(14),
-                              decoration: BoxDecoration(
-                                color: AppTheme.cardSurface(context),
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                    color: AppTheme.subtleBorder(context)),
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 72,
-                                    height: 72,
-                                    decoration: BoxDecoration(
-                                      color: AppTheme.softSurface(context),
-                                      borderRadius: BorderRadius.circular(14),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Container(
-                                          height: 14,
-                                          width: 150,
-                                          decoration: BoxDecoration(
-                                            color: AppTheme.softSurface(context),
-                                            borderRadius:
-                                                BorderRadius.circular(6),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 8),
-                                        Container(
-                                          height: 10,
-                                          width: 210,
-                                          decoration: BoxDecoration(
-                                            color: AppTheme.softSurface(context),
-                                            borderRadius:
-                                                BorderRadius.circular(6),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        )
+                        const RestaurantListSkeleton(count: 3)
                       else if (matchedResults.isEmpty)
                         GlassCard(
                           padding: const EdgeInsets.all(22),
@@ -3023,90 +3592,127 @@ class _FoodsViewState extends State<FoodsView> {
 
               const SizedBox(height: 12),
 
-              // Address & Contact
-              if (widget.profile.savedAddresses.isNotEmpty) ...[
-                SizedBox(
-                  height: 30,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: widget.profile.savedAddresses.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 6),
-                    itemBuilder: (context, idx) {
-                      final addr = widget.profile.savedAddresses[idx];
-                      return ActionChip(
-                        label: Text(
-                          '${addr.label}: ${addr.city}',
-                          style: const TextStyle(fontSize: 10),
+              // PickMe-style "Delivering to:" / Set Location on Map Button
+              InkWell(
+                key: const ValueKey('food_checkout_choose_location_btn'),
+                onTap: _openDeliveryLocationSearchModal,
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppTheme.softSurface(context),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppTheme.subtleBorder(context)),
+                  ),
+                  child: Row(
+                    children: [
+                      const CircleAvatar(
+                        radius: 18,
+                        backgroundColor: Color(0xFFFFF3E0),
+                        child: Icon(
+                          Icons.location_on_rounded,
+                          size: 20,
+                          color: Color(0xFFF58220),
                         ),
-                        onPressed: () {
-                          setState(() {
-                            _deliveryAddressController.text =
-                                '${addr.addressLine}, ${addr.city}';
-                            if (addr.lat != null && addr.lng != null) {
-                              _activeDeliveryLat = addr.lat!;
-                              _activeDeliveryLng = addr.lng!;
-                            }
-                            _idempotencyKey = null;
-                          });
-                          unawaited(_refreshEstimate());
-                        },
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 8),
-              ],
-              TextField(
-                controller: _deliveryAddressController,
-                style: const TextStyle(fontSize: 11),
-                decoration: InputDecoration(
-                  labelText: 'Delivery Address (Tap search icon to search locations)',
-                  labelStyle: const TextStyle(fontSize: 11),
-                  suffixIcon: IconButton(
-                    tooltip: 'Search Location',
-                    icon: const Icon(
-                      Icons.search_rounded,
-                      size: 18,
-                      color: AppTheme.foodGreen,
-                    ),
-                    onPressed: _openDeliveryLocationSearchModal,
-                  ),
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Delivering to:',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: AppTheme.primaryText(context),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              _deliveryAddressController.text.trim().isNotEmpty
+                                  ? _deliveryAddressController.text.trim()
+                                  : 'Choose delivery location on map',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppTheme.secondaryText(context),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: AppTheme.foodGreen.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.map_outlined,
+                                size: 14, color: AppTheme.foodGreen),
+                            SizedBox(width: 4),
+                            Text(
+                              'Map',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: AppTheme.foodGreen,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: AppTheme.mutedText(context),
+                      ),
+                    ],
                   ),
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               TextField(
                 controller: _phoneController,
-                style: const TextStyle(fontSize: 11),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppTheme.primaryText(context),
+                ),
                 decoration: InputDecoration(
                   labelText: 'Contact Phone Number',
-                  labelStyle: const TextStyle(fontSize: 11),
+                  labelStyle: TextStyle(
+                    fontSize: 11,
+                    color: AppTheme.secondaryText(context),
+                  ),
                   contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                 ),
               ),
 
               const SizedBox(height: 12),
 
-              // Payment Method
+              // Payment Method (high-contrast in Light, Dark & Glass Appearance modes)
               Text(
                 'Payment Method',
                 style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
                     color: AppTheme.primaryText(context)),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               Wrap(
-                spacing: 6,
-                runSpacing: 6,
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   'Card (PayHere)',
                   'LankaPay QR',
@@ -3114,9 +3720,30 @@ class _FoodsViewState extends State<FoodsView> {
                 ].map((pm) {
                   final isSel = _paymentMethod == pm;
                   return ChoiceChip(
-                    label: Text(pm, style: const TextStyle(fontSize: 10)),
+                    label: Text(
+                      pm,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: isSel
+                            ? (isDark ? Colors.white : const Color(0xFF0F3D8A))
+                            : AppTheme.primaryText(context),
+                      ),
+                    ),
                     selected: isSel,
-                    selectedColor: const Color(0xFFDBEAFE),
+                    checkmarkColor:
+                        isDark ? Colors.white : const Color(0xFF0F3D8A),
+                    backgroundColor: isDark
+                        ? Colors.white.withValues(alpha: 0.10)
+                        : const Color(0xFFF1F5F9),
+                    selectedColor: isDark
+                        ? AppTheme.primaryBlue.withValues(alpha: 0.45)
+                        : const Color(0xFFDBEAFE),
+                    side: BorderSide(
+                      color: isSel
+                          ? AppTheme.primaryBlue
+                          : AppTheme.subtleBorder(context),
+                    ),
                     onSelected: (val) {
                       if (val) {
                         setState(() {
@@ -3128,7 +3755,15 @@ class _FoodsViewState extends State<FoodsView> {
                 }).toList(),
               ),
 
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
+
+              if (_isEstimating) ...[
+                const LinearProgressIndicator(
+                  minHeight: 2,
+                  color: AppTheme.foodGreen,
+                ),
+                const SizedBox(height: 8),
+              ],
 
               if (_checkoutError != null) ...[
                 Container(
@@ -3149,136 +3784,6 @@ class _FoodsViewState extends State<FoodsView> {
                   ),
                 ),
               ],
-
-              // Bill Breakdown
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppTheme.softSurface(context),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppTheme.subtleBorder(context)),
-                ),
-                child: Column(
-                  children: [
-                    if (_isEstimating) ...[
-                      const LinearProgressIndicator(minHeight: 2),
-                      const SizedBox(height: 8),
-                    ],
-                    if (_serverEstimate?['distanceKm'] != null) ...[
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text('Estimated Distance & ETA',
-                              style: TextStyle(
-                                  fontSize: 11, color: AppTheme.slate600)),
-                          Text(
-                            '${_serverEstimate!['distanceKm']} km · ~${_serverEstimate!['deliveryEtaMins']} mins',
-                            style: const TextStyle(
-                                fontSize: 11, fontWeight: FontWeight.bold),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                    ],
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text('Food Items Subtotal',
-                            style: TextStyle(
-                                fontSize: 11, color: AppTheme.slate600)),
-                        Text('LKR ${formatLKR(_effectiveSubtotalLKR)}',
-                            style: const TextStyle(
-                                fontSize: 11, fontWeight: FontWeight.bold)),
-                      ],
-                    ),
-                    if (_effectiveDiscountLKR > 0) ...[
-                      const SizedBox(height: 4),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('Promo Discount (${widget.appliedOffer?.promoCode})',
-                              style: const TextStyle(
-                                  fontSize: 11, color: AppTheme.foodGreen)),
-                          Text('-LKR ${formatLKR(_effectiveDiscountLKR)}',
-                              style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppTheme.foodGreen)),
-                        ],
-                      ),
-                    ],
-                    const SizedBox(height: 4),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text('Delivery Fee',
-                            style: TextStyle(
-                                fontSize: 11, color: AppTheme.slate600)),
-                        Text('LKR ${formatLKR(_deliveryFeeLKR)}',
-                            style: const TextStyle(
-                                fontSize: 11, fontWeight: FontWeight.bold)),
-                      ],
-                    ),
-                    if (_serviceFeeLKR > 0) ...[
-                      const SizedBox(height: 4),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Expanded(
-                            child: Text('Platform Service Fee',
-                                style: TextStyle(
-                                    fontSize: 11, color: AppTheme.slate600)),
-                          ),
-                          Text('LKR ${formatLKR(_serviceFeeLKR)}',
-                              style: const TextStyle(
-                                  fontSize: 11, fontWeight: FontWeight.bold)),
-                        ],
-                      ),
-                    ],
-                    const Divider(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text('Final Payable',
-                            style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: AppTheme.primaryText(context))),
-                        Text('LKR ${formatLKR(_effectiveFinalPayableLKR)}',
-                            style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w900,
-                                color: AppTheme.primaryText(context))),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFF7ED),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.auto_awesome,
-                              size: 14, color: AppTheme.savingsOrange),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              '+${widget.savingsPct.round()}% Savings Credit (${widget.savingsPct.round()}% of Delivery Fee): LKR $_effectiveSavingsLKR will be credited to your Savings Wallet.',
-                              style: const TextStyle(
-                                fontSize: 10,
-                                color: Color(0xFF7C2D12),
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
 
                   ],
                 ),

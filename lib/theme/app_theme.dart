@@ -237,28 +237,6 @@ class AppTheme {
         textColor: slate900,
         iconColor: slate700,
       ),
-      chipTheme: ChipThemeData(
-        backgroundColor: slate100,
-        selectedColor: const Color(0xFFDBEAFE),
-        disabledColor: slate100,
-        checkmarkColor: const Color(0xFF0F3D8A),
-        labelStyle: const TextStyle(
-          color: slate900,
-          fontWeight: FontWeight.w700,
-        ),
-        secondaryLabelStyle: const TextStyle(
-          color: Color(0xFF0F3D8A),
-          fontWeight: FontWeight.w800,
-        ),
-        side: const BorderSide(color: slate300),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
-      ),
-      listTileTheme: const ListTileThemeData(
-        textColor: slate900,
-        iconColor: slate700,
-      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: Colors.white.withValues(alpha: 0.92),

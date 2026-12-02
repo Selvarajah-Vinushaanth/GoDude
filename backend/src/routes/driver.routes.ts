@@ -35,6 +35,7 @@ import {
   computeDrivingTimeSnapshot,
   formatDurationHrMin,
 } from '../services/driving_time.service.js';
+import { adjustDriverWalletBalance } from '../services/payment_lifecycle.service.js';
 
 export const driverRouter = Router();
 driverRouter.use(requireAuth, requireRole('driver', 'admin'));
@@ -1002,7 +1003,7 @@ driverRouter.get('/wallet', async (req: AuthenticatedRequest, res) => {
       return `${y}-${m}-${day}`;
     });
 
-    const [txRes, completedRes, activeTripRes] = await Promise.all([
+    const [txRes, completedRes, activeTripRes, rideCfgRes] = await Promise.all([
       query<{
         id: string;
         booking_id: string | null;
@@ -1033,13 +1034,16 @@ driverRouter.get('/wallet', async (req: AuthenticatedRequest, res) => {
         total_paid_lkr: number;
         delivery_or_service_fee_lkr: number;
         rider_earnings_lkr: number;
+        platform_commission_lkr: number;
         savings_earned_lkr: number;
         completed_at: Date | null;
         updated_at: Date;
         colombo_date: string;
       }>(
         `SELECT id, service_type, title, payment_method, total_paid_lkr,
-                delivery_or_service_fee_lkr, rider_earnings_lkr, savings_earned_lkr,
+                delivery_or_service_fee_lkr, rider_earnings_lkr,
+                COALESCE(platform_commission_lkr, 0) AS platform_commission_lkr,
+                savings_earned_lkr,
                 completed_at, updated_at,
                 TO_CHAR(COALESCE(completed_at, updated_at) AT TIME ZONE 'Asia/Colombo', 'YYYY-MM-DD') AS colombo_date
          FROM bookings
@@ -1059,6 +1063,9 @@ driverRouter.get('/wallet', async (req: AuthenticatedRequest, res) => {
          LIMIT 1`,
         [drv.id]
       ),
+      query<{ platform_commission_pct: string | number; savings_pct: string | number }>(
+        `SELECT platform_commission_pct, savings_pct FROM ride_config WHERE id = 'default' LIMIT 1`
+      ).catch(() => ({ rows: [] as Array<{ platform_commission_pct: string | number; savings_pct: string | number }> })),
     ]);
 
     const drivingTime = computeDrivingTimeSnapshot(drv, {
@@ -1086,26 +1093,56 @@ driverRouter.get('/wallet', async (req: AuthenticatedRequest, res) => {
     let weeklyTripsCount = 0;
     let todayEarningsLKR = 0;
     let todayTripsCount = 0;
+    let totalGrossRideLKR = 0;
+    let totalRideCommissionLKR = 0;
+    let totalRideSavingsLKR = 0;
+    let totalNetRideLKR = 0;
+
+    const rideCommPct = Math.max(
+      0,
+      Math.min(45, Number(rideCfgRes.rows[0]?.platform_commission_pct ?? 10))
+    );
+    const rideSavPct = Math.max(
+      0,
+      Math.min(100, Number(rideCfgRes.rows[0]?.savings_pct ?? 10))
+    );
 
     const tripBreakdown = completedRes.rows.map((b) => {
+      const isRide =
+        b.service_type === 'Ride Booking' || b.service_type === 'Flexible Ride';
+      const grossFare = Number(b.total_paid_lkr ?? 0);
+      const commissionLkr = Number(b.platform_commission_lkr ?? 0);
+      const savingsLkr = Number(b.savings_earned_lkr ?? 0);
       const explicitEarn = Number(b.rider_earnings_lkr ?? 0);
-      const earned =
+      const netEarned =
         explicitEarn > 0
           ? explicitEarn
           : b.service_type === 'Food Delivery'
             ? Math.max(0, Number(b.delivery_or_service_fee_lkr ?? 0))
-            : Math.max(
-                0,
-                Number(b.total_paid_lkr ?? 0) - Number(b.savings_earned_lkr ?? 0)
-              );
+            : isRide
+              ? Math.max(0, grossFare - commissionLkr - savingsLkr)
+              : Math.max(0, grossFare - commissionLkr);
+
+      // Driver App displays gross fare (e.g. LKR 500) for Ride Booking; commission + savings are deducted at settlement/withdrawal.
+      const displayEarnings = isRide ? grossFare : netEarned;
+
+      if (isRide) {
+        totalGrossRideLKR += grossFare;
+        totalRideCommissionLKR += commissionLkr;
+        totalRideSavingsLKR += savingsLkr;
+        totalNetRideLKR += netEarned;
+      }
 
       if (dailyMap.has(b.colombo_date)) {
-        dailyMap.set(b.colombo_date, (dailyMap.get(b.colombo_date) ?? 0) + earned);
-        weeklyTotalLKR += earned;
+        dailyMap.set(
+          b.colombo_date,
+          (dailyMap.get(b.colombo_date) ?? 0) + displayEarnings
+        );
+        weeklyTotalLKR += displayEarnings;
         weeklyTripsCount += 1;
       }
       if (b.colombo_date === todayKey) {
-        todayEarningsLKR += earned;
+        todayEarningsLKR += displayEarnings;
         todayTripsCount += 1;
       }
 
@@ -1114,9 +1151,12 @@ driverRouter.get('/wallet', async (req: AuthenticatedRequest, res) => {
         serviceType: b.service_type,
         title: b.title,
         paymentMethod: b.payment_method,
-        totalPaidLKR: Number(b.total_paid_lkr ?? 0),
-        driverEarningsLKR: earned,
-        savingsEarnedLKR: Number(b.savings_earned_lkr ?? 0),
+        totalPaidLKR: grossFare,
+        grossFareLKR: grossFare,
+        platformCommissionLKR: commissionLkr,
+        savingsEarnedLKR: savingsLkr,
+        netDriverPayoutLKR: netEarned,
+        driverEarningsLKR: displayEarnings,
         completedAt: new Date(b.completed_at ?? b.updated_at).toISOString(),
       };
     });
@@ -1144,6 +1184,16 @@ driverRouter.get('/wallet', async (req: AuthenticatedRequest, res) => {
       walletBalanceLKR: walletBal,
       pendingSavingsDebtLKR: pendingDebt,
       netBalanceLKR: walletBal - pendingDebt,
+      ridePayoutSummary: {
+        commissionPct: rideCommPct,
+        savingsPct: rideSavPct,
+        totalDeductionPct: Number((rideCommPct + rideSavPct).toFixed(2)),
+        grossRideEarningsLKR: totalGrossRideLKR,
+        totalCommissionDeductedLKR: totalRideCommissionLKR,
+        totalSavingsAllocatedLKR: totalRideSavingsLKR,
+        netRideEarningsLKR: totalNetRideLKR,
+        withdrawableBalanceLKR: Math.max(0, walletBal - pendingDebt),
+      },
       tipsLKR: Number(drv.tips_lkr ?? 0),
       points: totalPoints,
       safetyAudioRecordingEnabled: Boolean(drv.safety_audio_recording_enabled),
@@ -1190,6 +1240,67 @@ driverRouter.get('/wallet', async (req: AuthenticatedRequest, res) => {
   } catch (err) {
     res.status(400).json({
       error: err instanceof Error ? err.message : 'Failed to load driver wallet',
+    });
+  }
+});
+
+const driverWithdrawSchema = z.object({
+  amountLKR: z.number().int().min(100, 'Minimum withdrawal is LKR 100'),
+  bankDetails: z.string().trim().max(200).optional(),
+});
+
+driverRouter.post('/wallet/withdraw', async (req: AuthenticatedRequest, res) => {
+  try {
+    const data = driverWithdrawSchema.parse(req.body);
+    const result = await withTransaction(async (client) => {
+      const dRes = await client.query<{
+        id: string;
+        wallet_balance_lkr: number;
+        pending_savings_debt_lkr: number;
+      }>(
+        `SELECT id, wallet_balance_lkr, pending_savings_debt_lkr
+         FROM drivers
+         WHERE user_id = $1
+         FOR UPDATE`,
+        [req.user!.sub]
+      );
+      const drv = dRes.rows[0];
+      if (!drv) {
+        throw new Error('Driver profile not found.');
+      }
+      const pendingDebt = Number(drv.pending_savings_debt_lkr ?? 0);
+      if (pendingDebt > 0) {
+        throw new Error(
+          `Please settle your pending cash trip dues (LKR ${pendingDebt}) before withdrawing.`
+        );
+      }
+      const available = Number(drv.wallet_balance_lkr ?? 0);
+      if (data.amountLKR > available) {
+        throw new Error(
+          `Requested amount (LKR ${data.amountLKR}) exceeds withdrawable balance (LKR ${available}).`
+        );
+      }
+      const note = data.bankDetails?.trim()
+        ? `Driver payout withdrawal to ${data.bankDetails.trim()}`
+        : 'Driver net payout withdrawal';
+      const adj = await adjustDriverWalletBalance(client, {
+        driverId: drv.id,
+        txType: 'payout_withdrawal',
+        amountLkr: -data.amountLKR,
+        paymentMethod: 'Bank Payout',
+        note,
+      });
+      return {
+        withdrawnLKR: data.amountLKR,
+        walletBalanceLKR: adj.walletBalanceLkr,
+        pendingSavingsDebtLKR: adj.pendingSavingsDebtLkr,
+        netBalanceLKR: adj.walletBalanceLkr - adj.pendingSavingsDebtLkr,
+      };
+    });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(400).json({
+      error: formatRouteError(err, 'Failed to withdraw driver payout'),
     });
   }
 });

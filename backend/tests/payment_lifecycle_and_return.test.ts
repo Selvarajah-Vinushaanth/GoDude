@@ -670,7 +670,7 @@ test('Migration 024 & ride_config apply dedicated ride commission and savings ra
     assert.equal(created.booking.platformCommissionLKR, expectedCommission);
     assert.equal(
       created.booking.riderEarningsLKR,
-      Math.max(0, created.booking.totalPaidLKR - expectedCommission)
+      Math.max(0, created.booking.totalPaidLKR - expectedCommission - expectedSavings)
     );
   } finally {
     await pool.query(
@@ -678,4 +678,101 @@ test('Migration 024 & ride_config apply dedicated ride commission and savings ra
       [origComm, origSav]
     );
   }
+});
+
+test('Ride Booking LKR 500 split (10% commission + 10% customer savings = 20% deducted, 80% net driver payout) works for both Card and Cash', async () => {
+  const customer = await createTestUser('customer');
+  const driver = await createTestDriver(0); // Start with LKR 0 wallet balance
+
+  // 1. Card Ride (LKR 500): Customer savings +50, Platform commission 50, Driver net wallet +400
+  const cardRideId = `RID-500-CARD-${Date.now()}`;
+  await insertBookingFixture({
+    id: cardRideId,
+    customerId: customer.id,
+    driverId: driver.driverId,
+    serviceType: 'Ride Booking',
+    bookingMode: 'p2p',
+    status: 'Completed',
+    paymentMethod: 'Card (PayHere)',
+    subtotalLkr: 500,
+    deliveryOrServiceFeeLkr: 0,
+    totalPaidLkr: 500,
+    riderEarningsLkr: 400,
+  });
+  await pool.query(
+    `UPDATE bookings SET platform_commission_lkr = 50, savings_earned_lkr = 50 WHERE id = $1`,
+    [cardRideId]
+  );
+
+  await withTransaction((client) =>
+    captureBookingPayment(client, {
+      bookingId: cardRideId,
+      userId: customer.id,
+      driverId: driver.driverId,
+      paymentMethod: 'Card (PayHere)',
+      totalAmountLkr: 500,
+      riderEarningsLkr: 400,
+      serviceType: 'Ride Booking',
+      savingsEligibleAmountLkr: 500,
+      savingsEarnedLkr: 50,
+      savingsPct: 10,
+      platformCommissionLkr: 50,
+      commissionPct: 10,
+    })
+  );
+
+  const drvAfterCard = await pool.query<{ wallet_balance_lkr: number; pending_savings_debt_lkr: number }>(
+    `SELECT wallet_balance_lkr, pending_savings_debt_lkr FROM drivers WHERE id = $1`,
+    [driver.driverId]
+  );
+  assert.equal(drvAfterCard.rows[0].wallet_balance_lkr, 400);
+  assert.equal(drvAfterCard.rows[0].pending_savings_debt_lkr, 0);
+
+  // 2. Cash Ride (LKR 500): Driver collects 500 cash -> deducts full 20% (50 commission + 50 savings = 100) from wallet -> 300 remaining
+  const cashRideId = `RID-500-CASH-${Date.now()}`;
+  await insertBookingFixture({
+    id: cashRideId,
+    customerId: customer.id,
+    driverId: driver.driverId,
+    serviceType: 'Ride Booking',
+    bookingMode: 'p2p',
+    status: 'Completed',
+    paymentMethod: 'Cash',
+    subtotalLkr: 500,
+    deliveryOrServiceFeeLkr: 0,
+    totalPaidLkr: 500,
+    riderEarningsLkr: 400,
+  });
+  await pool.query(
+    `UPDATE bookings SET platform_commission_lkr = 50, savings_earned_lkr = 50 WHERE id = $1`,
+    [cashRideId]
+  );
+
+  await withTransaction((client) =>
+    captureBookingPayment(client, {
+      bookingId: cashRideId,
+      userId: customer.id,
+      driverId: driver.driverId,
+      paymentMethod: 'Cash',
+      totalAmountLkr: 500,
+      riderEarningsLkr: 400,
+      serviceType: 'Ride Booking',
+      savingsEligibleAmountLkr: 500,
+      savingsEarnedLkr: 50,
+      savingsPct: 10,
+      platformCommissionLkr: 50,
+      commissionPct: 10,
+    })
+  );
+
+  const drvAfterCash = await pool.query<{ wallet_balance_lkr: number; pending_savings_debt_lkr: number }>(
+    `SELECT wallet_balance_lkr, pending_savings_debt_lkr FROM drivers WHERE id = $1`,
+    [driver.driverId]
+  );
+  // 400 from card ride - 100 (20% of cash ride) = 300 withdrawable; total driver net = 500 cash + 300 = 800 (80% of 1000)
+  assert.equal(drvAfterCash.rows[0].wallet_balance_lkr, 300);
+  assert.equal(drvAfterCash.rows[0].pending_savings_debt_lkr, 0);
+
+  const ledger = await getSavingsLedgerForUser(customer.id);
+  assert.equal(ledger.summary.totalBalanceLKR, 100); // +50 from card ride + 50 from cash ride
 });

@@ -98,6 +98,12 @@ class _DriverModeViewState extends State<DriverModeView> {
   List<Map<String, dynamic>> _dailyBars = const [];
   List<Map<String, dynamic>> _tripBreakdown = const [];
   List<Map<String, dynamic>> _walletTransactions = const [];
+  double _rideCommissionPct = 10.0;
+  double _rideSavingsPct = 10.0;
+  int _grossRideEarningsLKR = 0;
+  int _totalRideCommissionLKR = 0;
+  int _totalRideSavingsLKR = 0;
+  int _netRideEarningsLKR = 0;
 
   // 12-hour driving time & 6-hour offline rest policy state (real backend values)
   int _maxDrivingSeconds = 12 * 3600;
@@ -371,10 +377,30 @@ class _DriverModeViewState extends State<DriverModeView> {
       final lastTripRaw = w['lastTrip'] is Map
           ? Map<String, dynamic>.from(w['lastTrip'] as Map)
           : null;
+      final ridePayoutRaw = w['ridePayoutSummary'] is Map
+          ? Map<String, dynamic>.from(w['ridePayoutSummary'] as Map)
+          : null;
       setState(() {
         _walletBalanceLKR = bal;
         _pendingSavingsDebtLKR = debt;
         _netBalanceLKR = (w['netBalanceLKR'] as num?)?.toInt() ?? (bal - debt);
+        if (ridePayoutRaw != null) {
+          _rideCommissionPct =
+              (ridePayoutRaw['commissionPct'] as num?)?.toDouble() ??
+                  _rideCommissionPct;
+          _rideSavingsPct =
+              (ridePayoutRaw['savingsPct'] as num?)?.toDouble() ??
+                  _rideSavingsPct;
+          _grossRideEarningsLKR =
+              (ridePayoutRaw['grossRideEarningsLKR'] as num?)?.toInt() ?? 0;
+          _totalRideCommissionLKR =
+              (ridePayoutRaw['totalCommissionDeductedLKR'] as num?)?.toInt() ??
+                  0;
+          _totalRideSavingsLKR =
+              (ridePayoutRaw['totalSavingsAllocatedLKR'] as num?)?.toInt() ?? 0;
+          _netRideEarningsLKR =
+              (ridePayoutRaw['netRideEarningsLKR'] as num?)?.toInt() ?? 0;
+        }
         _tipsLKR = (w['tipsLKR'] as num?)?.toInt() ?? _tipsLKR;
         _points = (w['points'] as num?)?.toInt() ?? _points;
         _lastTrip = lastTripRaw ?? _lastTrip;
@@ -1424,8 +1450,18 @@ class _DriverModeViewState extends State<DriverModeView> {
                       separatorBuilder: (_, _) => const Divider(height: 16),
                       itemBuilder: (ctx, i) {
                         final t = _tripBreakdown[i];
+                        final serviceType =
+                            t['serviceType'] as String? ?? 'Ride Booking';
+                        final isRide = serviceType == 'Ride Booking' ||
+                            serviceType == 'Flexible Ride';
                         final earn =
                             (t['driverEarningsLKR'] as num?)?.toInt() ?? 0;
+                        final netPayout =
+                            (t['netDriverPayoutLKR'] as num?)?.toInt() ?? earn;
+                        final commLkr =
+                            (t['platformCommissionLKR'] as num?)?.toInt() ?? 0;
+                        final savLkr =
+                            (t['savingsEarnedLKR'] as num?)?.toInt() ?? 0;
                         final payMethod =
                             t['paymentMethod'] as String? ?? 'Cash';
                         return Row(
@@ -1435,14 +1471,16 @@ class _DriverModeViewState extends State<DriverModeView> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    '${t['serviceType']} · ${t['id']}',
+                                    '$serviceType · ${t['id']}',
                                     style: const TextStyle(
                                       fontSize: 13,
                                       fontWeight: FontWeight.w800,
                                     ),
                                   ),
                                   Text(
-                                    '$payMethod · Fare LKR ${formatLKR((t['totalPaidLKR'] as num?) ?? 0)}',
+                                    isRide && (commLkr > 0 || savLkr > 0)
+                                        ? '$payMethod · Net LKR ${formatLKR(netPayout)} (Comm ${formatLKR(commLkr)} + Sav ${formatLKR(savLkr)})'
+                                        : '$payMethod · Fare LKR ${formatLKR((t['totalPaidLKR'] as num?) ?? 0)}',
                                     style: TextStyle(
                                       fontSize: 11.5,
                                       color: AppTheme.secondaryText(ctx),
@@ -1468,6 +1506,217 @@ class _DriverModeViewState extends State<DriverModeView> {
         ),
       ),
     );
+  }
+
+  String _fmtPctLabel(double pct) {
+    return pct == pct.roundToDouble()
+        ? pct.toInt().toString()
+        : pct.toStringAsFixed(1);
+  }
+
+  Future<void> _openWithdrawPayoutSheet(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final amountCtrl = TextEditingController(
+      text: _netBalanceLKR > 0 ? '$_netBalanceLKR' : '',
+    );
+    final bankCtrl = TextEditingController();
+    String? errMsg;
+    bool submitting = false;
+    final totalDeductPct = _rideCommissionPct + _rideSavingsPct;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.cardSurface(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            18,
+            20,
+            MediaQuery.of(ctx).viewInsets.bottom + 24,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Withdraw Payout',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w900,
+                      color: AppTheme.primaryText(ctx),
+                    ),
+                  ),
+                  Text(
+                    'Net: LKR ${formatLKR(_netBalanceLKR > 0 ? _netBalanceLKR : 0)}',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w900,
+                      color: AppTheme.foodGreen,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppTheme.softSurface(ctx),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppTheme.subtleBorder(ctx)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_grossRideEarningsLKR > 0) ...[
+                      _earningsStatRow(
+                        ctx,
+                        'Gross Ride Fares',
+                        'LKR ${formatLKR(_grossRideEarningsLKR)}',
+                      ),
+                      const SizedBox(height: 4),
+                      _earningsStatRow(
+                        ctx,
+                        'Platform Commission (${_fmtPctLabel(_rideCommissionPct)}%)',
+                        '-LKR ${formatLKR(_totalRideCommissionLKR)}',
+                      ),
+                      const SizedBox(height: 4),
+                      _earningsStatRow(
+                        ctx,
+                        'Customer Savings (${_fmtPctLabel(_rideSavingsPct)}%)',
+                        '-LKR ${formatLKR(_totalRideSavingsLKR)}',
+                      ),
+                      const Divider(height: 14),
+                    ],
+                    Text(
+                      'Ride payouts deduct ${_fmtPctLabel(totalDeductPct)}% total (${_fmtPctLabel(_rideCommissionPct)}% platform commission + ${_fmtPctLabel(_rideSavingsPct)}% customer savings) from gross fares.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppTheme.secondaryText(ctx),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: amountCtrl,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: 'Withdrawal Amount (LKR)',
+                  prefixText: 'LKR ',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: bankCtrl,
+                decoration: InputDecoration(
+                  labelText: 'Bank / Account Note (optional)',
+                  hintText: 'e.g. Commercial Bank •••• 1234',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+              ),
+              if (errMsg != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  errMsg!,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFFDC2626),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
+              ElevatedButton(
+                onPressed: submitting
+                    ? null
+                    : () async {
+                        final amt = int.tryParse(amountCtrl.text.trim()) ?? 0;
+                        if (amt < 100) {
+                          setModalState(
+                            () => errMsg = 'Minimum withdrawal is LKR 100.',
+                          );
+                          return;
+                        }
+                        if (amt > _netBalanceLKR) {
+                          setModalState(
+                            () => errMsg =
+                                'Amount exceeds withdrawable balance (LKR ${formatLKR(_netBalanceLKR)}).',
+                          );
+                          return;
+                        }
+                        setModalState(() {
+                          submitting = true;
+                          errMsg = null;
+                        });
+                        try {
+                          await widget.apiClient.withdrawDriverPayout(
+                            amountLKR: amt,
+                            bankDetails: bankCtrl.text.trim(),
+                          );
+                          if (!ctx.mounted) return;
+                          Navigator.pop(ctx);
+                          await _refreshDriverWallet();
+                          if (mounted) {
+                            messenger.showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Payout withdrawal of LKR ${formatLKR(amt)} submitted!',
+                                ),
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          if (!ctx.mounted) return;
+                          setModalState(() {
+                            submitting = false;
+                            errMsg = e.toString().replaceFirst('Exception: ', '');
+                          });
+                        }
+                      },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryBlue,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: const StadiumBorder(),
+                ),
+                child: submitting
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text(
+                        'Confirm Withdrawal',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    amountCtrl.dispose();
+    bankCtrl.dispose();
   }
 
   void _openWalletDetailsSheet(BuildContext context) {
@@ -1864,26 +2113,88 @@ class _DriverModeViewState extends State<DriverModeView> {
               Text(
                 _netBalanceLKR < 0
                     ? 'Your balance is negative because of your recent cash trips'
-                    : 'Card trip earnings & cash trip savings deductions settle automatically here.',
+                    : 'Withdrawable net payout after ${_fmtPctLabel(_rideCommissionPct)}% platform commission + ${_fmtPctLabel(_rideSavingsPct)}% customer savings (${_fmtPctLabel(_rideCommissionPct + _rideSavingsPct)}% total).',
                 style: TextStyle(
                   fontSize: 12.5,
                   color: AppTheme.secondaryText(context),
                 ),
               ),
+              if (_grossRideEarningsLKR > 0) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppTheme.softSurface(context),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    children: [
+                      _earningsStatRow(
+                        context,
+                        'Gross Ride Fares',
+                        'LKR ${formatLKR(_grossRideEarningsLKR)}',
+                      ),
+                      const SizedBox(height: 4),
+                      _earningsStatRow(
+                        context,
+                        'Commission (${_fmtPctLabel(_rideCommissionPct)}%) + Savings (${_fmtPctLabel(_rideSavingsPct)}%)',
+                        '-LKR ${formatLKR(_totalRideCommissionLKR + _totalRideSavingsLKR)}',
+                      ),
+                      const Divider(height: 12),
+                      _earningsStatRow(
+                        context,
+                        'Net Ride Payout (${_fmtPctLabel(100 - _rideCommissionPct - _rideSavingsPct)}%)',
+                        'LKR ${formatLKR(_netRideEarningsLKR)}',
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 14),
-              ElevatedButton(
-                onPressed: () => _openWalletDetailsSheet(context),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.softSurface(context),
-                  foregroundColor: AppTheme.primaryText(context),
-                  elevation: 0,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: const StadiumBorder(),
-                ),
-                child: const Text(
-                  'View details',
-                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: () => _openWalletDetailsSheet(context),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.softSurface(context),
+                        foregroundColor: AppTheme.primaryText(context),
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: const StadiumBorder(),
+                      ),
+                      child: const Text(
+                        'View details',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (_netBalanceLKR >= 100) ...[
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: () => _openWithdrawPayoutSheet(context),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.primaryBlue,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: const StadiumBorder(),
+                        ),
+                        child: const Text(
+                          'Withdraw',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ],
           ),

@@ -834,7 +834,11 @@ export async function createRideBooking(params: {
       : (await getRideRatesConfig(client)).platformCommissionPct;
     const platformCommissionLKR =
       totalPaidLKR > 0 ? Math.round((totalPaidLKR * commissionPct) / 100) : 0;
-    const riderEarningsLKR = Math.max(0, totalPaidLKR - platformCommissionLKR);
+    // Ride Booking & Flexible Ride deduct both platform commission % and customer savings % from gross fare
+    // (e.g. 10% commission + 10% savings = 20% total -> driver nets 80%). Parcel Delivery stays commission-only.
+    const riderEarningsLKR = !params.isParcel
+      ? Math.max(0, totalPaidLKR - platformCommissionLKR - savingsEarnedLKR)
+      : Math.max(0, totalPaidLKR - platformCommissionLKR);
 
     const initialPayment = resolveInitialPaymentState({
       paymentMethod: params.paymentMethod,
@@ -2462,20 +2466,28 @@ export async function completeRideTrip(params: {
       finalCommissionLKR =
         Math.round((finalSubtotalLKR * restCommissionPct) / 100) + Number(b.service_fee_lkr ?? 0);
       finalRiderEarningsLKR = Math.max(0, Number(b.delivery_or_service_fee_lkr ?? 0));
+    } else if (isRideService) {
+      // Ride Booking & Flexible Ride: deduct both configured platform commission % and customer savings %
+      // (e.g. LKR 500 fare with 10% commission + 10% savings -> LKR 50 commission, LKR 50 savings, LKR 400 net driver payout)
+      const rideCommPct = rideRates?.platformCommissionPct ?? 10;
+      const rideSavPct = rideRates?.savingsPct ?? 10;
+      finalSavingsLKR = Math.round((finalTotalLKR * rideSavPct) / 100);
+      finalCommissionLKR = Math.round((finalTotalLKR * rideCommPct) / 100);
+      finalRiderEarningsLKR = Math.max(
+        0,
+        finalTotalLKR - finalCommissionLKR - finalSavingsLKR
+      );
     } else if (
       b.booking_mode === 'flexible' ||
       (finalTotalLKR > 0 && finalCommissionLKR === 0 && finalRiderEarningsLKR === 0)
     ) {
-      let commissionPct = rideRates?.platformCommissionPct ?? 15;
-      if (!isRideService) {
-        const commCfgRes = await client.query<{ platform_commission_pct: string | number }>(
-          `SELECT platform_commission_pct FROM parcel_config WHERE id = 'default' LIMIT 1`
-        );
-        commissionPct = Math.max(
-          0,
-          Math.min(45, Number(commCfgRes.rows[0]?.platform_commission_pct ?? 15))
-        );
-      }
+      const commCfgRes = await client.query<{ platform_commission_pct: string | number }>(
+        `SELECT platform_commission_pct FROM parcel_config WHERE id = 'default' LIMIT 1`
+      );
+      const commissionPct = Math.max(
+        0,
+        Math.min(45, Number(commCfgRes.rows[0]?.platform_commission_pct ?? 15))
+      );
       finalCommissionLKR = Math.round((finalTotalLKR * commissionPct) / 100);
       finalRiderEarningsLKR = Math.max(0, finalTotalLKR - finalCommissionLKR);
     }
@@ -2571,9 +2583,11 @@ export async function completeRideTrip(params: {
       savingsEligibleAmountLkr:
         b.service_type === 'Food Delivery'
           ? Number(b.delivery_or_service_fee_lkr ?? 0)
-          : finalSubtotalLKR,
+          : finalTotalLKR,
       savingsEarnedLkr: finalSavingsLKR,
       savingsPct: activeSavingsPct,
+      platformCommissionLkr: finalCommissionLKR,
+      commissionPct: isRideService ? (rideRates?.platformCommissionPct ?? 10) : undefined,
     });
 
     return {

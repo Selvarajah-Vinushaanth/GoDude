@@ -2930,12 +2930,13 @@ class _PickDropViewState extends State<PickDropView> {
               'LKR ${formatLKR(totalLkr)}',
               bold: true,
             ),
-            _fareInfoRow(
-              'GoDude Savings (${_formatSavingsPct(_activeSavingsPct)}%)',
-              '+LKR ${formatLKR(savLkr)}',
-              valueColor: const Color(0xFF16A34A),
-              bold: true,
-            ),
+            if (_isParcel)
+              _fareInfoRow(
+                'GoDude Savings (${_formatSavingsPct(_activeSavingsPct)}%)',
+                '+LKR ${formatLKR(savLkr)}',
+                valueColor: const Color(0xFF16A34A),
+                bold: true,
+              ),
           ],
         ),
         actions: [
@@ -3840,59 +3841,6 @@ class _PickDropViewState extends State<PickDropView> {
             ),
           ),
 
-          // Green Real-Time Savings Banner (matching Screenshot 3)
-          if (!_hideSavingsBanner)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              color: dark
-                  ? const Color(0xFF14532D).withValues(alpha: 0.45)
-                  : const Color(0xFFEFF8F1),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF2E9E47),
-                      borderRadius: BorderRadius.circular(5),
-                    ),
-                    child: const Text(
-                      '%',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'You are saving ${_formatSavingsPct(_activeSavingsPct)}% more on ${_shortVehicleName(_selectedVehicle)}.',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: dark ? Colors.white : const Color(0xFF1E293B),
-                      ),
-                    ),
-                  ),
-                  InkWell(
-                    onTap: () => setState(() => _hideSavingsBanner = true),
-                    child: const Padding(
-                      padding: EdgeInsets.all(4),
-                      child: Icon(
-                        Icons.close_rounded,
-                        size: 19,
-                        color: Color(0xFF4CAF50),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
           // Bottom Vehicle Selection + Payment/Note/Promo Bar + Yellow Book Now Button
           Container(
             color: dark ? AppTheme.cardSurface(context) : Colors.white,
@@ -3991,7 +3939,7 @@ class _PickDropViewState extends State<PickDropView> {
                               est?.totalFareLKR ?? fallbackFare.totalFareLKR;
                           final savLkr = est?.savingsAllocationLKR ??
                               fallbackFare.savingsAllocationLKR;
-                          final refOriginalLkr = totalLkr + savLkr;
+                          final eta = est?.etaMins ?? v.etaMins;
 
                           return InkWell(
                             onTap: () =>
@@ -4053,78 +4001,48 @@ class _PickDropViewState extends State<PickDropView> {
                                       ),
                                     ],
                                   ),
-                                  Column(
-                                    children: [
-                                      Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Flexible(
-                                            child: Text(
-                                              'LKR ${formatLKR(totalLkr)}',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 13.5,
-                                                fontWeight: FontWeight.w800,
-                                                color: AppTheme.primaryText(
-                                                    context),
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 3),
-                                          InkWell(
-                                            onTap: () =>
-                                                _showVehicleFareInfoDialog(
-                                              v,
-                                              totalLkr,
-                                              savLkr,
-                                            ),
-                                            child: const Icon(
-                                              Icons.info_outline_rounded,
-                                              size: 13,
-                                              color: Color(0xFF0EA5E9),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      if (savLkr > 0)
-                                        Text(
-                                          'LKR ${formatLKR(refOriginalLkr)}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            color: AppTheme.mutedText(context),
-                                            decoration:
-                                                TextDecoration.lineThrough,
-                                          ),
-                                        ),
-                                    ],
-                                  ),
                                   Row(
                                     mainAxisAlignment: MainAxisAlignment.center,
+                                    mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      const Icon(
-                                        Icons.star_rounded,
-                                        size: 14,
-                                        color: Color(0xFFFACC15),
-                                      ),
-                                      const SizedBox(width: 3),
                                       Flexible(
                                         child: Text(
-                                          'Save LKR ${formatLKR(savLkr)}',
+                                          'LKR ${formatLKR(totalLkr)}',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w600,
-                                            color: AppTheme.mutedText(context),
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppTheme.primaryText(
+                                                context),
                                           ),
                                         ),
                                       ),
+                                      const SizedBox(width: 3),
+                                      InkWell(
+                                        onTap: () =>
+                                            _showVehicleFareInfoDialog(
+                                          v,
+                                          totalLkr,
+                                          savLkr,
+                                        ),
+                                        child: const Icon(
+                                          Icons.info_outline_rounded,
+                                          size: 13,
+                                          color: Color(0xFF0EA5E9),
+                                        ),
+                                      ),
                                     ],
+                                  ),
+                                  Text(
+                                    '~$eta min away',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppTheme.mutedText(context),
+                                    ),
                                   ),
                                 ],
                               ),
@@ -5749,8 +5667,8 @@ class _PickDropViewState extends State<PickDropView> {
                     ),
                     const SizedBox(height: 8),
 
-                    // Savings Highlight Banner (matching Ride Booking layout)
-                    if (_bookingMode == 'p2p' && !_hideSavingsBanner)
+                    // Savings Highlight Banner (Parcel Delivery only; Ride Booking displays clean actual fare)
+                    if (_isParcel && _bookingMode == 'p2p' && !_hideSavingsBanner)
                       Container(
                         margin: const EdgeInsets.only(bottom: 10),
                         padding: const EdgeInsets.symmetric(
@@ -6011,7 +5929,7 @@ class _PickDropViewState extends State<PickDropView> {
                                                       ),
                                                     ],
                                                   ),
-                                                  if (savLkr > 0)
+                                                  if (_isParcel && savLkr > 0)
                                                     Text(
                                                       'LKR ${formatLKR(refOriginalLkr)}',
                                                       maxLines: 1,
@@ -6086,7 +6004,7 @@ class _PickDropViewState extends State<PickDropView> {
                                                   ),
                                                 ],
                                               )
-                                            else if (_bookingMode == 'p2p')
+                                            else if (_isParcel && _bookingMode == 'p2p')
                                               Row(
                                                 mainAxisAlignment:
                                                     MainAxisAlignment.center,
@@ -6593,9 +6511,7 @@ class _PickDropViewState extends State<PickDropView> {
           ? 'LKR ${formatLKR(_selectedVehicle.baseFareLKR)}+'
           : 'LKR ${formatLKR(_p2pFare.totalFareLKR)}',
       paymentMethod: _paymentMethod,
-      savingsPreviewText: isFlexible
-          ? '+${_activeSavingsPct.round()}% Savings credited to your Savings Wallet on trip completion.'
-          : '+${_activeSavingsPct.round()}% Savings: LKR ${_p2pFare.savingsAllocationLKR} credited on trip completion.',
+      savingsPreviewText: null,
       errorText: _errorMsg,
       isSubmitting: _isConfirmingPayment,
       onGoBack: () {

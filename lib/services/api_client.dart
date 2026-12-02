@@ -973,6 +973,21 @@ class ApiClient {
     return _request('GET', '/api/driver/wallet');
   }
 
+  Future<Map<String, dynamic>> withdrawDriverPayout({
+    required int amountLKR,
+    String? bankDetails,
+  }) {
+    return _request(
+      'POST',
+      '/api/driver/wallet/withdraw',
+      body: {
+        'amountLKR': amountLKR,
+        if (bankDetails != null && bankDetails.trim().isNotEmpty)
+          'bankDetails': bankDetails.trim(),
+      },
+    );
+  }
+
   Future<Map<String, dynamic>> fetchDriverDrivingTime() {
     return _request('GET', '/api/driver/driving-time');
   }

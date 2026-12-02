@@ -726,7 +726,9 @@ void main() {
       expect(find.text('Tuk'), findsWidgets);
       expect(find.text('Bike'), findsWidgets);
       expect(find.text('Flex'), findsWidgets);
-      expect(find.textContaining('You are saving'), findsOneWidget);
+      // Ride Booking shows clean actual fare only (no strikethrough or savings banner)
+      expect(find.textContaining('You are saving'), findsNothing);
+      expect(find.textContaining('Save LKR'), findsNothing);
       expect(find.text('Cash'), findsOneWidget);
       expect(find.text('Add note'), findsOneWidget);
       expect(find.text('Add Promo'), findsOneWidget);

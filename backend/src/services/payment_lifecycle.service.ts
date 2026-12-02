@@ -362,6 +362,8 @@ export async function captureBookingPayment(
     savingsEligibleAmountLkr?: number;
     savingsEarnedLkr?: number;
     savingsPct?: number;
+    platformCommissionLkr?: number;
+    commissionPct?: number;
   }
 ): Promise<void> {
   // Lock booking and inspect existing payment transaction to enforce strict idempotency
@@ -371,8 +373,10 @@ export async function captureBookingPayment(
     delivery_or_service_fee_lkr: number;
     rider_earnings_lkr: number;
     savings_earned_lkr: number;
+    platform_commission_lkr: number;
   }>(
-    `SELECT status, driver_id, delivery_or_service_fee_lkr, rider_earnings_lkr, savings_earned_lkr
+    `SELECT status, driver_id, delivery_or_service_fee_lkr, rider_earnings_lkr,
+            savings_earned_lkr, platform_commission_lkr
      FROM bookings
      WHERE id = $1
      FOR UPDATE`,
@@ -460,13 +464,24 @@ export async function captureBookingPayment(
       : Math.max(0, Math.round(params.savingsEarnedLkr ?? rawExpectedSavings));
 
   const isFood = params.serviceType === 'Food Delivery';
+  const isRideService =
+    params.serviceType === 'Ride Booking' || params.serviceType === 'Flexible Ride';
+  const commissionLkr = isRideService
+    ? Math.max(0, Math.round(params.platformCommissionLkr ?? bRow?.platform_commission_lkr ?? 0))
+    : 0;
+  const commPct =
+    params.commissionPct !== undefined
+      ? Math.max(0, Math.min(100, Number(params.commissionPct)))
+      : capturedAmount > 0 && commissionLkr > 0
+        ? Math.round((commissionLkr / capturedAmount) * 1000) / 10
+        : 0;
   const txType = isFood ? 'credit_order' : 'credit_ride';
   const title = isFood
     ? `${pct}% Savings · ${params.bookingTitle || 'Food Order'}`
     : `${pct}% Savings · ${params.serviceType}`;
 
   if (!isCash) {
-    // CARD / LANKAPAY QR: platform collected customer funds -> credit customer savings & rider earnings
+    // CARD / LANKAPAY QR: platform collected customer funds -> credit customer savings & net rider payout
     if (savingsEarned > 0) {
       const savId = `SAV-${crypto.randomInt(100000, 999999)}`;
       await client.query(
@@ -479,20 +494,26 @@ export async function captureBookingPayment(
     }
 
     if (resolvedDriverId && resolvedRiderEarnings > 0) {
+      const creditNote = isRideService
+        ? `Gross ride fare LKR ${capturedAmount} · Less ${commPct}% commission (LKR ${commissionLkr}) & ${pct}% customer savings (LKR ${savingsEarned}) → Net withdrawable LKR ${resolvedRiderEarnings}`
+        : `Net rider earnings credited for ${params.serviceType} (${params.paymentMethod})`;
       await adjustDriverWalletBalance(client, {
         driverId: resolvedDriverId,
         bookingId: params.bookingId,
         txType: 'earning_credit',
         amountLkr: resolvedRiderEarnings,
         paymentMethod: params.paymentMethod,
-        note: `Net rider earnings credited for ${params.serviceType} (${params.paymentMethod})`,
+        note: creditNote,
       });
     }
     return;
   }
 
-  // CASH PAYMENT: customer paid rider directly in cash -> deduct configured savings % from rider's account balance
-  if (savingsEarned > 0) {
+  // CASH PAYMENT: customer paid rider directly in cash
+  // - Ride Booking & Flexible Ride: deduct both platform commission + customer savings (e.g. 10% + 10% = 20%)
+  // - Food Delivery & Parcel Delivery: deduct configured customer savings %
+  const totalCashDeduction = isRideService ? commissionLkr + savingsEarned : savingsEarned;
+  if (totalCashDeduction > 0) {
     if (resolvedDriverId) {
       const existingDeduction = await client.query<{ id: string }>(
         `SELECT id
@@ -519,12 +540,12 @@ export async function captureBookingPayment(
       );
       const drv = dRes.rows[0];
       if (!drv) {
-        throw new Error('Assigned rider wallet record not found for cash savings deduction.');
+        throw new Error('Assigned rider wallet record not found for cash deduction.');
       }
 
       const balBefore = Number(drv.wallet_balance_lkr ?? 0);
-      const coveredLkr = Math.max(0, Math.min(balBefore, savingsEarned));
-      const shortfallLkr = savingsEarned - coveredLkr;
+      const coveredLkr = Math.max(0, Math.min(balBefore, totalCashDeduction));
+      const shortfallLkr = totalCashDeduction - coveredLkr;
       const balAfter = balBefore - coveredLkr;
       const newDebt = Number(drv.pending_savings_debt_lkr ?? 0) + shortfallLkr;
 
@@ -544,10 +565,13 @@ export async function captureBookingPayment(
           : coveredLkr > 0
             ? 'Partial'
             : 'Pending Recovery';
+      const deductionLabel = isRideService && commissionLkr > 0
+        ? `${commPct}% commission (LKR ${commissionLkr}) + ${pct}% customer savings (LKR ${savingsEarned}) = LKR ${totalCashDeduction}`
+        : `${pct}% Cash savings contribution (LKR ${savingsEarned})`;
       const dwNote =
         shortfallLkr === 0
-          ? `${pct}% Cash savings contribution (LKR ${savingsEarned}) deducted from rider wallet.`
-          : `Insufficient rider balance (LKR ${balBefore}): deducted LKR ${coveredLkr}, shortfall LKR ${shortfallLkr} queued for auto-recovery.`;
+          ? `${deductionLabel} deducted from rider wallet.`
+          : `Insufficient rider balance (LKR ${balBefore}): deducted LKR ${coveredLkr} of ${deductionLabel}, shortfall LKR ${shortfallLkr} queued for auto-recovery.`;
 
       await client.query(
         `INSERT INTO driver_wallet_transactions (
@@ -560,7 +584,7 @@ export async function captureBookingPayment(
           resolvedDriverId,
           params.bookingId,
           -coveredLkr,
-          savingsEarned,
+          totalCashDeduction,
           shortfallLkr,
           balBefore,
           balAfter,
@@ -570,30 +594,32 @@ export async function captureBookingPayment(
         ]
       );
 
-      const savId = `SAV-${crypto.randomInt(100000, 999999)}`;
-      const savStatus = shortfallLkr === 0 ? 'Completed' : 'Pending';
-      const savNote =
-        shortfallLkr === 0
-          ? 'Funded by rider cash savings deduction'
-          : `Pending rider balance recovery (LKR ${shortfallLkr} remaining)`;
+      if (savingsEarned > 0) {
+        const savId = `SAV-${crypto.randomInt(100000, 999999)}`;
+        const savStatus = shortfallLkr === 0 ? 'Completed' : 'Pending';
+        const savNote =
+          shortfallLkr === 0
+            ? 'Funded by rider cash trip settlement'
+            : `Pending rider balance recovery (LKR ${shortfallLkr} remaining)`;
 
-      await client.query(
-        `INSERT INTO savings_transactions (
-          id, user_id, type, title, reference_id, eligible_base_amount_lkr, amount_lkr, status, recipient_details
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-        ON CONFLICT (reference_id, type, user_id) DO NOTHING`,
-        [
-          savId,
-          params.userId,
-          txType,
-          title,
-          params.bookingId,
-          deliveryFeeBase,
-          savingsEarned,
-          savStatus,
-          savNote,
-        ]
-      );
+        await client.query(
+          `INSERT INTO savings_transactions (
+            id, user_id, type, title, reference_id, eligible_base_amount_lkr, amount_lkr, status, recipient_details
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+          ON CONFLICT (reference_id, type, user_id) DO NOTHING`,
+          [
+            savId,
+            params.userId,
+            txType,
+            title,
+            params.bookingId,
+            deliveryFeeBase,
+            savingsEarned,
+            savStatus,
+            savNote,
+          ]
+        );
+      }
     }
   }
 }

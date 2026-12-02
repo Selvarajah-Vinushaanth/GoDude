@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
+import { env } from '../config/env.js';
 import { query } from '../db/pool.js';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth.js';
 
@@ -58,7 +59,7 @@ trackingRouter.post(
         });
         return;
       }
-      if (booking.status === 'Cancelled' || booking.status === 'Completed') {
+      if (booking.status === 'Cancelled' || booking.status === 'Completed' || booking.status === 'Delivered') {
         res.status(400).json({
           error: `Cannot create a live tracking link for a ${booking.status.toLowerCase()} booking.`,
         });
@@ -127,16 +128,22 @@ trackingRouter.get('/api/track/:token', async (req, res) => {
       vehicle_model: string | null;
       driver_lat: number | null;
       driver_lng: number | null;
+      driver_heading: number | null;
       driver_rating: number | null;
     }>(
       `SELECT b.id, b.service_type, b.status,
               b.pickup_address, b.pickup_lat, b.pickup_lng,
               b.destination_address, b.dest_lat, b.dest_lng,
-              b.vehicle_type, b.distance_km, b.eta_mins,
+              b.vehicle_type,
+              COALESCE(b.actual_distance_km, b.estimated_distance_km) AS distance_km,
+              b.eta_mins,
               b.route_polyline, b.share_expires_at, b.updated_at,
               u.full_name AS driver_name,
-              d.vehicle_plate, d.vehicle_model,
-              d.current_lat AS driver_lat, d.current_lng AS driver_lng,
+              d.plate_number AS vehicle_plate,
+              d.vehicle_name AS vehicle_model,
+              d.current_lat AS driver_lat,
+              d.current_lng AS driver_lng,
+              d.current_heading AS driver_heading,
               d.rating AS driver_rating
        FROM bookings b
        LEFT JOIN drivers d ON d.id = b.driver_id
@@ -155,7 +162,10 @@ trackingRouter.get('/api/track/:token', async (req, res) => {
     const expired =
       row.share_expires_at !== null &&
       new Date(row.share_expires_at).getTime() < Date.now();
-    const isTerminal = row.status === 'Completed' || row.status === 'Cancelled';
+    const isTerminal =
+      row.status === 'Completed' ||
+      row.status === 'Delivered' ||
+      row.status === 'Cancelled';
 
     if (expired) {
       res.status(410).json({ error: 'This live tracking link has expired.' });
@@ -188,6 +198,7 @@ trackingRouter.get('/api/track/:token', async (req, res) => {
             rating: row.driver_rating !== null ? Number(row.driver_rating) : 4.9,
             lat: row.driver_lat !== null ? Number(row.driver_lat) : null,
             lng: row.driver_lng !== null ? Number(row.driver_lng) : null,
+            heading: row.driver_heading !== null ? Number(row.driver_heading) : 0,
           }
         : null,
       routePolyline: Array.isArray(row.route_polyline) ? row.route_polyline : [],
@@ -200,13 +211,14 @@ trackingRouter.get('/api/track/:token', async (req, res) => {
   }
 });
 
-// GET /track/:token — Public live tracking interactive web page (no login required)
+// GET /track/:token — Public live tracking interactive web page powered by Google Maps
 trackingRouter.get('/track/:token', (req, res) => {
   const token = String(req.params.token ?? '').replace(/[^a-f0-9]/gi, '');
-  // Allow Leaflet CDN + OpenStreetMap tile rendering on this public web page
+  const gmapsKey = env.googleMapsApiKey;
+
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: https://*.tile.openstreetmap.org https://unpkg.com; connect-src 'self';"
+    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://maps.googleapis.com https://maps.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.googleapis.com https://*.gstatic.com https://*.google.com; connect-src 'self' https://*.googleapis.com https://*.gstatic.com;"
   );
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.send(`<!DOCTYPE html>
@@ -215,7 +227,6 @@ trackingRouter.get('/track/:token', (req, res) => {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>GO dUDe — Live Trip Tracking</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body { background: #071529; color: #0f172a; min-height: 100vh; display: flex; flex-direction: column; }
@@ -225,7 +236,7 @@ trackingRouter.get('/track/:token', (req, res) => {
     .badge { padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 800; background: #2563eb; color: #fff; }
     .badge.done { background: #16a34a; }
     .badge.cancelled { background: #dc2626; }
-    #map { flex: 1; min-height: 56vh; width: 100%; }
+    #map { flex: 1; min-height: 58vh; width: 100%; background: #e2e8f0; }
     .card { background: #fff; border-radius: 22px 22px 0 0; margin-top: -16px; position: relative; z-index: 500; padding: 18px; box-shadow: 0 -8px 24px rgba(0,0,0,0.18); }
     .title-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
     .service { font-size: 16px; font-weight: 900; color: #0f172a; }
@@ -240,7 +251,6 @@ trackingRouter.get('/track/:token', (req, res) => {
     .driver-name { font-size: 14px; font-weight: 800; color: #0f172a; }
     .driver-sub { font-size: 12px; color: #475569; margin-top: 2px; }
     .meta { margin-top: 10px; font-size: 11px; color: #64748b; text-align: center; }
-    .err { padding: 32px 20px; text-align: center; color: #fff; }
   </style>
 </head>
 <body>
@@ -267,16 +277,21 @@ trackingRouter.get('/track/:token', (req, res) => {
     </div>
     <div class="meta" id="updatedAt">Waiting for GPS signal...</div>
   </div>
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     const TOKEN = ${JSON.stringify(token)};
-    const map = L.map('map').setView([6.9271, 79.8612], 13);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap contributors'
-    }).addTo(map);
+    let map = null, pickupMarker = null, destMarker = null, driverMarker = null, routeLine = null, fitted = false, timer = null;
 
-    let pickupMarker, destMarker, driverMarker, routeLine, fitted = false, timer = null;
+    function initGoDudeMap() {
+      map = new google.maps.Map(document.getElementById('map'), {
+        center: { lat: 6.9271, lng: 79.8612 },
+        zoom: 13,
+        mapTypeControl: false,
+        streetViewControl: false,
+        fullscreenControl: true,
+      });
+      poll();
+      timer = setInterval(poll, 4000);
+    }
 
     async function poll() {
       try {
@@ -291,7 +306,7 @@ trackingRouter.get('/track/:token', (req, res) => {
         }
         const badge = document.getElementById('statusBadge');
         badge.textContent = data.status;
-        badge.className = 'badge' + (data.status === 'Completed' ? ' done' : data.status === 'Cancelled' ? ' cancelled' : '');
+        badge.className = 'badge' + ((data.status === 'Completed' || data.status === 'Delivered') ? ' done' : data.status === 'Cancelled' ? ' cancelled' : '');
         document.getElementById('serviceType').textContent = data.serviceType;
         document.getElementById('bookingRef').textContent = data.bookingId;
         document.getElementById('pickupAddr').textContent = data.pickup.address;
@@ -301,45 +316,108 @@ trackingRouter.get('/track/:token', (req, res) => {
           document.getElementById('driverName').textContent = data.driver.name + ' ★ ' + Number(data.driver.rating || 4.9).toFixed(1);
           document.getElementById('driverSub').textContent = [data.driver.vehicleModel, data.driver.vehiclePlate].filter(Boolean).join(' · ') || 'Verified GO dUDe Partner';
         }
-        document.getElementById('etaLabel').textContent = data.etaMins ? ('~' + data.etaMins + ' min') : '';
+        const distPart = data.distanceKm ? (Number(data.distanceKm).toFixed(1) + ' km') : '';
+        const etaPart = data.etaMins ? ('~' + data.etaMins + ' min') : '';
+        document.getElementById('etaLabel').textContent = [distPart, etaPart].filter(Boolean).join(' · ');
         document.getElementById('updatedAt').textContent = 'Live updated: ' + new Date(data.updatedAt).toLocaleTimeString();
 
-        const bounds = [];
-        if (data.pickup.lat && data.pickup.lng) {
-          const p = [data.pickup.lat, data.pickup.lng];
-          bounds.push(p);
-          if (!pickupMarker) pickupMarker = L.circleMarker(p, { radius: 8, color: '#0284c7', fillColor: '#38bdf8', fillOpacity: 1 }).addTo(map).bindPopup('Pickup');
-        }
-        if (data.destination.lat && data.destination.lng) {
-          const d = [data.destination.lat, data.destination.lng];
-          bounds.push(d);
-          if (!destMarker) destMarker = L.circleMarker(d, { radius: 8, color: '#ea580c', fillColor: '#fb923c', fillOpacity: 1 }).addTo(map).bindPopup('Drop-off');
-        }
-        if (data.driver && data.driver.lat && data.driver.lng) {
-          const v = [data.driver.lat, data.driver.lng];
-          bounds.push(v);
-          if (!driverMarker) {
-            driverMarker = L.marker(v).addTo(map).bindPopup('Live Vehicle');
-          } else {
-            driverMarker.setLatLng(v);
+        if (map && window.google && window.google.maps) {
+          const bounds = new google.maps.LatLngBounds();
+          let hasPoint = false;
+
+          if (data.pickup.lat && data.pickup.lng) {
+            const p = { lat: Number(data.pickup.lat), lng: Number(data.pickup.lng) };
+            bounds.extend(p);
+            hasPoint = true;
+            if (!pickupMarker) {
+              pickupMarker = new google.maps.Marker({
+                position: p,
+                map,
+                title: 'Pickup',
+                icon: {
+                  path: google.maps.SymbolPath.CIRCLE,
+                  scale: 8,
+                  fillColor: '#0284c7',
+                  fillOpacity: 1,
+                  strokeColor: '#ffffff',
+                  strokeWeight: 2.5,
+                },
+              });
+            }
           }
-        }
-        if (Array.isArray(data.routePolyline) && data.routePolyline.length > 1) {
-          const latlngs = data.routePolyline.map(pt => [pt.lat, pt.lng]);
-          if (routeLine) map.removeLayer(routeLine);
-          routeLine = L.polyline(latlngs, { color: '#2563eb', weight: 4 }).addTo(map);
-        }
-        if (!fitted && bounds.length > 0) {
-          map.fitBounds(bounds, { padding: [45, 45] });
-          fitted = true;
+
+          if (data.destination.lat && data.destination.lng) {
+            const d = { lat: Number(data.destination.lat), lng: Number(data.destination.lng) };
+            bounds.extend(d);
+            hasPoint = true;
+            if (!destMarker) {
+              destMarker = new google.maps.Marker({
+                position: d,
+                map,
+                title: 'Drop-off',
+                icon: {
+                  path: google.maps.SymbolPath.CIRCLE,
+                  scale: 8,
+                  fillColor: '#f58220',
+                  fillOpacity: 1,
+                  strokeColor: '#ffffff',
+                  strokeWeight: 2.5,
+                },
+              });
+            }
+          }
+
+          if (data.driver && data.driver.lat && data.driver.lng) {
+            const v = { lat: Number(data.driver.lat), lng: Number(data.driver.lng) };
+            bounds.extend(v);
+            hasPoint = true;
+            if (!driverMarker) {
+              driverMarker = new google.maps.Marker({
+                position: v,
+                map,
+                title: 'Live Vehicle',
+                icon: {
+                  path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
+                  scale: 6,
+                  rotation: Number(data.driver.heading || 0),
+                  fillColor: '#111827',
+                  fillOpacity: 1,
+                  strokeColor: '#fcd36a',
+                  strokeWeight: 2,
+                },
+              });
+            } else {
+              driverMarker.setPosition(v);
+            }
+          }
+
+          if (Array.isArray(data.routePolyline) && data.routePolyline.length > 1) {
+            const path = data.routePolyline.map((pt) => ({ lat: Number(pt.lat), lng: Number(pt.lng) }));
+            if (routeLine) routeLine.setMap(null);
+            routeLine = new google.maps.Polyline({
+              path,
+              geodesic: true,
+              strokeColor: '#2563eb',
+              strokeOpacity: 0.9,
+              strokeWeight: 4,
+              map,
+            });
+          }
+
+          if (!fitted && hasPoint) {
+            map.fitBounds(bounds, 55);
+            fitted = true;
+          }
         }
         if (!data.active && timer) clearInterval(timer);
       } catch (_) {}
     }
-
-    poll();
-    timer = setInterval(poll, 4000);
   </script>
+  ${
+    gmapsKey
+      ? `<script async defer src="https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(gmapsKey)}&callback=initGoDudeMap"></script>`
+      : `<script>poll(); timer = setInterval(poll, 4000);</script>`
+  }
 </body>
 </html>`);
 });

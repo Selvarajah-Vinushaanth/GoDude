@@ -968,7 +968,8 @@ class _FoodsViewState extends State<FoodsView> {
     List<SriLankaLocation> suggestions = List<SriLankaLocation>.from(initialSaved);
     bool searching = false;
     bool showQueryResults = false;
-    bool detectingGps = false;
+    bool requestedCurrentGps = false;
+    bool requestedMapPicker = false;
     Timer? debounce;
 
     final picked = await showModalBottomSheet<SriLankaLocation>(
@@ -1202,19 +1203,10 @@ class _FoodsViewState extends State<FoodsView> {
                                     child: Column(
                                       children: [
                                         ListTile(
-                                          leading: detectingGps
-                                              ? const SizedBox(
-                                                  width: 20,
-                                                  height: 20,
-                                                  child:
-                                                      CircularProgressIndicator(
-                                                          strokeWidth: 2),
-                                                )
-                                              : Icon(
-                                                  Icons.my_location_rounded,
-                                                  color:
-                                                      AppTheme.primaryText(ctx),
-                                                ),
+                                          leading: Icon(
+                                            Icons.my_location_rounded,
+                                            color: AppTheme.primaryText(ctx),
+                                          ),
                                           title: Text(
                                             'Your current location',
                                             style: TextStyle(
@@ -1227,25 +1219,9 @@ class _FoodsViewState extends State<FoodsView> {
                                             Icons.chevron_right_rounded,
                                             color: AppTheme.mutedText(ctx),
                                           ),
-                                          onTap: () async {
-                                            setModalState(
-                                                () => detectingGps = true);
-                                            try {
-                                              if (widget.onDetectLiveGps !=
-                                                  null) {
-                                                await widget.onDetectLiveGps!();
-                                              }
-                                              if (ctx.mounted) {
-                                                Navigator.of(ctx).pop(
-                                                  widget.currentLocation,
-                                                );
-                                              }
-                                            } finally {
-                                              if (ctx.mounted) {
-                                                setModalState(
-                                                    () => detectingGps = false);
-                                              }
-                                            }
+                                          onTap: () {
+                                            requestedCurrentGps = true;
+                                            Navigator.of(ctx).pop();
                                           },
                                         ),
                                         Divider(
@@ -1269,13 +1245,9 @@ class _FoodsViewState extends State<FoodsView> {
                                             Icons.chevron_right_rounded,
                                             color: AppTheme.mutedText(ctx),
                                           ),
-                                          onTap: () async {
-                                            final mapPicked =
-                                                await _openSetDeliveryLocationOnMapPicker();
-                                            if (mapPicked != null &&
-                                                ctx.mounted) {
-                                              Navigator.of(ctx).pop(mapPicked);
-                                            }
+                                          onTap: () {
+                                            requestedMapPicker = true;
+                                            Navigator.of(ctx).pop();
                                           },
                                         ),
                                         Divider(
@@ -1501,16 +1473,45 @@ class _FoodsViewState extends State<FoodsView> {
 
     debounce?.cancel();
     searchCtrl.dispose();
-    if (picked != null && mounted) {
+    if (!mounted) return;
+
+    if (requestedCurrentGps) {
+      setState(() {
+        _hasManualDeliveryLocation = false;
+        _gpsNotice = null;
+        _idempotencyKey = null;
+      });
+      if (widget.onDetectLiveGps != null) {
+        await widget.onDetectLiveGps!();
+      }
+      await _discoverNearbyRestaurants(
+        acquireGps: true,
+        forceGpsOverride: true,
+      );
+      if (!mounted) return;
+      setState(() {
+        _deliveryAddressController.text =
+            '$_deliveryAreaTitle, $_deliveryCityLabel';
+      });
+      unawaited(_refreshEstimate());
+      return;
+    }
+
+    SriLankaLocation? finalPicked = picked;
+    if (requestedMapPicker) {
+      finalPicked = await _openSetDeliveryLocationOnMapPicker();
+    }
+
+    if (finalPicked != null && mounted) {
       setState(() {
         _hasManualDeliveryLocation = true;
         _gpsNotice = null;
-        _syncLocationLabelsFrom(picked);
+        _syncLocationLabelsFrom(finalPicked!);
         _deliveryAddressController.text =
-            '${picked.name}, ${picked.address}, $_deliveryCityLabel';
+            '${finalPicked.name}, ${finalPicked.address}, $_deliveryCityLabel';
         _idempotencyKey = null;
       });
-      widget.onDeliveryLocationChanged?.call(picked);
+      widget.onDeliveryLocationChanged?.call(finalPicked);
       unawaited(_discoverNearbyRestaurants(acquireGps: false));
       unawaited(_refreshEstimate());
     }

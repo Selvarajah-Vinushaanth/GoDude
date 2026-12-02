@@ -2295,6 +2295,17 @@ class _PickDropViewState extends State<PickDropView> {
     }
   }
 
+  String _parcelMaxWeightShort(VehicleOption v) {
+    switch (v.id) {
+      case VehicleTypeId.bike:
+        return '10kg';
+      case VehicleTypeId.tuktuk:
+        return '35kg';
+      case VehicleTypeId.car:
+        return '150kg';
+    }
+  }
+
   List<VehicleOption> _orderedRideVehicles() {
     final list = List<VehicleOption>.from(widget.vehicles);
     const rank = {
@@ -5671,160 +5682,416 @@ class _PickDropViewState extends State<PickDropView> {
                     ),
                     const SizedBox(height: 8),
 
-                    Column(
-                      children: widget.vehicles.map((v) {
-                        final isSel = _selectedVehicleId == v.id;
-                        final pEst =
-                            _isParcel ? _parcelEstForVehicle(v.id) : null;
-                        final isCompat =
-                            pEst == null || (pEst['compatible'] as bool? ?? true);
-                        final incompatReason =
-                            pEst?['incompatibilityReason'] as String?;
-                        final est = _serverEstimate?.estimates
-                            .where((e) => e.vehicleType == v.id)
-                            .firstOrNull;
-                        final fallbackFare = _bookingMode == 'p2p'
-                            ? _calculateFallbackVehicleFare(v)
-                            : null;
-                        final totalLkr =
-                            (pEst?['totalFareLKR'] as num?)?.toInt() ??
-                                est?.totalFareLKR ??
-                                fallbackFare?.totalFareLKR ??
-                                0;
-                        final savLkr =
-                            (pEst?['savingsCreditLKR'] as num?)?.toInt() ??
-                                est?.savingsAllocationLKR ??
-                                fallbackFare?.savingsAllocationLKR ??
-                                0;
-                        final eta = (pEst?['etaMins'] as num?)?.toInt() ??
-                            est?.etaMins ??
-                            v.etaMins;
-
-                        return InkWell(
-                          onTap: isCompat
-                              ? () => setState(() => _selectedVehicleId = v.id)
-                              : null,
-                          borderRadius: BorderRadius.circular(16),
-                          child: Container(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: !isCompat
-                                  ? AppTheme.chipSurface(context)
-                                  : isSel
-                                      ? AppTheme.primaryBlue.withValues(
-                                          alpha: AppTheme.isDark(context)
-                                              ? 0.22
-                                              : 0.08)
-                                      : AppTheme.cardSurface(context),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: isSel
-                                    ? AppTheme.primaryBlue
-                                    : AppTheme.subtleBorder(context),
-                                width: isSel ? 2 : 1,
+                    // Savings Highlight Banner (matching Ride Booking layout)
+                    if (_bookingMode == 'p2p' && !_hideSavingsBanner)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.isDark(context)
+                              ? const Color(0xFF14532D).withValues(alpha: 0.45)
+                              : const Color(0xFFEFF8F1),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF2E9E47),
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: const Text(
+                                '%',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w900,
+                                ),
                               ),
                             ),
-                            child: Row(
-                              children: [
-                                VehicleIllustration(
-                                    type: v.id, width: 44, height: 32),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Wrap(
-                                        spacing: 6,
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
-                                        children: [
-                                          Text(
-                                            v.name,
-                                            style: TextStyle(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.bold,
-                                              color: AppTheme.primaryText(
-                                                  context),
-                                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'You are saving ${_formatSavingsPct(_activeSavingsPct)}% more on ${_shortVehicleName(_selectedVehicle)}.',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.isDark(context)
+                                      ? Colors.white
+                                      : const Color(0xFF1E293B),
+                                ),
+                              ),
+                            ),
+                            InkWell(
+                              onTap: () =>
+                                  setState(() => _hideSavingsBanner = true),
+                              child: const Padding(
+                                padding: EdgeInsets.all(4),
+                                child: Icon(
+                                  Icons.close_rounded,
+                                  size: 18,
+                                  color: Color(0xFF4CAF50),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                    // Horizontal Vehicle Cards (Tuk, Bike, Flex — exact Ride Booking arrangement)
+                    Builder(
+                      builder: (context) {
+                        final dark = AppTheme.isDark(context);
+                        final orderedVehicles = _orderedRideVehicles();
+                        final incompatNotes = <String>[];
+                        for (final v in orderedVehicles) {
+                          if (_isParcel) {
+                            final pe = _parcelEstForVehicle(v.id);
+                            final compat =
+                                pe == null || (pe['compatible'] as bool? ?? true);
+                            final reason =
+                                pe?['incompatibilityReason'] as String?;
+                            if (!compat && reason != null && reason.isNotEmpty) {
+                              incompatNotes
+                                  .add('${_shortVehicleName(v)}: $reason');
+                            }
+                          }
+                        }
+
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            SizedBox(
+                              height: 158,
+                              child: ListView.separated(
+                                scrollDirection: Axis.horizontal,
+                                itemCount: orderedVehicles.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(width: 10),
+                                itemBuilder: (ctx, i) {
+                                  final v = orderedVehicles[i];
+                                  final isSel = _selectedVehicleId == v.id;
+                                  final pEst = _isParcel
+                                      ? _parcelEstForVehicle(v.id)
+                                      : null;
+                                  final isCompat = pEst == null ||
+                                      (pEst['compatible'] as bool? ?? true);
+                                  final est = _serverEstimate?.estimates
+                                      .where((e) => e.vehicleType == v.id)
+                                      .firstOrNull;
+                                  final fallbackFare = _bookingMode == 'p2p'
+                                      ? _calculateFallbackVehicleFare(v)
+                                      : null;
+                                  final totalLkr =
+                                      (pEst?['totalFareLKR'] as num?)
+                                              ?.toInt() ??
+                                          est?.totalFareLKR ??
+                                          fallbackFare?.totalFareLKR ??
+                                          0;
+                                  final savLkr =
+                                      (pEst?['savingsCreditLKR'] as num?)
+                                              ?.toInt() ??
+                                          est?.savingsAllocationLKR ??
+                                          fallbackFare?.savingsAllocationLKR ??
+                                          0;
+                                  final refOriginalLkr = totalLkr + savLkr;
+                                  final eta = (pEst?['etaMins'] as num?)
+                                          ?.toInt() ??
+                                      est?.etaMins ??
+                                      v.etaMins;
+
+                                  return Opacity(
+                                    opacity: isCompat ? 1.0 : 0.55,
+                                    child: InkWell(
+                                      onTap: isCompat
+                                          ? () => setState(
+                                              () => _selectedVehicleId = v.id)
+                                          : null,
+                                      borderRadius: BorderRadius.circular(14),
+                                      child: Container(
+                                        width: 126,
+                                        padding: const EdgeInsets.fromLTRB(
+                                            8, 12, 8, 10),
+                                        decoration: BoxDecoration(
+                                          color: !isCompat
+                                              ? AppTheme.chipSurface(context)
+                                              : isSel
+                                                  ? (dark
+                                                      ? Colors.white.withValues(
+                                                          alpha: 0.08)
+                                                      : const Color(0xFFF6F7F9))
+                                                  : (dark
+                                                      ? AppTheme.cardSurface(
+                                                          context)
+                                                      : Colors.white),
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                          border: Border.all(
+                                            color: !isCompat
+                                                ? Colors.redAccent
+                                                    .withValues(alpha: 0.45)
+                                                : isSel
+                                                    ? (dark
+                                                        ? Colors.white
+                                                        : const Color(
+                                                            0xFF1F2937))
+                                                    : AppTheme.subtleBorder(
+                                                        context),
+                                            width: isSel && isCompat ? 1.5 : 1,
                                           ),
-                                          Text(
-                                            '($eta min)',
-                                            style: const TextStyle(
-                                              fontSize: 11,
-                                              color: AppTheme.foodGreen,
-                                              fontWeight: FontWeight.bold,
+                                        ),
+                                        child: Column(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            VehicleIllustration(
+                                              type: v.id,
+                                              width: 64,
+                                              height: 40,
                                             ),
-                                          ),
-                                        ],
-                                      ),
-                                      Text(
-                                        v.sinhalaTamilSub,
-                                        style: const TextStyle(
-                                          fontSize: 10,
-                                          color: AppTheme.slate500,
+                                            FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.center,
+                                                children: [
+                                                  Text(
+                                                    _shortVehicleName(v),
+                                                    style: TextStyle(
+                                                      fontSize: 13,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color:
+                                                          AppTheme.primaryText(
+                                                              context),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  Icon(
+                                                    _isParcel
+                                                        ? Icons
+                                                            .inventory_2_outlined
+                                                        : Icons
+                                                            .person_outline_rounded,
+                                                    size: 12,
+                                                    color: AppTheme.mutedText(
+                                                        context),
+                                                  ),
+                                                  const SizedBox(width: 2),
+                                                  Text(
+                                                    _isParcel
+                                                        ? _parcelMaxWeightShort(
+                                                            v)
+                                                        : _vehicleSeatCount(v),
+                                                    style: TextStyle(
+                                                      fontSize: 11.5,
+                                                      color: AppTheme.mutedText(
+                                                          context),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            if (_bookingMode == 'p2p')
+                                              Column(
+                                                children: [
+                                                  Row(
+                                                    mainAxisAlignment:
+                                                        MainAxisAlignment
+                                                            .center,
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      Flexible(
+                                                        child: Text(
+                                                          'LKR ${formatLKR(totalLkr)}',
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style: TextStyle(
+                                                            fontSize: 13.5,
+                                                            fontWeight:
+                                                                FontWeight.w800,
+                                                            color: AppTheme
+                                                                .primaryText(
+                                                                    context),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      const SizedBox(width: 3),
+                                                      InkWell(
+                                                        onTap: () =>
+                                                            _showVehicleFareInfoDialog(
+                                                          v,
+                                                          totalLkr,
+                                                          savLkr,
+                                                        ),
+                                                        child: const Icon(
+                                                          Icons
+                                                              .info_outline_rounded,
+                                                          size: 13,
+                                                          color:
+                                                              Color(0xFF0EA5E9),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                  if (savLkr > 0)
+                                                    Text(
+                                                      'LKR ${formatLKR(refOriginalLkr)}',
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        fontSize: 11.5,
+                                                        color:
+                                                            AppTheme.mutedText(
+                                                                context),
+                                                        decoration:
+                                                            TextDecoration
+                                                                .lineThrough,
+                                                      ),
+                                                    ),
+                                                ],
+                                              )
+                                            else
+                                              Column(
+                                                children: [
+                                                  Text(
+                                                    'LKR ${formatLKR(v.baseFareLKR)}',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize: 13.5,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color:
+                                                          AppTheme.primaryText(
+                                                              context),
+                                                    ),
+                                                  ),
+                                                  Text(
+                                                    '+LKR ${v.perKmRateLKR}/km',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      color: AppTheme.mutedText(
+                                                          context),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            if (!isCompat)
+                                              const Row(
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.center,
+                                                children: [
+                                                  Icon(
+                                                    Icons.block_rounded,
+                                                    size: 13,
+                                                    color: Colors.redAccent,
+                                                  ),
+                                                  SizedBox(width: 3),
+                                                  Flexible(
+                                                    child: Text(
+                                                      'Over limit',
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        fontSize: 10.5,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: Colors.redAccent,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              )
+                                            else if (_bookingMode == 'p2p')
+                                              Row(
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.center,
+                                                children: [
+                                                  const Icon(
+                                                    Icons.star_rounded,
+                                                    size: 14,
+                                                    color: Color(0xFFFACC15),
+                                                  ),
+                                                  const SizedBox(width: 3),
+                                                  Flexible(
+                                                    child: Text(
+                                                      'Save LKR ${formatLKR(savLkr)}',
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        fontSize: 11,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        color:
+                                                            AppTheme.mutedText(
+                                                                context),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              )
+                                            else
+                                              Text(
+                                                '~$eta min away',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: AppTheme.foodGreen,
+                                                ),
+                                              ),
+                                          ],
                                         ),
                                       ),
-                                      Text(
-                                        incompatReason ?? v.capacity,
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          color: incompatReason != null
-                                              ? Colors.red
-                                              : AppTheme.slate600,
-                                          fontWeight: incompatReason != null
-                                              ? FontWeight.bold
-                                              : FontWeight.normal,
-                                        ),
-                                      ),
-                                    ],
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                            if (incompatNotes.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 7),
+                                decoration: BoxDecoration(
+                                  color: Colors.red.withValues(alpha: 0.08),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: Colors.red.withValues(alpha: 0.28),
                                   ),
                                 ),
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    if (_bookingMode == 'p2p') ...[
-                                      Text(
-                                        'LKR ${formatLKR(totalLkr)}',
-                                        style: const TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w900,
-                                          color: AppTheme.primaryBlue,
-                                        ),
-                                      ),
-                                      Text(
-                                        '+LKR $savLkr Saved',
-                                        style: const TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.bold,
-                                          color: AppTheme.savingsOrange,
-                                        ),
-                                      ),
-                                    ] else ...[
-                                      Text(
-                                        'LKR ${v.baseFareLKR}',
-                                        style: const TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w900,
-                                          color: AppTheme.primaryBlue,
-                                        ),
-                                      ),
-                                      Text(
-                                        '+LKR ${v.perKmRateLKR}/km',
-                                        style: const TextStyle(
-                                          fontSize: 10,
-                                          color: AppTheme.slate600,
-                                        ),
-                                      ),
-                                    ],
-                                  ],
+                                child: Text(
+                                  incompatNotes.join(' • '),
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.redAccent,
+                                  ),
                                 ),
-                              ],
-                            ),
-                          ),
+                              ),
+                            ],
+                          ],
                         );
-                      }).toList(),
+                      },
                     ),
 
                     if (_errorMsg != null) ...[

@@ -1150,7 +1150,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
     if (!_authenticated || _profile == null) {
       if (_apiClient.hasSession && _loadError != null) {
         return Scaffold(
-          backgroundColor: AppTheme.darkNavy,
+          backgroundColor: const Color.fromARGB(255, 3, 5, 8),
           body: Center(
             child: Padding(
               padding: const EdgeInsets.all(24),

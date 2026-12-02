@@ -3531,7 +3531,7 @@ class _FoodsViewState extends State<FoodsView> {
 
               const SizedBox(height: 10),
 
-              // Promo Voucher Selection
+              // Promo Voucher Selection (only admin-approved, within radius & cap)
               Text(
                 'Promotional Discount Voucher',
                 style: TextStyle(
@@ -3540,55 +3540,74 @@ class _FoodsViewState extends State<FoodsView> {
                     color: AppTheme.primaryText(context)),
               ),
               const SizedBox(height: 6),
-              SizedBox(
-                height: 32,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: widget.offers
-                      .where((o) => o.category == 'Restaurants')
-                      .length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 6),
-                  itemBuilder: (context, idx) {
-                    final off = widget.offers
-                        .where((o) => o.category == 'Restaurants')
-                        .toList()[idx];
-                    final isApplied = widget.appliedOffer?.id == off.id;
-                    return InkWell(
-                      onTap: () {
-                        widget.onApplyOffer(isApplied ? null : off);
-                        _idempotencyKey = null;
-                        unawaited(_refreshEstimate());
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        decoration: BoxDecoration(
-                          color: isApplied
-                              ? (isDark
-                                  ? AppTheme.foodGreen.withValues(alpha: 0.18)
-                                  : const Color(0xFFECFDF5))
-                              : AppTheme.cardSurface(context),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: isApplied
-                                ? AppTheme.foodGreen
-                                : AppTheme.subtleBorder(context),
-                          ),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          '${off.promoCode} (${off.discountLabel})',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: isApplied
-                                ? AppTheme.foodGreen
-                                : AppTheme.secondaryText(context),
-                          ),
-                        ),
+              Builder(
+                builder: (context) {
+                  final eligibleFoodOffers = widget.offers
+                      .where((o) =>
+                          o.category == 'Restaurants' &&
+                          isOfferEligibleForCustomer(
+                            o,
+                            userLat: _activeDeliveryLat,
+                            userLng: _activeDeliveryLng,
+                          ))
+                      .toList();
+                  if (eligibleFoodOffers.isEmpty) {
+                    return Text(
+                      'No active vouchers in your area right now.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppTheme.mutedText(context),
                       ),
                     );
-                  },
-                ),
+                  }
+                  return SizedBox(
+                    height: 32,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: eligibleFoodOffers.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 6),
+                      itemBuilder: (context, idx) {
+                        final off = eligibleFoodOffers[idx];
+                        final isApplied = widget.appliedOffer?.id == off.id;
+                        return InkWell(
+                          onTap: () {
+                            widget.onApplyOffer(isApplied ? null : off);
+                            _idempotencyKey = null;
+                            unawaited(_refreshEstimate());
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            decoration: BoxDecoration(
+                              color: isApplied
+                                  ? (isDark
+                                      ? AppTheme.foodGreen
+                                          .withValues(alpha: 0.18)
+                                      : const Color(0xFFECFDF5))
+                                  : AppTheme.cardSurface(context),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: isApplied
+                                    ? AppTheme.foodGreen
+                                    : AppTheme.subtleBorder(context),
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              '${off.promoCode} (${off.discountLabel})',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: isApplied
+                                    ? AppTheme.foodGreen
+                                    : AppTheme.secondaryText(context),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  );
+                },
               ),
 
               const SizedBox(height: 12),

@@ -765,7 +765,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('GO DUDE Merchant Advertising Plans'), findsOneWidget);
-      expect(find.text('Publish Offer Live to App'), findsOneWidget);
+      expect(find.text('Submit Offer for Admin Approval'), findsOneWidget);
     },
   );
 

@@ -2735,6 +2735,8 @@ class _PickDropViewState extends State<PickDropView> {
 
   Future<void> _openRidePromoSheet() async {
     final ctrl = TextEditingController(text: _ridePromoController.text);
+    String? promoError;
+    bool validating = false;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -2742,85 +2744,150 @@ class _PickDropViewState extends State<PickDropView> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          16,
-          20,
-          MediaQuery.of(ctx).viewInsets.bottom + 24,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Add Promo Code',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-                color: AppTheme.primaryText(ctx),
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: ctrl,
-              textCapitalization: TextCapitalization.characters,
-              autofocus: true,
-              decoration: InputDecoration(
-                hintText: 'Enter promo code (e.g. GODUDE10)',
-                prefixIcon: const Icon(Icons.confirmation_number_outlined),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            16,
+            20,
+            MediaQuery.of(ctx).viewInsets.bottom + 24,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Add Promo Code',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: AppTheme.primaryText(ctx),
                 ),
               ),
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                if (_ridePromoController.text.isNotEmpty)
+              const SizedBox(height: 10),
+              TextField(
+                controller: ctrl,
+                textCapitalization: TextCapitalization.characters,
+                autofocus: true,
+                onChanged: (_) {
+                  if (promoError != null) {
+                    setModalState(() => promoError = null);
+                  }
+                },
+                decoration: InputDecoration(
+                  hintText: 'Enter promo code (e.g. GODUDE10)',
+                  prefixIcon: const Icon(Icons.confirmation_number_outlined),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+              ),
+              if (promoError != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  promoError!,
+                  style: const TextStyle(
+                    color: Colors.redAccent,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  if (_ridePromoController.text.isNotEmpty)
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: validating
+                            ? null
+                            : () {
+                                setState(() => _ridePromoController.clear());
+                                Navigator.pop(ctx);
+                                _refreshEstimateAndNearby();
+                              },
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                        ),
+                        child: const Text('Remove'),
+                      ),
+                    ),
+                  if (_ridePromoController.text.isNotEmpty)
+                    const SizedBox(width: 10),
                   Expanded(
-                    child: OutlinedButton(
-                      onPressed: () {
-                        setState(() => _ridePromoController.clear());
-                        Navigator.pop(ctx);
-                      },
-                      style: OutlinedButton.styleFrom(
+                    child: ElevatedButton(
+                      onPressed: validating
+                          ? null
+                          : () async {
+                              final code = ctrl.text.trim().toUpperCase();
+                              if (code.isEmpty) {
+                                setState(() => _ridePromoController.clear());
+                                Navigator.pop(ctx);
+                                _refreshEstimateAndNearby();
+                                return;
+                              }
+                              final api = widget.apiClient;
+                              if (api != null) {
+                                setModalState(() {
+                                  validating = true;
+                                  promoError = null;
+                                });
+                                try {
+                                  final estFare =
+                                      _p2pFare.totalFareLKR.toDouble();
+                                  await api.validateOfferCode(
+                                    promoCode: code,
+                                    subtotalLKR: estFare,
+                                    lat: _originLoc.lat,
+                                    lng: _originLoc.lng,
+                                  );
+                                } catch (e) {
+                                  if (ctx.mounted) {
+                                    setModalState(() {
+                                      validating = false;
+                                      promoError = e
+                                          .toString()
+                                          .replaceFirst('Exception: ', '');
+                                    });
+                                  }
+                                  return;
+                                }
+                              }
+                              if (!ctx.mounted) return;
+                              setState(() => _ridePromoController.text = code);
+                              Navigator.pop(ctx);
+                              _refreshEstimateAndNearby();
+                            },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF0088FF),
+                        foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(24),
                         ),
                       ),
-                      child: const Text('Remove'),
+                      child: validating
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Text(
+                              'Apply Promo',
+                              style: TextStyle(fontWeight: FontWeight.w800),
+                            ),
                     ),
                   ),
-                if (_ridePromoController.text.isNotEmpty)
-                  const SizedBox(width: 10),
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: () {
-                      setState(
-                        () => _ridePromoController.text =
-                            ctrl.text.trim().toUpperCase(),
-                      );
-                      Navigator.pop(ctx);
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF0088FF),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                    ),
-                    child: const Text(
-                      'Apply Promo',
-                      style: TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

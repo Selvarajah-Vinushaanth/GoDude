@@ -7,6 +7,7 @@ import {
   LatLngPoint,
 } from './geo.service.js';
 import {
+  assertPromoOfferEligible,
   calculatePromoDiscount,
   calculateSavingsAllocation,
   isPromoOfferExpired,
@@ -457,15 +458,9 @@ export async function validateAndPriceFoodOrder(params: {
 
   let promoOffer: PromoOfferRow | null = null;
   if (params.promoCode?.trim()) {
-    const pRes = await exec<
-      PromoOfferRow & {
-        approval_status?: string;
-        max_redemptions?: number | null;
-        redemption_count?: number;
-      }
-    >(
+    const pRes = await exec<PromoOfferRow>(
       `SELECT id, promo_code, discount_label, min_spend_lkr, max_discount_lkr, valid_until,
-              approval_status, max_redemptions, redemption_count
+              approval_status, max_redemptions, redemption_count, radius_km, lat, lng
        FROM promotional_offers
        WHERE UPPER(promo_code) = UPPER($1)`,
       [params.promoCode.trim()]
@@ -474,22 +469,11 @@ export async function validateAndPriceFoodOrder(params: {
     if (!rawPromo) {
       throw new Error(`Promo code "${params.promoCode.trim()}" is invalid.`);
     }
-    if ((rawPromo.approval_status ?? 'approved') !== 'approved') {
-      throw new Error(`Promo code "${rawPromo.promo_code}" is pending admin approval.`);
-    }
-    if (
-      rawPromo.max_redemptions !== null &&
-      rawPromo.max_redemptions !== undefined &&
-      Number(rawPromo.redemption_count ?? 0) >= Number(rawPromo.max_redemptions)
-    ) {
-      throw new Error(
-        `Promo code "${rawPromo.promo_code}" has reached its maximum customer limit (${rawPromo.max_redemptions}).`
-      );
-    }
+    assertPromoOfferEligible(rawPromo, {
+      lat: params.deliveryLat ?? Number(restaurant.lat),
+      lng: params.deliveryLng ?? Number(restaurant.lng),
+    });
     promoOffer = rawPromo;
-    if (isPromoOfferExpired(promoOffer.valid_until)) {
-      throw new Error(`Promo code "${promoOffer.promo_code}" has expired.`);
-    }
     if (subtotalLKR < promoOffer.min_spend_lkr) {
       throw new Error(
         `Promo code "${promoOffer.promo_code}" requires a minimum spend of LKR ${promoOffer.min_spend_lkr}.`

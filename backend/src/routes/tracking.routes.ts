@@ -59,7 +59,12 @@ trackingRouter.post(
         });
         return;
       }
-      if (booking.status === 'Cancelled' || booking.status === 'Completed' || booking.status === 'Delivered') {
+      if (
+        booking.status === 'Cancelled' ||
+        booking.status === 'Completed' ||
+        booking.status === 'Delivered' ||
+        booking.status === 'Returned to Sender'
+      ) {
         res.status(400).json({
           error: `Cannot create a live tracking link for a ${booking.status.toLowerCase()} booking.`,
         });
@@ -165,10 +170,20 @@ trackingRouter.get('/api/track/:token', async (req, res) => {
     const isTerminal =
       row.status === 'Completed' ||
       row.status === 'Delivered' ||
-      row.status === 'Cancelled';
+      row.status === 'Cancelled' ||
+      row.status === 'Returned to Sender';
 
-    if (expired) {
-      res.status(410).json({ error: 'This live tracking link has expired.' });
+    if (expired || isTerminal) {
+      await query(
+        `UPDATE bookings SET share_token = NULL, share_expires_at = NULL WHERE id = $1`,
+        [row.id]
+      ).catch(() => {});
+      res.status(410).json({
+        error: isTerminal
+          ? 'This trip has finished. Live tracking link has been removed.'
+          : 'This live tracking link has expired.',
+        removed: true,
+      });
       return;
     }
 
@@ -211,16 +226,119 @@ trackingRouter.get('/api/track/:token', async (req, res) => {
   }
 });
 
+function renderRemovedTrackingPage(title: string, message: string): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GO dUDe — Live Tracking Ended</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: #071529; color: #f8fafc; min-height: 100vh; display: flex; flex-direction: column; }
+    header { background: #071529; color: #fff; padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.1); }
+    .brand { font-weight: 900; font-size: 18px; letter-spacing: -0.3px; }
+    .brand span { color: #38bdf8; }
+    .badge { padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 800; background: #334155; color: #e2e8f0; }
+    main { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px; }
+    .panel { max-width: 420px; width: 100%; background: #ffffff; color: #0f172a; border-radius: 22px; padding: 28px 24px; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.35); }
+    .icon { width: 56px; height: 56px; margin: 0 auto 16px; border-radius: 999px; background: #eff6ff; color: #0284c7; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 900; }
+    h1 { font-size: 19px; font-weight: 900; margin-bottom: 8px; }
+    p { font-size: 13.5px; color: #475569; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">GO <span>dUDe</span> Live</div>
+    <div class="badge">Ended</div>
+  </header>
+  <main>
+    <div class="panel">
+      <div class="icon">✓</div>
+      <h1>${title}</h1>
+      <p>${message}</p>
+    </div>
+  </main>
+</body>
+</html>`;
+}
+
 // GET /track/:token — Public live tracking interactive web page powered by Google Maps
-trackingRouter.get('/track/:token', (req, res) => {
+trackingRouter.get('/track/:token', async (req, res) => {
   const token = String(req.params.token ?? '').replace(/[^a-f0-9]/gi, '');
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+
+  if (!/^[a-f0-9]{16,64}$/i.test(token)) {
+    res.status(404).send(
+      renderRemovedTrackingPage(
+        'Tracking Link Unavailable',
+        'This live tracking link is invalid or has already been removed.'
+      )
+    );
+    return;
+  }
+
+  try {
+    const found = await query<{
+      id: string;
+      status: string;
+      share_expires_at: Date | null;
+    }>(
+      `SELECT id, status, share_expires_at FROM bookings WHERE share_token = $1 LIMIT 1`,
+      [token]
+    );
+    const booking = found.rows[0];
+    if (!booking) {
+      res.status(410).send(
+        renderRemovedTrackingPage(
+          'Live Tracking Link Removed',
+          'This trip has already finished or the share link was removed for privacy.'
+        )
+      );
+      return;
+    }
+
+    const expired =
+      booking.share_expires_at !== null &&
+      new Date(booking.share_expires_at).getTime() < Date.now();
+    const isTerminal =
+      booking.status === 'Completed' ||
+      booking.status === 'Delivered' ||
+      booking.status === 'Cancelled' ||
+      booking.status === 'Returned to Sender';
+
+    if (expired || isTerminal) {
+      await query(
+        `UPDATE bookings SET share_token = NULL, share_expires_at = NULL WHERE id = $1`,
+        [booking.id]
+      ).catch(() => {});
+      res.status(410).send(
+        renderRemovedTrackingPage(
+          isTerminal ? 'Trip Finished' : 'Tracking Link Expired',
+          isTerminal
+            ? 'This trip has finished and its live tracking link has been automatically removed for privacy.'
+            : 'This live tracking link has expired and been removed.'
+        )
+      );
+      return;
+    }
+  } catch (_) {
+    res.status(500).send(
+      renderRemovedTrackingPage(
+        'Unable to Load Tracking',
+        'Please try again in a moment.'
+      )
+    );
+    return;
+  }
+
   const gmapsKey = env.googleMapsApiKey;
 
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://maps.googleapis.com https://maps.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.googleapis.com https://*.gstatic.com https://*.google.com; connect-src 'self' https://*.googleapis.com https://*.gstatic.com;"
   );
-  res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.send(`<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -298,10 +416,19 @@ trackingRouter.get('/track/:token', (req, res) => {
         const res = await fetch('/api/track/' + encodeURIComponent(TOKEN));
         const data = await res.json();
         if (!res.ok) {
-          document.getElementById('statusBadge').textContent = 'Unavailable';
-          document.getElementById('statusBadge').className = 'badge cancelled';
-          document.getElementById('serviceType').textContent = data.error || 'Tracking link expired';
           if (timer) clearInterval(timer);
+          document.getElementById('statusBadge').textContent = 'Ended';
+          document.getElementById('statusBadge').className = 'badge done';
+          const mapEl = document.getElementById('map');
+          if (mapEl) mapEl.remove();
+          const cardEl = document.getElementById('infoCard');
+          if (cardEl) {
+            cardEl.style.margin = '48px auto';
+            cardEl.style.maxWidth = '420px';
+            cardEl.style.borderRadius = '22px';
+            cardEl.style.textAlign = 'center';
+            cardEl.innerHTML = '<h2 style="font-size:18px;font-weight:900;margin-bottom:8px;">Trip Finished</h2><p style="font-size:13.5px;color:#475569;line-height:1.5;">' + (data.error || 'This live tracking link has been automatically removed for privacy.') + '</p>';
+          }
           return;
         }
         const badge = document.getElementById('statusBadge');

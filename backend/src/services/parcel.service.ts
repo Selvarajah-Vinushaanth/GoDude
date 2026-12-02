@@ -21,6 +21,7 @@ import {
   settleCancelledOrFailedPayment,
 } from './payment_lifecycle.service.js';
 import {
+  assertPromoOfferEligible,
   calculatePromoDiscount,
   calculateSavingsAllocation,
   isPromoOfferExpired,
@@ -354,46 +355,21 @@ export function calculateVehicleParcelPricing(params: {
 
 async function resolvePromoOffer(
   promoCode?: string,
-  client?: PoolClient
+  client?: PoolClient,
+  coords?: { lat?: number | null; lng?: number | null }
 ): Promise<PromoOfferRow | null> {
   if (!promoCode?.trim()) return null;
   const sql = `SELECT id, promo_code, discount_label, min_spend_lkr, max_discount_lkr, valid_until,
-                      approval_status, max_redemptions, redemption_count
+                      approval_status, max_redemptions, redemption_count, radius_km, lat, lng
                FROM promotional_offers WHERE UPPER(promo_code) = UPPER($1)`;
   const res = client
-    ? await client.query<
-        PromoOfferRow & {
-          approval_status?: string;
-          max_redemptions?: number | null;
-          redemption_count?: number;
-        }
-      >(sql, [promoCode.trim()])
-    : await query<
-        PromoOfferRow & {
-          approval_status?: string;
-          max_redemptions?: number | null;
-          redemption_count?: number;
-        }
-      >(sql, [promoCode.trim()]);
+    ? await client.query<PromoOfferRow>(sql, [promoCode.trim()])
+    : await query<PromoOfferRow>(sql, [promoCode.trim()]);
   const promo = res.rows[0] ?? null;
   if (!promo) {
     throw new Error(`Promo code "${promoCode.trim()}" is invalid.`);
   }
-  if ((promo.approval_status ?? 'approved') !== 'approved') {
-    throw new Error(`Promo code "${promo.promo_code}" is pending admin approval.`);
-  }
-  if (
-    promo.max_redemptions !== null &&
-    promo.max_redemptions !== undefined &&
-    Number(promo.redemption_count ?? 0) >= Number(promo.max_redemptions)
-  ) {
-    throw new Error(
-      `Promo code "${promo.promo_code}" has reached its maximum customer limit (${promo.max_redemptions}).`
-    );
-  }
-  if (isPromoOfferExpired(promo.valid_until)) {
-    throw new Error(`Promo code "${promo.promo_code}" has expired.`);
-  }
+  assertPromoOfferEligible(promo, coords);
   return promo;
 }
 
@@ -411,7 +387,10 @@ export async function estimateParcelDelivery(input: ParcelEstimateInput): Promis
   const [route, vehiclesRes, promoOffer] = await Promise.all([
     computeRoute(input.pickupLat, input.pickupLng, input.destLat, input.destLng),
     query<ExtendedVehicleTierRow>('SELECT * FROM vehicle_types ORDER BY base_fare_lkr ASC', []),
-    resolvePromoOffer(input.promoCode),
+    resolvePromoOffer(input.promoCode, undefined, {
+      lat: input.pickupLat,
+      lng: input.pickupLng,
+    }),
   ]);
 
   const estimates: ParcelVehicleEstimate[] = vehiclesRes.rows.map((v) => {
@@ -561,7 +540,10 @@ export async function createParcelBooking(params: {
       throw new Error(compat.reason || 'Parcel exceeds selected vehicle capacity.');
     }
 
-    const promoOffer = await resolvePromoOffer(params.promoCode, client);
+    const promoOffer = await resolvePromoOffer(params.promoCode, client, {
+      lat: params.pickupLat,
+      lng: params.pickupLng,
+    });
     const route = await computeRoute(
       params.pickupLat,
       params.pickupLng,
@@ -1116,6 +1098,8 @@ async function completeParcelDeliveryInner(params: {
            elapsed_seconds = $2,
            rider_earnings_lkr = $3,
            platform_commission_lkr = $4,
+           share_token = NULL,
+           share_expires_at = NULL,
            completed_at = NOW(),
            updated_at = NOW()
        WHERE id = $1`,
@@ -1344,7 +1328,7 @@ export async function completeParcelReturn(params: {
       [b.id]
     );
     await client.query(
-      `UPDATE bookings SET status = 'Returned to Sender', eta_mins = 0, updated_at = NOW() WHERE id = $1`,
+      `UPDATE bookings SET status = 'Returned to Sender', eta_mins = 0, share_token = NULL, share_expires_at = NULL, updated_at = NOW() WHERE id = $1`,
       [b.id]
     );
     await settleCancelledOrFailedPayment(client, {

@@ -1251,6 +1251,24 @@ class ApiClient {
     return PromotionalOffer.fromJson(res['offer'] as Map<String, dynamic>);
   }
 
+  Future<Map<String, dynamic>> validateOfferCode({
+    required String promoCode,
+    required double subtotalLKR,
+    double? lat,
+    double? lng,
+  }) {
+    return _request(
+      'POST',
+      '/api/offers/validate',
+      body: {
+        'promoCode': promoCode.trim().toUpperCase(),
+        'subtotalLKR': subtotalLKR,
+        'lat': ?lat,
+        'lng': ?lng,
+      },
+    );
+  }
+
   // ==================== RESTAURANT / MERCHANT PARTNER ====================
   Future<Map<String, dynamic>> fetchMerchantRestaurant() {
     return _request('GET', '/api/merchant/restaurant');

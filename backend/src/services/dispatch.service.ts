@@ -16,10 +16,10 @@ import {
   validateGpsBreadcrumb,
 } from './geo.service.js';
 import {
+  assertPromoOfferEligible,
   calculateFlexibleRideFare,
   calculatePointToPointFare,
   calculateReturnTripFare,
-  isPromoOfferExpired,
   PromoOfferRow,
   VehicleTierRow,
 } from './pricing.service.js';
@@ -608,15 +608,9 @@ export async function createRideBooking(params: {
 
   let promoOffer: PromoOfferRow | null = null;
   if (params.promoCode?.trim()) {
-    const promoRes = await query<
-      PromoOfferRow & {
-        approval_status?: string;
-        max_redemptions?: number | null;
-        redemption_count?: number;
-      }
-    >(
+    const promoRes = await query<PromoOfferRow>(
       `SELECT id, promo_code, discount_label, min_spend_lkr, max_discount_lkr, valid_until,
-              approval_status, max_redemptions, redemption_count
+              approval_status, max_redemptions, redemption_count, radius_km, lat, lng
        FROM promotional_offers
        WHERE UPPER(promo_code) = UPPER($1)`,
       [params.promoCode.trim()]
@@ -625,22 +619,11 @@ export async function createRideBooking(params: {
     if (!rawPromo) {
       throw new Error(`Promo code "${params.promoCode.trim()}" is invalid.`);
     }
-    if ((rawPromo.approval_status ?? 'approved') !== 'approved') {
-      throw new Error(`Promo code "${rawPromo.promo_code}" is pending admin approval.`);
-    }
-    if (
-      rawPromo.max_redemptions !== null &&
-      rawPromo.max_redemptions !== undefined &&
-      Number(rawPromo.redemption_count ?? 0) >= Number(rawPromo.max_redemptions)
-    ) {
-      throw new Error(
-        `Promo code "${rawPromo.promo_code}" has reached its maximum customer limit (${rawPromo.max_redemptions}).`
-      );
-    }
+    assertPromoOfferEligible(rawPromo, {
+      lat: params.pickupLat,
+      lng: params.pickupLng,
+    });
     promoOffer = rawPromo;
-    if (isPromoOfferExpired(promoOffer.valid_until)) {
-      throw new Error(`Promo code "${promoOffer.promo_code}" has expired.`);
-    }
   }
 
   const isReturnTrip =
@@ -2546,6 +2529,8 @@ export async function completeRideTrip(params: {
            rider_earnings_lkr = $7,
            platform_commission_lkr = $8,
            return_completed_at = CASE WHEN trip_type = 'return' THEN NOW() ELSE return_completed_at END,
+           share_token = NULL,
+           share_expires_at = NULL,
            completed_at = NOW(),
            updated_at = NOW()
        WHERE id = $1`,
@@ -2834,6 +2819,8 @@ export async function cancelBooking(params: {
            platform_commission_lkr = $4,
            eta_mins = 0,
            cancelled_reason = $2,
+           share_token = NULL,
+           share_expires_at = NULL,
            updated_at = NOW()
        WHERE id = $1`,
       [b.id, params.reason?.trim() || 'Cancelled by user', feeRiderShare, feeCommission]
@@ -2971,6 +2958,8 @@ export async function expireUnacceptedRestaurantOrders(params?: {
        SET status = 'Cancelled',
            cancelled_reason = 'Restaurant did not accept order within configured timeout',
            eta_mins = 0,
+           share_token = NULL,
+           share_expires_at = NULL,
            updated_at = NOW()
        WHERE service_type = 'Food Delivery'
          AND status = 'Confirmed'

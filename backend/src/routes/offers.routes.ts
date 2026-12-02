@@ -19,6 +19,7 @@ function haversineDistanceKm(lat1: number, lng1: number, lat2: number, lng2: num
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 import {
+  assertPromoOfferEligible,
   calculatePromoDiscount,
   isPromoOfferExpired,
   PromoOfferRow,
@@ -242,50 +243,14 @@ offersRouter.post('/validate', requireAuth, async (req: AuthenticatedRequest, re
       res.status(404).json({ valid: false, error: 'Promo code not found.' });
       return;
     }
-    if ((offer.approval_status ?? 'approved') !== 'approved') {
+    try {
+      assertPromoOfferEligible(offer, { lat: data.lat, lng: data.lng });
+    } catch (e) {
       res.status(400).json({
         valid: false,
-        error: 'This promotional offer is pending admin approval.',
+        error: e instanceof Error ? e.message : 'Promo code is not eligible.',
       });
       return;
-    }
-    if (isPromoOfferExpired(offer.valid_until)) {
-      res.status(400).json({ valid: false, error: 'This promo code has expired.' });
-      return;
-    }
-    if (
-      offer.max_redemptions !== null &&
-      offer.max_redemptions !== undefined &&
-      Number(offer.redemption_count ?? 0) >= Number(offer.max_redemptions)
-    ) {
-      res.status(400).json({
-        valid: false,
-        error: `This offer was limited to the first ${offer.max_redemptions} customers and is now fully claimed.`,
-      });
-      return;
-    }
-    if (
-      data.lat !== undefined &&
-      data.lng !== undefined &&
-      offer.lat !== null &&
-      offer.lat !== undefined &&
-      offer.lng !== null &&
-      offer.lng !== undefined
-    ) {
-      const dist = haversineDistanceKm(
-        data.lat,
-        data.lng,
-        Number(offer.lat),
-        Number(offer.lng)
-      );
-      const maxRad = Number(offer.radius_km ?? 15);
-      if (dist > maxRad) {
-        res.status(400).json({
-          valid: false,
-          error: `This offer is only valid within ${maxRad} km of its service area.`,
-        });
-        return;
-      }
     }
     if (data.subtotalLKR < Number(offer.min_spend_lkr)) {
       res.status(400).json({

@@ -960,12 +960,22 @@ class _HomeViewState extends State<HomeView> {
 
                 const SizedBox(height: 20),
 
-                // Promotional Carousel Banner
-                if (widget.offers.isNotEmpty) ...[
-                  Builder(
-                    builder: (context) {
-                      final offer = widget.offers[_activeBannerIdx % widget.offers.length];
-                      return GlassCard(
+                // Promotional Carousel Banner (only admin-approved, in-radius, under cap)
+                Builder(
+                  builder: (context) {
+                    final visibleOffers = widget.offers
+                        .where((o) => isOfferEligibleForCustomer(
+                              o,
+                              userLocation: widget.currentLocation,
+                            ))
+                        .toList();
+                    if (visibleOffers.isEmpty) return const SizedBox.shrink();
+                    final offer =
+                        visibleOffers[_activeBannerIdx % visibleOffers.length];
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        GlassCard(
                         padding: const EdgeInsets.all(16),
                         borderRadius: 24,
                         gradientColors: const [
@@ -1054,37 +1064,44 @@ class _HomeViewState extends State<HomeView> {
                             ),
                           ],
                         ),
-                      );
-                    },
-                  ),
-
-                  // Dots Indicator
-                  const SizedBox(height: 8),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(3, (idx) {
-                      final isSel = idx == _activeBannerIdx;
-                      return InkWell(
-                        onTap: () {
-                          setState(() {
-                            _activeBannerIdx = idx;
-                          });
-                        },
-                        child: Container(
-                          width: isSel ? 20 : 6,
-                          height: 6,
-                          margin: const EdgeInsets.symmetric(horizontal: 2.5),
-                          decoration: BoxDecoration(
-                            color: isSel
-                                ? AppTheme.primaryBlue
-                                : AppTheme.slate300,
-                            borderRadius: BorderRadius.circular(3),
+                      ),
+                        if (visibleOffers.length > 1) ...[
+                          const SizedBox(height: 8),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: List.generate(
+                              visibleOffers.length.clamp(1, 5),
+                              (idx) {
+                                final isSel =
+                                    idx == (_activeBannerIdx % visibleOffers.length);
+                                return InkWell(
+                                  onTap: () {
+                                    setState(() {
+                                      _activeBannerIdx = idx;
+                                    });
+                                  },
+                                  child: Container(
+                                    width: isSel ? 20 : 6,
+                                    height: 6,
+                                    margin: const EdgeInsets.symmetric(
+                                      horizontal: 2.5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isSel
+                                          ? AppTheme.primaryBlue
+                                          : AppTheme.slate300,
+                                      borderRadius: BorderRadius.circular(3),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
                           ),
-                        ),
-                      );
-                    }),
-                  ),
-                ],
+                        ],
+                      ],
+                    );
+                  },
+                ),
 
                 const SizedBox(height: 20),
 

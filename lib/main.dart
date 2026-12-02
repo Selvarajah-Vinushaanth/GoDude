@@ -254,6 +254,12 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         _foodItems = List<FoodItem>.from(boot.foodItems);
         _charities = List<CharityOrganization>.from(boot.charities);
         _offers = List<PromotionalOffer>.from(boot.offers);
+        if (_appliedOffer != null &&
+            !_offers.any((o) =>
+                o.id == _appliedOffer!.id &&
+                isOfferEligibleForCustomer(o, userLocation: _currentLocation))) {
+          _appliedOffer = null;
+        }
         _membershipPlans = List<BusinessMembershipPlan>.from(boot.membershipPlans);
         _applyBootSavings(boot);
         if (_appliedOffer != null &&
@@ -742,6 +748,12 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         _foodItems = List<FoodItem>.from(boot.foodItems);
         _charities = List<CharityOrganization>.from(boot.charities);
         _offers = List<PromotionalOffer>.from(boot.offers);
+        if (_appliedOffer != null &&
+            !_offers.any((o) =>
+                o.id == _appliedOffer!.id &&
+                isOfferEligibleForCustomer(o, userLocation: _currentLocation))) {
+          _appliedOffer = null;
+        }
         _membershipPlans = List<BusinessMembershipPlan>.from(boot.membershipPlans);
         _applyBootSavings(boot);
         // Tell open quote screens to re-request server quotes so LKR amounts
@@ -1646,6 +1658,10 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
           onOpenService: _handleOpenService,
           onNavigateTab: _handleNavigateMainTab,
           onApplyOfferCode: (off) {
+            if (!isOfferEligibleForCustomer(off, userLocation: _currentLocation)) {
+              _showToast('This offer is not eligible in your area or awaits admin approval.');
+              return;
+            }
             setState(() => _appliedOffer = off);
             _showToast(
               'Promo voucher ${off.promoCode} (${off.discountLabel}) applied!',
@@ -1701,6 +1717,10 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
           currentLocation: _currentLocation,
           appliedOffer: _appliedOffer,
           onClaimOffer: (off) {
+            if (!isOfferEligibleForCustomer(off, userLocation: _currentLocation)) {
+              _showToast('This offer is not eligible in your area or awaits admin approval.');
+              return;
+            }
             setState(() => _appliedOffer = off);
             _showToast(
               'Applied ${off.promoCode} (${off.discountLabel}) to checkout!',
@@ -1725,8 +1745,14 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
                   promoCode: promoCode,
                   description: description,
                 );
-                setState(() => _offers.insert(0, created));
-                _showToast('Published offer "${created.title}" live.');
+                if (created.approvalStatus == 'approved') {
+                  setState(() => _offers.insert(0, created));
+                  _showToast('Published offer "${created.title}" live.');
+                } else {
+                  _showToast(
+                    'Offer "${created.title}" submitted for Admin approval.',
+                  );
+                }
                 return created;
               },
         );

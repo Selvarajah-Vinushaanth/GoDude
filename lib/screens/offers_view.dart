@@ -58,22 +58,24 @@ class _OffersViewState extends State<OffersView> {
   Map<String, dynamic>? _publishedConfirmation;
 
   List<String> get _categories {
+    final approved = widget.offers.where((o) => o.approvalStatus == 'approved');
     final cats = <String>{
       'All',
       'Restaurants',
       'Hotels & Stays',
       'Local Businesses',
       'Ride Deals',
-      ...widget.offers.map((o) => o.category).where((c) => c.isNotEmpty),
+      ...approved.map((o) => o.category).where((c) => c.isNotEmpty),
     };
     return cats.toList();
   }
 
   List<String> get _cities {
+    final approved = widget.offers.where((o) => o.approvalStatus == 'approved');
     final cities = <String>{
       'All',
       ...widget.locations.map((l) => l.city).where((c) => c.isNotEmpty),
-      ...widget.offers.map((o) => o.city).where((c) => c.isNotEmpty),
+      ...approved.map((o) => o.city).where((c) => c.isNotEmpty),
     };
     return cities.toList();
   }
@@ -179,25 +181,8 @@ class _OffersViewState extends State<OffersView> {
   Widget build(BuildContext context) {
     final userLoc = widget.currentLocation;
     final filtered = widget.offers.where((off) {
-      // Only show admin-approved offers with remaining customer quota
-      if (off.approvalStatus != 'approved') {
+      if (!isOfferEligibleForCustomer(off, userLocation: userLoc)) {
         return false;
-      }
-      if (off.maxRedemptions != null &&
-          off.redemptionCount >= off.maxRedemptions!) {
-        return false;
-      }
-      // Enforce geo-radius when customer location & offer coordinates exist
-      if (userLoc != null && off.lat != null && off.lng != null) {
-        final distKm = calculateDistanceKm(
-          userLoc.lat,
-          userLoc.lng,
-          off.lat!,
-          off.lng!,
-        );
-        if (distKm > off.radiusKm) {
-          return false;
-        }
       }
       if (_selectedCategory != 'All' && off.category != _selectedCategory) {
         return false;
@@ -961,7 +946,7 @@ class _OffersViewState extends State<OffersView> {
                             ),
                           ),
                           child: const Text(
-                            'Publish Offer Live to App',
+                            'Submit Offer for Admin Approval',
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w900,
@@ -974,20 +959,38 @@ class _OffersViewState extends State<OffersView> {
 
                   if (_publishedConfirmation != null) ...[
                     const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFDCFCE7),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Text(
-                        'Offer published successfully! Switch to "Browse Offers" tab to see it live.',
-                        style: const TextStyle(
-                          color: Color(0xFF166534),
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
+                    Builder(
+                      builder: (_) {
+                        final created =
+                            _publishedConfirmation!['offer'] as PromotionalOffer?;
+                        final isApproved = created?.approvalStatus == 'approved';
+                        return Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: isApproved
+                                ? const Color(0xFFDCFCE7)
+                                : const Color(0xFFFEF3C7),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: isApproved
+                                  ? const Color(0xFF86EFAC)
+                                  : const Color(0xFFFCD34D),
+                            ),
+                          ),
+                          child: Text(
+                            isApproved
+                                ? 'Offer published live! Switch to "Browse Offers" tab to view it.'
+                                : 'Offer submitted for Admin approval! Once approved in the Admin Dashboard, "${created?.promoCode ?? ''}" will automatically go live to customers in its area radius.',
+                            style: TextStyle(
+                              color: isApproved
+                                  ? const Color(0xFF166534)
+                                  : const Color(0xFF92400E),
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ],

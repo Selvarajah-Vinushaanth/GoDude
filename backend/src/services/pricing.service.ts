@@ -19,6 +19,75 @@ export interface PromoOfferRow {
   min_spend_lkr: number;
   max_discount_lkr: number;
   valid_until: string;
+  approval_status?: string | null;
+  max_redemptions?: number | null;
+  redemption_count?: number | null;
+  radius_km?: number | string | null;
+  lat?: number | string | null;
+  lng?: number | string | null;
+}
+
+function offerHaversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export function assertPromoOfferEligible(
+  offer: PromoOfferRow,
+  coords?: { lat?: number | null; lng?: number | null }
+): void {
+  const status = String(offer.approval_status ?? 'approved').toLowerCase();
+  if (status === 'rejected') {
+    throw new Error(`Promo code "${offer.promo_code}" was rejected and is no longer active.`);
+  }
+  if (status !== 'approved') {
+    throw new Error(`Promo code "${offer.promo_code}" is pending admin approval.`);
+  }
+  if (isPromoOfferExpired(offer.valid_until)) {
+    throw new Error(`Promo code "${offer.promo_code}" has expired.`);
+  }
+  if (
+    offer.max_redemptions !== null &&
+    offer.max_redemptions !== undefined &&
+    Number(offer.redemption_count ?? 0) >= Number(offer.max_redemptions)
+  ) {
+    throw new Error(
+      `Promo code "${offer.promo_code}" was limited to the first ${offer.max_redemptions} customers and is now fully claimed.`
+    );
+  }
+  if (
+    coords?.lat !== null &&
+    coords?.lat !== undefined &&
+    coords?.lng !== null &&
+    coords?.lng !== undefined &&
+    Number.isFinite(coords.lat) &&
+    Number.isFinite(coords.lng) &&
+    offer.lat !== null &&
+    offer.lat !== undefined &&
+    offer.lng !== null &&
+    offer.lng !== undefined
+  ) {
+    const distKm = offerHaversineKm(
+      coords.lat,
+      coords.lng,
+      Number(offer.lat),
+      Number(offer.lng)
+    );
+    const radiusKm = Number(offer.radius_km ?? 15);
+    if (distKm > radiusKm) {
+      throw new Error(
+        `Promo code "${offer.promo_code}" is only valid within ${radiusKm} km of the offer area (${distKm.toFixed(1)} km away).`
+      );
+    }
+  }
 }
 
 export function calculateSavingsAllocation(

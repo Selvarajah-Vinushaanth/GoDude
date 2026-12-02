@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { query } from '../db/pool.js';
 import { mapRestaurantForApi, RestaurantRow } from '../services/food.service.js';
+import { isPromoOfferExpired } from '../services/pricing.service.js';
 import {
   reverseGeocodeSriLanka,
   searchSriLankaLocations,
@@ -138,7 +139,9 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
         totalRaisedOnPlatformLKR: Number(c.total_raised_on_platform_lkr),
         verifiedBadge: Boolean(c.verified_badge),
       })),
-      offers: offersRes.rows.map((o) => ({
+      offers: offersRes.rows
+        .filter((o) => !isPromoOfferExpired(String(o.valid_until ?? '')))
+        .map((o) => ({
         id: o.id,
         title: o.title,
         businessName: o.business_name,

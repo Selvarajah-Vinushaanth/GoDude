@@ -246,6 +246,46 @@ List<Restaurant> filterRestaurantsByLocationCoverage(
   return eligible;
 }
 
+/// Returns true only if a promotional offer is admin-approved, within its
+/// first-N redemption cap, not expired, and within the customer's geo-radius.
+bool isOfferEligibleForCustomer(
+  PromotionalOffer offer, {
+  SriLankaLocation? userLocation,
+  double? userLat,
+  double? userLng,
+}) {
+  if (offer.approvalStatus.toLowerCase() != 'approved') {
+    return false;
+  }
+  if (offer.maxRedemptions != null &&
+      offer.redemptionCount >= offer.maxRedemptions!) {
+    return false;
+  }
+  final parsedExpiry = DateTime.tryParse(offer.validUntil.trim());
+  if (parsedExpiry != null) {
+    final endOfDay = DateTime(
+      parsedExpiry.year,
+      parsedExpiry.month,
+      parsedExpiry.day,
+      23,
+      59,
+      59,
+    );
+    if (DateTime.now().isAfter(endOfDay)) {
+      return false;
+    }
+  }
+  final lat = userLat ?? userLocation?.lat;
+  final lng = userLng ?? userLocation?.lng;
+  if (lat != null && lng != null && offer.lat != null && offer.lng != null) {
+    final distKm = calculateDistanceKm(lat, lng, offer.lat!, offer.lng!);
+    if (distKm > offer.radiusKm) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /// Searches food items by query across all restaurants and returns matching restaurants
 List<MatchedRestaurantResult> searchRestaurantsByFood(
   String query,

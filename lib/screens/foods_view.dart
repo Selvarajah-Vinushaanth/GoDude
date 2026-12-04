@@ -11,6 +11,7 @@ import '../components/shimmer_skeleton.dart';
 import '../components/visual_assets.dart';
 import '../services/api_client.dart';
 import '../services/location_service.dart';
+import 'dart:ui';
 
 class FoodsView extends StatefulWidget {
   final String initialQuery;
@@ -161,6 +162,27 @@ class _FoodsViewState extends State<FoodsView> {
         .toSet()
         .take(10)
         .toList();
+  }
+    String _getCategoryImage(String category) {
+    final name = category.trim().toLowerCase();
+
+    if (name.contains('biryani')) {
+      return 'assets/images/food/biryani.png';
+    }
+    if (name.contains('pizza')) {
+      return 'assets/images/food/pizza.png';
+    }
+    if (name.contains('burger')) {
+      return 'assets/images/food/burger.png';
+    }
+    if (name.contains('kothu')) {
+      return 'assets/images/food/kothu.png';
+    }
+    if (name.contains('rice')) {
+      return 'assets/images/food/rice.png';
+    }
+
+    return 'assets/images/food/default_food.png';
   }
 
   void _syncLocationLabelsFrom(SriLankaLocation loc) {
@@ -1543,264 +1565,524 @@ class _FoodsViewState extends State<FoodsView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // TOP GREEN STICKY HEADER
-              GlassHeroHeader(
-                glowColor: AppTheme.foodGreenLight,
-                gradientColors: const [
-                  Color(0xFF062C17),
-                  Color(0xFF0D4424),
-                  Color(0xFF14532D),
+             
+// TOP GLASS FOOD HEADER
+ GlassHeroHeader(
+  glowColor: AppTheme.foodGreenLight,
+  gradientColors: const [
+    Color.fromARGB(255, 15, 111, 65),
+    Color.fromARGB(255, 29, 164, 85),
+    Color.fromARGB(255, 36, 191, 95),
+  ],
+  padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+  child: Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      // HEADER NAVIGATION
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          InkWell(
+            onTap: () {
+              if (_selectedRestaurantId != null) {
+                setState(() {
+                  _selectedRestaurantId = null;
+                });
+              } else {
+                widget.onBackHome();
+              }
+            },
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 7,
+              ),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.18),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.arrow_back_rounded,
+                    color: Colors.white,
+                    size: 17,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    _selectedRestaurantId != null
+                        ? 'All Restaurants'
+                        : 'Home',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ],
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+              ),
+            ),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              const Text(
+                'GO DUDE Foods',
+                style: TextStyle(
+                  color: AppTheme.foodYellow,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              Text(
+                'Fresh · +${widget.savingsPct.round()}% Delivery Savings',
+                style: const TextStyle(
+                  color: Color(0xFFD1FAE5),
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+
+
+      // DELIVERY LOCATION
+      Row(
+        children: [
+          const Icon(
+            Icons.location_on_rounded,
+            size: 15,
+            color: AppTheme.foodYellow,
+          ),
+          const SizedBox(width: 5),
+          Expanded(
+            child: InkWell(
+              onTap: _openDeliveryLocationSearchModal,
+              child: Text(
+                '${_hasManualDeliveryLocation ? "Manual" : "Delivering to"}: $_deliveryAreaTitle · $_deliveryCityLabel',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+          InkWell(
+            onTap: _openDeliveryLocationSearchModal,
+            child: const Text(
+              'Change',
+              style: TextStyle(
+                color: AppTheme.foodYellow,
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+          if (widget.apiClient != null) ...[
+            const SizedBox(width: 8),
+            InkWell(
+              onTap: () {
+                if (widget.onDetectLiveGps != null) {
+                  unawaited(widget.onDetectLiveGps!());
+                }
+                unawaited(
+                  _discoverNearbyRestaurants(
+                    acquireGps: true,
+                    forceGpsOverride: true,
+                  ),
+                );
+              },
+              child: const Icon(
+                Icons.my_location_rounded,
+                size: 15,
+                color: Color(0xFFA7F3D0),
+              ),
+            ),
+          ],
+        ],
+      ),
+
+       
+ // FOOD HERO BANNER
+Container(
+  child: Stack(
+    children: [
+      Row(
+        children: [
+          // LEFT TEXT
+          Expanded(
+            flex: 4,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.foodYellow,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Text(
+                    '🍽 FRESH & TASTY',
+                    style: TextStyle(
+                      color: Color(0xFF14532D),
+                      fontSize: 9,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 9),
+
+                const Text(
+                  'Delicious Food,',
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 19,
+                    fontWeight: FontWeight.w900,
+                    height: 1.1,
+                  ),
+                ),
+                const SizedBox(height: 3),
+
+                const Text(
+                  'Delivered To You!',
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: AppTheme.foodYellow,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w900,
+                    height: 1.1,
+                  ),
+                ),
+                const SizedBox(height: 8),
+
+               
+              ],
+            ),
+          ),
+
+          const SizedBox(width: 5),
+
+          // RIGHT FOOD ILLUSTRATION
+          Expanded(
+            flex: 5,
+            child: SizedBox(
+              height: 150,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Container(
+                    width: 150,
+                    height: 150,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.white.withValues(alpha: 0.13),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.15),
+                      ),
+                    ),
+                  ),
+
+                       // Cold Drink
+                    Positioned(
+                      right: -10,
+                      bottom: 8,
+                      child: Image.asset(
+                        'assets/images/cold_drink.png',
+                        width: 110,
+                        height: 110,
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+
+
+                    // Burger
+                    Positioned(
+                      left: -5,
+                      top: -6,
+                      child: Image.asset(
+                        'assets/images/burger.png',
+                        width: 160,
+                        height: 160,
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+
+                   
+
+                  // Small decorative sparkle
+                  const Positioned(
+                    left: 13,
+                    top: 7,
+                    child: Icon(
+                      Icons.auto_awesome,
+                      color: AppTheme.foodYellow,
+                      size: 17,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    ],
+  ),
+),
+
+
+      const SizedBox(height: 13),
+
+
+ // TRANSPARENT LIQUID GLASS SEARCH BAR
+ClipRRect(
+  borderRadius: BorderRadius.circular(18),
+  child: BackdropFilter(
+    filter: ImageFilter.blur(
+      sigmaX: 8,
+      sigmaY: 8,
+    ),
+    child: Container(
+      height: 45,
+      decoration: BoxDecoration(
+  color: Colors.white.withValues(alpha: 0.20),
+
+  borderRadius: BorderRadius.circular(18),
+
+  border: Border.all(
+    width: 0.2,
+    color: const Color.fromARGB(204, 255, 255, 255),
+  ),
+
+  gradient: LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [
+      Colors.white.withValues(alpha: 0.30),
+      Colors.white.withValues(alpha: 0.12),
+      Colors.white.withValues(alpha: 0.22),
+    ],
+  ),
+
+  boxShadow: [
+    BoxShadow(
+      color: const Color.fromARGB(87, 89, 120, 85),
+      blurRadius: 6,
+      offset: const Offset(0, 4),
+    ),
+  ],
+),
+
+      child: TextField(
+        controller: _searchController,
+
+        onChanged: (_) {
+          setState(() {
+            if (_selectedRestaurantId != null) {
+              _selectedRestaurantId = null;
+            }
+          });
+        },
+
+        style: const TextStyle(
+          color: AppTheme.slate900,
+          fontSize: 13,
+        ),
+
+        decoration: InputDecoration(
+          // No solid background
+          filled: true,
+          fillColor: Colors.transparent,
+
+          hintText: 'Search your favourite food...',
+          hintStyle: const TextStyle(
+            color: Color.fromARGB(203, 243, 243, 243),
+            fontSize: 12,
+          ),
+
+          prefixIcon: const Icon(
+            Icons.search_rounded,
+            color: Color.fromARGB(255, 193, 200, 196),
+            size: 21,
+          ),
+
+          suffixIcon: _searchController.text.isNotEmpty
+              ? IconButton(
+                  icon: const Icon(
+                    Icons.clear,
+                    size: 17,
+                  ),
+                  onPressed: () {
+                    setState(() {
+                      _searchController.clear();
+                    });
+                  },
+                )
+              : null,
+
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 13,
+          ),
+        ),
+      ),
+    ),
+  ),
+),
+
+  
+    ],
+  ),
+),
+
+// CATEGORY CARDS OUTSIDE HEADER
+Padding(
+  padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
+  child: Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        'Explore Categories',
+        style: TextStyle(
+          fontSize: 17,
+          fontWeight: FontWeight.w900,
+          color: AppTheme.primaryText(context),
+        ),
+      ),
+      const SizedBox(height: 4),
+      Text(
+        'Choose what you would love to eat',
+        style: TextStyle(
+          fontSize: 11,
+          color: AppTheme.mutedText(context),
+        ),
+      ),
+      const SizedBox(height: 13),
+
+      SizedBox(
+        height: 120,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: _popularDishes.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 11),
+          itemBuilder: (context, index) {
+            final category = _popularDishes[index];
+
+            final matchingFood = widget.foodItems
+                .where((food) =>
+                    (food.category.isNotEmpty
+                        ? food.category
+                        : food.name) == category)
+                .firstOrNull;
+
+            final active = _searchController.text.toLowerCase() ==
+                category.toLowerCase();
+
+            return InkWell(
+              onTap: () {
+                setState(() {
+                  _searchController.text = active ? '' : category;
+                  _selectedRestaurantId = null;
+                });
+              },
+              borderRadius: BorderRadius.circular(17),
+              child: Container(
+                width: 100,
+                padding: const EdgeInsets.all(8),
+                
+
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(17),
+                  border: Border.all(
+                    color: active
+                        ? const Color.fromARGB(255, 70, 188, 11)
+                        : const Color.fromARGB(255, 147, 176, 118),
+                    width: active ? 1.8 : 1,
+                  ),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: active
+                        ? [
+                            const Color(0xFFE8F5E9),
+                            const Color(0xFFDDF0E0),
+                          ]
+                        : [
+                            Colors.white.withValues(alpha: 0.40),
+                            Colors.white.withValues(alpha: 0.16),
+                          ],
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.04),
+                      blurRadius: 10,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
+                ),
+
+
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                      // Header Nav Row
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Flexible(
-                            child: InkWell(
-                              onTap: () {
-                                if (_selectedRestaurantId != null) {
-                                  setState(() {
-                                    _selectedRestaurantId = null;
-                                  });
-                                } else {
-                                  widget.onBackHome();
-                                }
-                              },
-                              borderRadius: BorderRadius.circular(12),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(Icons.arrow_back,
-                                        size: 16, color: Colors.white),
-                                    const SizedBox(width: 4),
-                                    Flexible(
-                                      child: Text(
-                                        _selectedRestaurantId != null
-                                            ? 'All Restaurants'
-                                            : 'Home',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              const Text(
-                                'GO DUDE Foods',
-                                style: TextStyle(
-                                  color: AppTheme.foodYellow,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                              Text(
-                                'Fresh · +${widget.savingsPct.round()}% Delivery Savings',
-                                style: const TextStyle(
-                                  color: Color(0xFFD1FAE5),
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 4),
-
-                      // Compact Interactive Delivery Location Strip
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.location_on_rounded,
-                            size: 13,
-                            color: AppTheme.foodYellow,
-                          ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: InkWell(
-                              onTap: _openDeliveryLocationSearchModal,
-                              child: Text(
-                                '${_hasManualDeliveryLocation ? "Manual" : "Delivering to"}: $_deliveryAreaTitle · $_deliveryCityLabel',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ),
-                          InkWell(
-                            onTap: _openDeliveryLocationSearchModal,
-                            borderRadius: BorderRadius.circular(8),
-                            child: const Padding(
-                              padding: EdgeInsets.symmetric(
-                                  horizontal: 6, vertical: 1),
-                              child: Text(
-                                'Change',
-                                style: TextStyle(
-                                  color: AppTheme.foodYellow,
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (widget.apiClient != null)
-                            InkWell(
-                              onTap: () {
-                                if (widget.onDetectLiveGps != null) {
-                                  unawaited(widget.onDetectLiveGps!());
-                                }
-                                unawaited(
-                                  _discoverNearbyRestaurants(
-                                    acquireGps: true,
-                                    forceGpsOverride: true,
-                                  ),
-                                );
-                              },
-                              borderRadius: BorderRadius.circular(8),
-                              child: const Padding(
-                                padding: EdgeInsets.all(2),
-                                child: Icon(
-                                  Icons.my_location_rounded,
-                                  size: 14,
-                                  color: Color(0xFFA7F3D0),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 4),
-
-                      // Dish search input
-                      Container(
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(18),
-                        ),
-                        child: TextField(
-                          controller: _searchController,
-                          onChanged: (_) {
-                            setState(() {
-                              if (_selectedRestaurantId != null) {
-                                _selectedRestaurantId = null;
-                              }
-                            });
-                          },
-                          style: const TextStyle(
-                            color: AppTheme.slate900,
-                            fontSize: 12,
-                          ),
-                          decoration: InputDecoration(
-                            filled: false,
-                            hintText:
-                                'Search dish e.g. Chicken Kottu, Biriyani...',
-                            hintStyle: const TextStyle(
-                              color: AppTheme.slate400,
-                              fontSize: 11,
-                            ),
-                            prefixIcon: const Icon(Icons.search,
-                                size: 18, color: Color(0xFF0E3A1F)),
-                            suffixIcon: _searchController.text.isNotEmpty
-                                ? IconButton(
-                                    icon: const Icon(Icons.clear, size: 16),
-                                    onPressed: () {
-                                      setState(() {
-                                        _searchController.clear();
-                                      });
-                                    },
-                                  )
-                                : null,
-                            border: InputBorder.none,
-                            contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 8),
-                          ),
-                        ),
-                      ),
-
-                      const SizedBox(height: 6),
-
-                      // Popular dish filter chips
-                      SizedBox(
-                        height: 26,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: _popularDishes.length,
-                          separatorBuilder: (_, _) => const SizedBox(width: 6),
-                          itemBuilder: (context, idx) {
-                            final dish = _popularDishes[idx];
-                            final active = _searchController.text
-                                    .toLowerCase() ==
-                                dish.toLowerCase();
-                            return InkWell(
-                              onTap: () {
-                                setState(() {
-                                  _searchController.text = active ? '' : dish;
-                                  _selectedRestaurantId = null;
-                                });
-                              },
-                              borderRadius: BorderRadius.circular(14),
-                              child: Container(
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 10),
-                                decoration: BoxDecoration(
-                                  color: active
-                                      ? AppTheme.foodYellow
-                                      : const Color(0xFF062312)
-                                          .withValues(alpha: 0.6),
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(
-                                    color: active
-                                        ? AppTheme.foodYellow
-                                        : Colors.white12,
-                                  ),
-                                ),
-                                alignment: Alignment.center,
-                                child: Text(
-                                  dish,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: active
-                                        ? AppTheme.slate950
-                                        : const Color(0xFFD1FAE5),
-                                  ),
-                                ),
-                              ),
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.asset(
+                          _getCategoryImage(category),
+                          fit: BoxFit.cover,
+                          width: double.infinity,
+                          height: double.infinity,
+                          errorBuilder: (context, error, stackTrace) {
+                            return const Icon(
+                              Icons.restaurant_rounded,
+                              size: 38,
+                              color: AppTheme.foodGreen,
                             );
                           },
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 7),
+                    Text(
+                      category,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.primaryText(context),
+                      ),
+                    ),
+                  ],
+                ),
               ),
+            );
+          },
+        ),
+      ),
+    ],
+  ),
+),
+
 
               // BODY CONTENT
               if (_activeRestaurant == null) ...[

@@ -1403,68 +1403,72 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
     );
   }
 
-  Widget _buildPhoneAppInner() {
-    final l10n = LocaleController.instance;
-    final currentTabIndex = switch (_activeTab) {
-      MainTab.home => 0,
-      MainTab.activity => 1,
-      MainTab.offers => 2,
-      MainTab.profile => 3,
-    };
-    final activeNavColor = _activeService == ActiveServiceView.foods
-        ? AppTheme.foodGreen
-        : _activeService == ActiveServiceView.pickdrop
-        ? AppTheme.savingsOrange
-        : AppTheme.primaryBlue;
+Widget _buildPhoneAppInner() {
+  final l10n = LocaleController.instance;
 
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: AppTheme.canvasGradient(context),
-            ),
-            child: _renderActiveScreen(),
+  final currentTabIndex = switch (_activeTab) {
+    MainTab.home => 0,
+    MainTab.activity => 1,
+    MainTab.offers => 2,
+    MainTab.profile => 3,
+  };
+
+  final activeNavColor = _activeService == ActiveServiceView.foods
+      ? AppTheme.foodGreen
+      : _activeService == ActiveServiceView.pickdrop
+          ? AppTheme.savingsOrange
+          : AppTheme.primaryBlue;
+
+  return Stack(
+    children: [
+      Positioned.fill(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: AppTheme.canvasGradient(context),
+          ),
+          child: _renderActiveScreen(),
+        ),
+      ),
+
+      if (!_suppressBottomNav)
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: FullWidthLiquidGlassNavBar(
+            currentIndex: currentTabIndex,
+            onTap: (idx) =>
+                _handleNavigateMainTab(MainTab.values[idx]),
+            items: [
+              GlassNavDestination(
+                label: l10n.tr('nav_home'),
+                icon: Icons.home_rounded,
+                activeColor: activeNavColor,
+              ),
+              GlassNavDestination(
+                label: _activeBookings.isEmpty
+                    ? l10n.tr('nav_activity')
+                    : '${l10n.tr('nav_activity')} (${_activeBookings.length})',
+                icon: Icons.receipt_long_rounded,
+                activeColor: AppTheme.primaryBlue,
+                badgeCount: _activeBookings.length,
+              ),
+              GlassNavDestination(
+                label: l10n.tr('nav_offers'),
+                icon: Icons.local_offer_rounded,
+                activeColor: AppTheme.savingsOrange,
+              ),
+              GlassNavDestination(
+                label: l10n.tr('nav_profile'),
+                icon: Icons.person_rounded,
+                activeColor: const Color.fromARGB(114, 37, 100, 235),
+              ),
+            ],
           ),
         ),
-      if (!_suppressBottomNav)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: GlassFloatingNavBar(
-              currentIndex: currentTabIndex,
-              onTap: (idx) => _handleNavigateMainTab(MainTab.values[idx]),
-              items: [
-                GlassNavDestination(
-                  label: l10n.tr('nav_home'),
-                  icon: Icons.home_rounded,
-                  activeColor: activeNavColor,
-                ),
-                GlassNavDestination(
-                  label: _activeBookings.isEmpty
-                      ? l10n.tr('nav_activity')
-                      : '${l10n.tr('nav_activity')} (${_activeBookings.length})',
-                  icon: Icons.receipt_long_rounded,
-                  activeColor: AppTheme.primaryBlue,
-                  badgeCount: _activeBookings.length,
-                ),
-                GlassNavDestination(
-                  label: l10n.tr('nav_offers'),
-                  icon: Icons.local_offer_rounded,
-                  activeColor: AppTheme.savingsOrange,
-                ),
-                GlassNavDestination(
-                  label: l10n.tr('nav_profile'),
-                  icon: Icons.person_rounded,
-                  activeColor: AppTheme.primaryBlue,
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
+    ],
+  );
+}
 
   Widget _renderActiveScreen() {
     final profile = _profile!;

@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
+
 /// Reusable frosted glass surface card with soft depth and specular edge highlight.
 class GlassCard extends StatelessWidget {
   final Widget child;
@@ -425,13 +426,16 @@ class GlassNavDestination {
   });
 }
 
-/// Floating frosted bottom navigation bar used consistently across Customer & Partner shells.
-class GlassFloatingNavBar extends StatelessWidget {
+
+/// Full-width Liquid Glass bottom navigation for GoDude.
+
+/// Premium Floating Liquid Glass Navigation for GoDude.
+class FullWidthLiquidGlassNavBar extends StatelessWidget {
   final List<GlassNavDestination> items;
   final int currentIndex;
   final ValueChanged<int> onTap;
 
-  const GlassFloatingNavBar({
+  const FullWidthLiquidGlassNavBar({
     super.key,
     required this.items,
     required this.currentIndex,
@@ -442,88 +446,109 @@ class GlassFloatingNavBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = AppTheme.isDark(context);
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
+
     return SafeArea(
       top: false,
-      child: Container(
-        margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: (isDark ? Colors.black : AppTheme.darkNavy)
-                  .withValues(alpha: isDark ? 0.45 : 0.14),
-              blurRadius: 24,
-              offset: const Offset(0, 8),
-            ),
-          ],
-        ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(24),
           child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            filter: ImageFilter.blur(
+              sigmaX: 28,
+              sigmaY: 28,
+            ),
             child: Container(
-              height: 68,
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(
+                horizontal: 4,
+                vertical: 5,
+              ),
               decoration: BoxDecoration(
                 color: isDark
-                    ? AppTheme.navySurface.withValues(alpha: 0.84)
-                    : Colors.white.withValues(alpha: 0.86),
+                    ? const Color.fromARGB(210, 15, 30, 60)
+                    : const Color.fromARGB(87, 188, 220, 239),
                 borderRadius: BorderRadius.circular(24),
                 border: Border.all(
-                  color: isDark
-                      ? Colors.white.withValues(alpha: 0.14)
-                      : Colors.white.withValues(alpha: 0.95),
-                  width: 1.2,
+                  color: const Color.fromARGB(255, 146, 236, 252),
+                  width: 0,
                 ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.14),
+                    blurRadius: 25,
+                    spreadRadius: 0,
+                    offset: const Offset(0, 8),
+                  ),
+                  BoxShadow(
+                    color: Colors.white.withValues(alpha: 0.12),
+                    blurRadius: 6,
+                    offset: const Offset(0, 1),
+                  ),
+                ],
               ),
               child: Row(
-                children: List.generate(items.length, (i) {
-                  final item = items[i];
-                  final selected = i == currentIndex;
-                  final activeColor = isDark && item.activeColor == AppTheme.darkNavy
+                children: List.generate(items.length, (index) {
+                  final item = items[index];
+                  final selected = currentIndex == index;
+
+                  final activeColor = isDark &&
+                          item.activeColor == AppTheme.darkNavy
                       ? AppTheme.skyBlue
                       : item.activeColor;
+
                   final inactiveColor =
                       isDark ? AppTheme.slate400 : AppTheme.slate500;
+
                   return Expanded(
                     child: InkWell(
-                      onTap: () => onTap(i),
+                      onTap: () => onTap(index),
                       borderRadius: BorderRadius.circular(18),
                       child: AnimatedContainer(
                         duration: reduceMotion
                             ? Duration.zero
-                            : AppTheme.fastDuration,
-                        curve: AppTheme.smoothCurve,
+                            : const Duration(milliseconds: 260),
+                        curve: Curves.easeOutCubic,
                         margin: const EdgeInsets.symmetric(horizontal: 2),
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 4, vertical: 3),
+                          horizontal: 1,
+                          vertical: 5,
+                        ),
                         decoration: BoxDecoration(
                           color: selected
-                              ? activeColor.withValues(alpha: isDark ? 0.22 : 0.12)
+                              ? activeColor.withValues(
+                                  alpha: isDark ? 0.25 : 0.14,
+                                )
                               : Colors.transparent,
                           borderRadius: BorderRadius.circular(18),
+                          border: selected
+                              ? Border.all(
+                                  color: activeColor.withValues(alpha: 0.30),
+                                )
+                              : null,
                         ),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
                             Stack(
                               clipBehavior: Clip.none,
                               children: [
                                 Icon(
                                   item.icon,
-                                  size: 21,
-                                  color: selected ? activeColor : inactiveColor,
+                                  size: 22,
+                                  color: selected
+                                      ? activeColor
+                                      : inactiveColor,
                                 ),
                                 if (item.badgeCount > 0)
                                   Positioned(
-                                    right: -7,
-                                    top: -4,
+                                    right: -8,
+                                    top: -6,
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
-                                          horizontal: 4.5, vertical: 1),
+                                        horizontal: 4,
+                                        vertical: 2,
+                                      ),
                                       decoration: BoxDecoration(
                                         color: AppTheme.savingsOrange,
                                         borderRadius: BorderRadius.circular(10),
@@ -533,10 +558,12 @@ class GlassFloatingNavBar extends StatelessWidget {
                                         ),
                                       ),
                                       child: Text(
-                                        '${item.badgeCount}',
+                                        item.badgeCount > 9
+                                            ? '9+'
+                                            : '${item.badgeCount}',
                                         style: const TextStyle(
                                           color: Colors.white,
-                                          fontSize: 8.5,
+                                          fontSize: 8,
                                           fontWeight: FontWeight.w900,
                                         ),
                                       ),
@@ -544,21 +571,25 @@ class GlassFloatingNavBar extends StatelessWidget {
                                   ),
                               ],
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              item.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: selected
-                                    ? FontWeight.w900
-                                    : FontWeight.w600,
-                                color: selected ? activeColor : inactiveColor,
+                            const SizedBox(height: 3),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                item.label,
+                                maxLines: 1,
+                                softWrap: false,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: selected
+                                      ? FontWeight.w900
+                                      : FontWeight.w600,
+                                  color: selected
+                                      ? activeColor
+                                      : inactiveColor,
+                                ),
                               ),
                             ),
-                            ],
-                          ),
+                          ],
                         ),
                       ),
                     ),
@@ -572,6 +603,7 @@ class GlassFloatingNavBar extends StatelessWidget {
     );
   }
 }
+
 
 /// Shared Light / Dark Glass Appearance toggle row used in Customer and Partner apps.
 class GlassAppearanceToggleRow extends StatelessWidget {

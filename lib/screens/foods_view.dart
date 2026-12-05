@@ -723,12 +723,11 @@ class _FoodsViewState extends State<FoodsView> {
     bool isDragging = false;
     Timer? debounce;
 
-    final result = await showModalBottomSheet<SriLankaLocation>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
+    final result = await Navigator.of(context).push<SriLankaLocation>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setModalState) {
           void resolvePin(double lat, double lng) {
             pinCoord = LatLngCoord(lat: lat, lng: lng);
             debounce?.cancel();
@@ -754,16 +753,13 @@ class _FoodsViewState extends State<FoodsView> {
             });
           }
 
-          return Container(
-            height: MediaQuery.of(ctx).size.height * 0.86,
-            decoration: BoxDecoration(
-              color: AppTheme.cardSurface(ctx),
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(24)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
+          return Scaffold(
+            backgroundColor: AppTheme.cardSurface(ctx),
+            body: SafeArea(
+              bottom: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
                   child: Row(
@@ -934,8 +930,10 @@ class _FoodsViewState extends State<FoodsView> {
                 ),
               ],
             ),
+            ),
           );
         },
+      ),
       ),
     );
     debounce?.cancel();
@@ -972,12 +970,11 @@ class _FoodsViewState extends State<FoodsView> {
     bool requestedMapPicker = false;
     Timer? debounce;
 
-    final picked = await showModalBottomSheet<SriLankaLocation>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
+    final picked = await Navigator.of(context).push<SriLankaLocation>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setModalState) {
           final dark = AppTheme.isDark(ctx);
 
           void runSearch(String raw) {
@@ -1039,18 +1036,12 @@ class _FoodsViewState extends State<FoodsView> {
             }
           }
 
-          return Material(
-            color: AppTheme.cardSurface(ctx),
-            borderRadius:
-                const BorderRadius.vertical(top: Radius.circular(24)),
-            clipBehavior: Clip.antiAlias,
-            child: SizedBox(
-              height: MediaQuery.of(ctx).size.height * 0.90,
-              child: SafeArea(
-                bottom: false,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
+          return Scaffold(
+            backgroundColor: AppTheme.cardSurface(ctx),
+            body: SafeArea(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                     // Header: Back arrow + centered "Choose Location"
                     Padding(
                       padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
@@ -1465,9 +1456,9 @@ class _FoodsViewState extends State<FoodsView> {
                   ],
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
 
@@ -3332,40 +3323,13 @@ class _FoodsViewState extends State<FoodsView> {
     final surface = AppTheme.cardSurface(context);
     final isDark = AppTheme.isDark(context);
 
-    return GestureDetector(
-      onTap: () => setState(() => _showCheckoutModal = false),
-      child: Container(
-        color: Colors.black54,
-        alignment: Alignment.bottomCenter,
-        padding: EdgeInsets.fromLTRB(
-            10, 24, 10, widget.onModalVisibilityChanged != null ? 16 : 88),
-        child: GestureDetector(
-          onTap: () {},
-          child: Container(
-            constraints: BoxConstraints(
-              maxWidth: 480,
-              maxHeight: (MediaQuery.sizeOf(context).height - 120).clamp(280.0, 640.0),
-            ),
-            decoration: BoxDecoration(
-              color: surface,
-              borderRadius: BorderRadius.circular(26),
-              border: Border.all(
-                color: isDark ? Colors.white.withValues(alpha: 0.14) : AppTheme.slate200,
-              ),
-              boxShadow: const [
-                BoxShadow(
-                  color: Colors.black38,
-                  blurRadius: 24,
-                  offset: Offset(0, -4),
-                ),
-              ],
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(26),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+    return Positioned.fill(
+      child: Material(
+        color: surface,
+        child: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
                   // FIXED HEADER
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 14, 12, 10),
@@ -3407,7 +3371,7 @@ class _FoodsViewState extends State<FoodsView> {
                   Divider(height: 1, color: AppTheme.subtleBorder(context)),
 
                   // SCROLLABLE ORDER DETAILS, ADDRESS & PAYMENT OPTIONS
-                  Flexible(
+                  Expanded(
                     child: PrimaryScrollController.none(
                       child: Scrollbar(
                         controller: _checkoutScrollController,
@@ -3862,8 +3826,6 @@ class _FoodsViewState extends State<FoodsView> {
           ],
         ),
       ),
-    ),
-    ),
     ),
     );
   }

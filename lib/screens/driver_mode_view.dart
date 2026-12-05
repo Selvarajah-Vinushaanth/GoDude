@@ -754,92 +754,6 @@ class _DriverModeViewState extends State<DriverModeView> {
     }
   }
 
-  Future<void> _toggleOnline(bool value) async {
-    final driverProfile = widget.profile.driverProfile;
-    if (value && driverProfile != null && !driverProfile.isApprovedForWork) {
-      setState(() {
-        _isOnline = false;
-        _statusMessage = 'Your driver & vehicle account is pending GoDude Admin approval. You can go online once approved.';
-      });
-      return;
-    }
-    setState(() {
-      _isBusy = true;
-      _statusMessage = null;
-    });
-    try {
-      final res = await widget.locationService.getCurrentFixDetailed();
-      final fix = res.isOk ? res.fix : null;
-
-      if (value && fix == null) {
-        if (mounted) {
-          setState(() {
-            _gpsIssue = res.status;
-            _gpsErrorMessage =
-                res.errorMessage ??
-                'Enable device GPS and grant location permission to go online.';
-            _statusMessage = _gpsErrorMessage;
-          });
-        }
-        return;
-      }
-
-      await widget.apiClient.setDriverAvailability(
-        isOnline: value,
-        lat: fix?.lat,
-        lng: fix?.lng,
-        accuracyM: fix?.accuracyM,
-      );
-
-      if (value && fix != null) {
-        setState(() {
-          _gpsIssue = null;
-          _gpsErrorMessage = null;
-          _lastFix = fix;
-        });
-        try {
-          final geo = await widget.apiClient.reverseGeocode(fix.lat, fix.lng);
-          if (mounted) setState(() => _operatingCity = geo.city);
-        } catch (_) {}
-        await _startLiveGpsStream();
-        await _refreshDriverRequests();
-      } else {
-        await widget.locationService.stopLiveStream();
-      }
-
-      if (mounted) {
-        setState(() {
-          _isOnline = value;
-          if (value) {
-            _driverSubTab = 'dashboard';
-            _onlineSheetExpanded = false;
-            _onlineSummaryMode = false;
-            _showTopEarningsCard = false;
-          } else {
-            _onlineSummaryMode = false;
-          }
-          _statusMessage = value
-              ? 'You are ONLINE and broadcasting live GPS${_operatingCity != null ? ' ($_operatingCity)' : ''}.'
-              : 'You are OFFLINE.';
-        });
-        widget.onOnlineStateChanged?.call(value);
-        _syncFullScreenCallback();
-      }
-      unawaited(_refreshDriverWallet());
-      unawaited(_refreshDemandHeatmap());
-      widget.onProfileUpdated();
-    } catch (e) {
-      if (mounted) {
-        setState(
-          () => _statusMessage = e.toString().replaceFirst('Exception: ', ''),
-        );
-        unawaited(_refreshDrivingTime());
-      }
-    } finally {
-      if (mounted) setState(() => _isBusy = false);
-    }
-  }
-
   Future<void> _refreshDriverRequests() async {
     if (widget.profile.driverProfile == null) return;
     try {
@@ -882,40 +796,6 @@ class _DriverModeViewState extends State<DriverModeView> {
       }
       _syncWaitTimerTicker();
     } catch (_) {}
-  }
-
-  Future<void> _acceptOffer(String bookingId) async {
-    setState(() => _isBusy = true);
-    try {
-      final trip = await widget.apiClient.acceptRide(bookingId);
-      widget.socketService.subscribeToBooking(trip.id);
-      setState(() {
-        _activeTrip = trip;
-        _pendingOffers.removeWhere((o) => o['id'] == bookingId);
-        _statusMessage =
-            'Accepted ${trip.serviceType} $bookingId! Head to pickup.';
-      });
-      unawaited(_sendPeriodicGpsHeartbeat());
-    } catch (e) {
-      setState(() => _statusMessage = e.toString());
-    } finally {
-      if (mounted) setState(() => _isBusy = false);
-    }
-  }
-
-  Future<void> _rejectOffer(String bookingId) async {
-    setState(() => _isBusy = true);
-    try {
-      await widget.apiClient.rejectRide(bookingId);
-      setState(() {
-        _pendingOffers.removeWhere((o) => o['id'] == bookingId);
-        _statusMessage = 'Declined request $bookingId.';
-      });
-    } catch (e) {
-      setState(() => _statusMessage = e.toString());
-    } finally {
-      if (mounted) setState(() => _isBusy = false);
-    }
   }
 
   Future<void> _cancelAssignedTrip() async {
@@ -3162,7 +3042,7 @@ class _DriverModeViewState extends State<DriverModeView> {
                     ),
                   ),
                 ] else ...[
-                  // Uber-Driver-inspired Map-First Dashboard + Cash Wallet & Online Toggle
+                  // Uber-Driver-inspired Map-First Dashboard
                   GlassCard(
                     padding: const EdgeInsets.all(14),
                     borderRadius: 22,
@@ -3215,154 +3095,145 @@ class _DriverModeViewState extends State<DriverModeView> {
                                 },
                               ),
                             ),
-                            Switch(
-                              value:
-                                  _isOnline &&
-                                  (widget
-                                          .profile
-                                          .driverProfile
-                                          ?.isApprovedForWork ??
-                                      false),
-                              activeThumbColor: AppTheme.foodGreen,
-                              onChanged:
-                                  (_isBusy ||
-                                      !(widget
-                                              .profile
-                                              .driverProfile
-                                              ?.isApprovedForWork ??
-                                          false))
-                                  ? null
-                                  : _toggleOnline,
-                            ),
                           ],
                         ),
                         const SizedBox(height: 10),
                         // Live Map Canvas (Uber Driver Dashboard style)
-                        Builder(builder: (ctx) {
-                          final fallbackLoc = widget.locations.isNotEmpty
-                              ? widget.locations.first
-                              : const SriLankaLocation(
-                                  id: 'driver-default',
-                                  name: 'Colombo City Center',
-                                  area: 'Colombo',
-                                  city: 'Colombo',
-                                  address: 'Colombo, Sri Lanka',
-                                  lat: 6.9271,
-                                  lng: 79.8612,
-                                );
-                          final driverLoc = _lastFix != null && _gpsIssue == null
-                              ? SriLankaLocation(
-                                  id: 'driver-live',
-                                  name: _operatingCity ?? 'Live GPS Position',
-                                  area: _operatingCity ?? 'Sri Lanka',
-                                  city: _operatingCity ?? 'Colombo',
-                                  address:
-                                      'GPS: ${_lastFix!.lat.toStringAsFixed(4)}, ${_lastFix!.lng.toStringAsFixed(4)}',
-                                  lat: _lastFix!.lat,
-                                  lng: _lastFix!.lng,
-                                )
-                              : fallbackLoc;
-                          final mapOrigin = _activeTrip?.pickupLat != null &&
-                                  _activeTrip?.pickupLng != null
-                              ? SriLankaLocation(
-                                  id: 'trip-pickup',
-                                  name: _activeTrip!.pickupAddress,
-                                  area: _operatingCity ?? 'Pickup',
-                                  city: _operatingCity ?? 'Sri Lanka',
-                                  address: _activeTrip!.pickupAddress,
-                                  lat: _activeTrip!.pickupLat!,
-                                  lng: _activeTrip!.pickupLng!,
-                                )
-                              : driverLoc;
-                          final mapDest = _activeTrip?.destLat != null &&
-                                  _activeTrip?.destLng != null
-                              ? SriLankaLocation(
-                                  id: 'trip-dest',
-                                  name: _activeTrip!.destinationAddress,
-                                  area: 'Drop-off',
-                                  city: _operatingCity ?? 'Sri Lanka',
-                                  address: _activeTrip!.destinationAddress,
-                                  lat: _activeTrip!.destLat!,
-                                  lng: _activeTrip!.destLng!,
-                                )
-                              : null;
-                          return ClipRRect(
-                            borderRadius: BorderRadius.circular(18),
-                            child: Stack(
-                              children: [
-                                LiveRouteMap(
-                                  height: 215,
-                                  showOverlays: false,
-                                  origin: mapOrigin,
-                                  destination: mapDest,
-                                  demandZones: _demandZones,
-                                  focusPosition: _focusMapPosition,
-                                  focusSignal: _focusMapSignal,
-                                  liveDriverPosition: _lastFix != null
-                                      ? LatLngCoord(
-                                          lat: _lastFix!.lat,
-                                          lng: _lastFix!.lng,
-                                        )
-                                      : null,
-                                  isTripActive: _activeTrip != null,
-                                  vehicleType: _vehicleType,
-                                  distanceKm: _activeTrip?.distanceKm ?? 0,
-                                  etaMins: _activeTrip?.etaMins ?? 0,
-                                  isFlexibleMode: _activeTrip == null,
-                                ),
-                                Positioned(
-                                  top: 10,
-                                  left: 10,
-                                  child: Material(
-                                    color: AppTheme.cardSurface(context),
-                                    elevation: 4,
-                                    shape: const CircleBorder(),
-                                    child: InkWell(
-                                      customBorder: const CircleBorder(),
-                                      onTap: () {
-                                        if (isOnlineEffective) {
-                                          _returnToDrivingMap();
-                                        } else {
-                                          setState(() =>
-                                              _driverSubTab = 'earnings_trends');
-                                          unawaited(_refreshDemandHeatmap());
-                                        }
-                                      },
-                                      child: SizedBox(
-                                        width: 38,
-                                        height: 38,
-                                        child: Icon(
-                                          Icons.open_in_full_rounded,
-                                          size: 18,
-                                          color: AppTheme.primaryText(context),
+                        Builder(
+                          builder: (ctx) {
+                            final fallbackLoc = widget.locations.isNotEmpty
+                                ? widget.locations.first
+                                : const SriLankaLocation(
+                                    id: 'driver-default',
+                                    name: 'Colombo City Center',
+                                    area: 'Colombo',
+                                    city: 'Colombo',
+                                    address: 'Colombo, Sri Lanka',
+                                    lat: 6.9271,
+                                    lng: 79.8612,
+                                  );
+                            final driverLoc =
+                                _lastFix != null && _gpsIssue == null
+                                ? SriLankaLocation(
+                                    id: 'driver-live',
+                                    name: _operatingCity ?? 'Live GPS Position',
+                                    area: _operatingCity ?? 'Sri Lanka',
+                                    city: _operatingCity ?? 'Colombo',
+                                    address:
+                                        'GPS: ${_lastFix!.lat.toStringAsFixed(4)}, ${_lastFix!.lng.toStringAsFixed(4)}',
+                                    lat: _lastFix!.lat,
+                                    lng: _lastFix!.lng,
+                                  )
+                                : fallbackLoc;
+                            final mapOrigin =
+                                _activeTrip?.pickupLat != null &&
+                                    _activeTrip?.pickupLng != null
+                                ? SriLankaLocation(
+                                    id: 'trip-pickup',
+                                    name: _activeTrip!.pickupAddress,
+                                    area: _operatingCity ?? 'Pickup',
+                                    city: _operatingCity ?? 'Sri Lanka',
+                                    address: _activeTrip!.pickupAddress,
+                                    lat: _activeTrip!.pickupLat!,
+                                    lng: _activeTrip!.pickupLng!,
+                                  )
+                                : driverLoc;
+                            final mapDest =
+                                _activeTrip?.destLat != null &&
+                                    _activeTrip?.destLng != null
+                                ? SriLankaLocation(
+                                    id: 'trip-dest',
+                                    name: _activeTrip!.destinationAddress,
+                                    area: 'Drop-off',
+                                    city: _operatingCity ?? 'Sri Lanka',
+                                    address: _activeTrip!.destinationAddress,
+                                    lat: _activeTrip!.destLat!,
+                                    lng: _activeTrip!.destLng!,
+                                  )
+                                : null;
+                            return ClipRRect(
+                              borderRadius: BorderRadius.circular(18),
+                              child: Stack(
+                                children: [
+                                  LiveRouteMap(
+                                    height: 215,
+                                    showOverlays: false,
+                                    origin: mapOrigin,
+                                    destination: mapDest,
+                                    demandZones: _demandZones,
+                                    focusPosition: _focusMapPosition,
+                                    focusSignal: _focusMapSignal,
+                                    liveDriverPosition: _lastFix != null
+                                        ? LatLngCoord(
+                                            lat: _lastFix!.lat,
+                                            lng: _lastFix!.lng,
+                                          )
+                                        : null,
+                                    isTripActive: _activeTrip != null,
+                                    vehicleType: _vehicleType,
+                                    distanceKm: _activeTrip?.distanceKm ?? 0,
+                                    etaMins: _activeTrip?.etaMins ?? 0,
+                                    isFlexibleMode: _activeTrip == null,
+                                  ),
+                                  Positioned(
+                                    top: 10,
+                                    left: 10,
+                                    child: Material(
+                                      color: AppTheme.cardSurface(context),
+                                      elevation: 4,
+                                      shape: const CircleBorder(),
+                                      child: InkWell(
+                                        customBorder: const CircleBorder(),
+                                        onTap: () {
+                                          if (isOnlineEffective) {
+                                            _returnToDrivingMap();
+                                          } else {
+                                            setState(
+                                              () => _driverSubTab =
+                                                  'earnings_trends',
+                                            );
+                                            unawaited(_refreshDemandHeatmap());
+                                          }
+                                        },
+                                        child: SizedBox(
+                                          width: 38,
+                                          height: 38,
+                                          child: Icon(
+                                            Icons.open_in_full_rounded,
+                                            size: 18,
+                                            color: AppTheme.primaryText(
+                                              context,
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
-                                ),
-                                Positioned(
-                                  top: 10,
-                                  right: 10,
-                                  child: Material(
-                                    color: AppTheme.cardSurface(context),
-                                    elevation: 4,
-                                    shape: const CircleBorder(),
-                                    child: InkWell(
-                                      customBorder: const CircleBorder(),
-                                      onTap: _openSearchPlaces,
-                                      child: SizedBox(
-                                        width: 38,
-                                        height: 38,
-                                        child: Icon(
-                                          Icons.search_rounded,
-                                          size: 20,
-                                          color: AppTheme.primaryText(context),
+                                  Positioned(
+                                    top: 10,
+                                    right: 10,
+                                    child: Material(
+                                      color: AppTheme.cardSurface(context),
+                                      elevation: 4,
+                                      shape: const CircleBorder(),
+                                      child: InkWell(
+                                        customBorder: const CircleBorder(),
+                                        onTap: _openSearchPlaces,
+                                        child: SizedBox(
+                                          width: 38,
+                                          height: 38,
+                                          child: Icon(
+                                            Icons.search_rounded,
+                                            size: 20,
+                                            color: AppTheme.primaryText(
+                                              context,
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                ],
                               ),
                             );
                           },
@@ -3373,10 +3244,6 @@ class _DriverModeViewState extends State<DriverModeView> {
                             final drv = widget.profile.driverProfile!;
                             final blockedByDrivingRest =
                                 !_isOnline && _isDrivingCooldownActive;
-                            final canToggle =
-                                !_isBusy &&
-                                drv.isApprovedForWork &&
-                                !blockedByDrivingRest;
                             return Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
@@ -3459,40 +3326,6 @@ class _DriverModeViewState extends State<DriverModeView> {
                                       ],
                                     ),
                                   ),
-                                ElevatedButton.icon(
-                                  onPressed: canToggle
-                                      ? () => _toggleOnline(!_isOnline)
-                                      : null,
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor:
-                                        _isOnline && drv.isApprovedForWork
-                                        ? const Color(0xFFDC2626)
-                                        : AppTheme.primaryBlue,
-                                    foregroundColor: Colors.white,
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 14,
-                                    ),
-                                    shape: const StadiumBorder(),
-                                  ),
-                                  icon: _isOnline && drv.isApprovedForWork
-                                      ? const Icon(
-                                          Icons.power_settings_new_rounded,
-                                          size: 18,
-                                        )
-                                      : const _SteeringWheelIcon(
-                                          size: 18,
-                                          color: Colors.white,
-                                        ),
-                                  label: Text(
-                                    _isOnline && drv.isApprovedForWork
-                                        ? 'Go Offline'
-                                        : 'Go Online',
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w900,
-                                    ),
-                                  ),
-                                ),
                               ],
                             );
                           },
@@ -3547,77 +3380,6 @@ class _DriverModeViewState extends State<DriverModeView> {
                           ),
                         ),
                         const SizedBox(height: 10),
-                        // Net Wallet Balance & Today's Earnings Strip (Screenshot 4 integration)
-                        InkWell(
-                          onTap: () {
-                            setState(() => _driverSubTab = 'earnings');
-                            unawaited(_refreshDriverWallet());
-                          },
-                          borderRadius: BorderRadius.circular(14),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
-                            ),
-                            decoration: BoxDecoration(
-                              color: _netBalanceLKR < 0
-                                  ? const Color(0xFFFEF2F2)
-                                  : AppTheme.softSurface(context),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: _netBalanceLKR < 0
-                                    ? const Color(0xFFFCA5A5)
-                                    : AppTheme.subtleBorder(context),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.account_balance_wallet_rounded,
-                                  size: 18,
-                                  color: _netBalanceLKR < 0
-                                      ? const Color(0xFFDC2626)
-                                      : AppTheme.primaryBlue,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'Wallet: ${_formatSignedCurrency(_netBalanceLKR)} · Today: LKR ${formatLKR(_todayEarningsLKR)}',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w800,
-                                          color: _netBalanceLKR < 0
-                                              ? const Color(0xFF991B1B)
-                                              : AppTheme.primaryText(context),
-                                        ),
-                                      ),
-                                      if (_netBalanceLKR < 0)
-                                        const Text(
-                                          'Negative from recent cash trips · Tap for ledger',
-                                          style: TextStyle(
-                                            fontSize: 10.5,
-                                            fontWeight: FontWeight.w600,
-                                            color: Color(0xFFDC2626),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                                const Icon(
-                                  Icons.chevron_right_rounded,
-                                  size: 18,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
                         InkWell(
                           onTap: () =>
                               setState(() => _driverSubTab = 'profile'),
@@ -3862,9 +3624,6 @@ class _DriverModeViewState extends State<DriverModeView> {
                     _buildActiveTripCard(context),
                     const SizedBox(height: 16),
                   ],
-
-                  // Incoming Ride Requests
-                  _buildPendingOffersSection(context),
                 ],
               ],
             ),
@@ -4390,7 +4149,7 @@ class _DriverModeViewState extends State<DriverModeView> {
                                       if (!_onlineSheetExpanded &&
                                           !hasUrgentWork)
                                         Text(
-                                          'Swipe up for Trip Planner & Go Offline',
+                                          'Swipe up for Trip Planner',
                                           textAlign: TextAlign.center,
                                           style: TextStyle(
                                             fontSize: 11,
@@ -4426,12 +4185,6 @@ class _DriverModeViewState extends State<DriverModeView> {
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
                         child: _buildActiveTripCard(ctx),
-                      ),
-
-                    if (_pendingOffers.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                        child: _buildPendingOffersSection(ctx),
                       ),
 
                     // "Later Today" Trip Planner section (matching video 12s!)
@@ -4529,7 +4282,7 @@ class _DriverModeViewState extends State<DriverModeView> {
                     const Divider(height: 1),
                     const SizedBox(height: 18),
 
-                    // Bottom Action Dock: Preferences | Large Circular Red GO OFFLINE Button | Search Places
+                    // Bottom Action Dock: Preferences | Search Places
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 28),
                       child: Row(
@@ -4544,67 +4297,6 @@ class _DriverModeViewState extends State<DriverModeView> {
                               Icons.tune_rounded,
                               size: 28,
                               color: AppTheme.primaryText(ctx),
-                            ),
-                          ),
-                          Semantics(
-                            button: true,
-                            label: 'Go Offline',
-                            child: InkWell(
-                              onTap: _isBusy
-                                  ? null
-                                  : () => _toggleOnline(false),
-                              borderRadius: BorderRadius.circular(56),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 78,
-                                    height: 78,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: _isBusy
-                                          ? const Color(0xFFD1D5DB)
-                                          : const Color(0xFFDC2626),
-                                      boxShadow: const [
-                                        BoxShadow(
-                                          color: Color(0x33DC2626),
-                                          blurRadius: 12,
-                                          offset: Offset(0, 4),
-                                        ),
-                                      ],
-                                    ),
-                                    padding: const EdgeInsets.all(6),
-                                    child: Container(
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                          color: Colors.white.withValues(
-                                            alpha: 0.78,
-                                          ),
-                                          width: 2.2,
-                                        ),
-                                      ),
-                                      child: const Center(
-                                        child: Icon(
-                                          Icons.pan_tool_rounded,
-                                          color: Colors.white,
-                                          size: 32,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    'GO OFFLINE',
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: 0.8,
-                                      color: AppTheme.secondaryText(ctx),
-                                    ),
-                                  ),
-                                ],
-                              ),
                             ),
                           ),
                           IconButton(
@@ -5565,191 +5257,6 @@ class _DriverModeViewState extends State<DriverModeView> {
           ],
         ],
       ),
-    );
-  }
-
-  Widget _buildPendingOffersSection(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Expanded(
-              child: Text(
-                'Incoming Ride Requests',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900),
-              ),
-            ),
-            TextButton.icon(
-              onPressed: _refreshDriverRequests,
-              icon: const Icon(Icons.refresh, size: 16),
-              label: const Text('Refresh'),
-            ),
-          ],
-        ),
-        if (_pendingOffers.isEmpty)
-          GlassCard(
-            padding: const EdgeInsets.all(20),
-            borderRadius: 18,
-            child: Text(
-              _isOnline
-                  ? 'Listening for nearby passenger, parcel & food delivery requests...'
-                  : 'Go ONLINE above to receive ride requests.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12,
-                color: AppTheme.mutedText(context),
-              ),
-            ),
-          )
-        else
-          ..._pendingOffers.map((o) {
-            final id = o['id'] as String;
-            final svc = (o['serviceType'] as String? ?? 'Ride').trim();
-            final svcColor = svc == 'Food Delivery'
-                ? AppTheme.foodGreen
-                : svc == 'Parcel Delivery'
-                ? AppTheme.savingsOrange
-                : AppTheme.primaryBlue;
-            final distKm = (o['distanceToPickupKm'] as num?)?.toDouble();
-            final expiresRaw = o['expiresAt'] as String?;
-            DateTime? expiresDt;
-            if (expiresRaw != null) {
-              expiresDt = DateTime.tryParse(expiresRaw);
-            }
-            final remainingSec = expiresDt
-                ?.difference(DateTime.now())
-                .inSeconds
-                .clamp(0, 999);
-            return GlassCard(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(14),
-              borderRadius: 20,
-              borderColor: svcColor.withValues(alpha: 0.55),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                '${o['serviceType']} · $id',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                            ),
-                            if (o['tripType'] == 'return') ...[
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppTheme.primaryBlue.withValues(
-                                    alpha: 0.14,
-                                  ),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: const Text(
-                                  '⇄ Return Trip',
-                                  style: TextStyle(
-                                    fontSize: 9.5,
-                                    fontWeight: FontWeight.w900,
-                                    color: AppTheme.primaryBlue,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      if (distKm != null || remainingSec != null)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFDBEAFE),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            [
-                              if (distKm != null)
-                                '${distKm.toStringAsFixed(1)} km',
-                              if (remainingSec != null) '${remainingSec}s',
-                            ].join(' · '),
-                            style: const TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF1D4ED8),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  Text(
-                    '${o['pickupAddress']} → ${o['destinationAddress']}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: AppTheme.secondaryText(context),
-                    ),
-                  ),
-                  if (o['tripType'] == 'return') ...[
-                    const SizedBox(height: 3),
-                    Text(
-                      'Return: ${o['returnPickupAddress'] ?? o['destinationAddress']} → ${o['returnDestinationAddress'] ?? o['pickupAddress']} (${o['outboundDistanceKm'] ?? o['distanceKm']} km + ${o['returnDistanceKm'] ?? 0} km)',
-                      style: const TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.primaryBlue,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        flex: 2,
-                        child: ElevatedButton(
-                          onPressed: _isBusy ? null : () => _acceptOffer(id),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.foodGreen,
-                            foregroundColor: Colors.white,
-                          ),
-                          child: Text(
-                            'Accept (LKR ${formatLKR((o['totalPaidLKR'] as num?) ?? (o['estimatedFareLKR'] as num?) ?? 0)})',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: _isBusy ? null : () => _rejectOffer(id),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.red,
-                            side: const BorderSide(color: Colors.red),
-                          ),
-                          child: const Text('Decline'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            );
-          }),
-      ],
     );
   }
 }

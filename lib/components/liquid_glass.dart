@@ -31,7 +31,8 @@ class LiquidRimPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     final rect = Offset.zero & size;
-    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
+    final safeRadius = radius.isFinite && radius > 0 ? radius : 0.0;
+    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(safeRadius));
 
     canvas.save();
     canvas.clipRRect(rrect);

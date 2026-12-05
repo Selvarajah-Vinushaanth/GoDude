@@ -910,7 +910,7 @@ class _PartnerRootShellState extends State<PartnerRootShell>
     final foundIdx = tabs.indexOf(_activeTab);
     final currentIndex = foundIdx >= 0 ? foundIdx : 0;
 
-    return GlassFloatingNavBar(
+    return FullWidthLiquidGlassNavBar(
       currentIndex: currentIndex,
       onTap: (idx) {
         final target = tabs[idx];

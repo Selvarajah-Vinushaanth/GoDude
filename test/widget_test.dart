@@ -850,7 +850,7 @@ void main() {
       expect(find.text('Discover'), findsOneWidget);
       expect(
         find.descendant(
-          of: find.byType(GlassFloatingNavBar),
+          of: find.byType(FullWidthLiquidGlassNavBar),
           matching: find.text('Earnings'),
         ),
         findsOneWidget,
@@ -868,7 +868,7 @@ void main() {
       // Tapping Driver Earnings tab opens dedicated Earnings & Wallet view
       await tester.tap(
         find.descendant(
-          of: find.byType(GlassFloatingNavBar),
+          of: find.byType(FullWidthLiquidGlassNavBar),
           matching: find.text('Earnings'),
         ),
       );
@@ -1648,7 +1648,7 @@ void main() {
       await tester.pumpWidget(GoDudeApp(apiClient: client));
       await tester.pumpAndSettle();
 
-      expect(find.byType(GlassFloatingNavBar), findsOneWidget);
+      expect(find.byType(FullWidthLiquidGlassNavBar), findsOneWidget);
       expect(find.byType(GlassHeroHeader), findsOneWidget);
 
       await tester.tap(find.text('Profile'));
@@ -1816,7 +1816,7 @@ void main() {
                   left: 0,
                   right: 0,
                   bottom: 0,
-                  child: GlassFloatingNavBar(
+                  child: FullWidthLiquidGlassNavBar(
                     currentIndex: 0,
                     onTap: (_) {},
                     items: const [
@@ -1850,7 +1850,7 @@ void main() {
       final addButtonRect = tester.getRect(
         find.text('Add to Cart · LKR 1,450'),
       );
-      final navBarRect = tester.getRect(find.byType(GlassFloatingNavBar));
+      final navBarRect = tester.getRect(find.byType(FullWidthLiquidGlassNavBar));
       expect(addButtonRect.bottom, lessThan(navBarRect.top));
 
       // Scroll inside the customization modal to reach Special Kitchen Instructions
@@ -3143,7 +3143,7 @@ void main() {
 
       await tester.pumpWidget(GoDudeApp(apiClient: api, locationService: loc));
       await tester.pumpAndSettle();
-      expect(find.byType(GlassFloatingNavBar), findsOneWidget);
+      expect(find.byType(FullWidthLiquidGlassNavBar), findsOneWidget);
 
       // 1. Ride Booking inside full GoDudeApp shell follows Step 1 -> Step 2 -> Step 3 -> Confirm Screen
       await tester.tap(find.text('Ride\nBooking').first);
@@ -3160,7 +3160,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byType(GlassFloatingNavBar), findsNothing);
+      expect(find.byType(FullWidthLiquidGlassNavBar), findsNothing);
       expect(
         find.byKey(const ValueKey('confirm_booking_submit_btn')),
         findsOneWidget,
@@ -3185,7 +3185,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Back to Home'));
       await tester.pumpAndSettle();
-      expect(find.byType(GlassFloatingNavBar), findsOneWidget);
+      expect(find.byType(FullWidthLiquidGlassNavBar), findsOneWidget);
 
       // 2. Parcel Delivery inside full GoDudeApp shell
       await tester.tap(find.text('Pick &\nDrop').first);
@@ -3215,7 +3215,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byType(GlassFloatingNavBar), findsNothing);
+      expect(find.byType(FullWidthLiquidGlassNavBar), findsNothing);
       await tester.tap(
         find.byKey(const ValueKey('confirm_booking_submit_btn')),
       );
@@ -3225,10 +3225,10 @@ void main() {
       // Close receipt & return Home
       await tester.tap(find.byIcon(Icons.close).last);
       await tester.pumpAndSettle();
-      expect(find.byType(GlassFloatingNavBar), findsOneWidget);
+      expect(find.byType(FullWidthLiquidGlassNavBar), findsOneWidget);
       await tester.tap(
         find.descendant(
-          of: find.byType(GlassFloatingNavBar),
+          of: find.byType(FullWidthLiquidGlassNavBar),
           matching: find.text('Home'),
         ),
       );
@@ -3250,11 +3250,11 @@ void main() {
       await tester.pumpAndSettle();
 
       // Even Checkout modal suppresses bottom bar so Review & Pay is unobstructed
-      expect(find.byType(GlassFloatingNavBar), findsNothing);
+      expect(find.byType(FullWidthLiquidGlassNavBar), findsNothing);
       await tester.tap(find.byKey(const ValueKey('food_checkout_review_btn')));
       await tester.pumpAndSettle();
 
-      expect(find.byType(GlassFloatingNavBar), findsNothing);
+      expect(find.byType(FullWidthLiquidGlassNavBar), findsNothing);
       expect(
         find.byKey(const ValueKey('confirm_booking_submit_btn')),
         findsOneWidget,

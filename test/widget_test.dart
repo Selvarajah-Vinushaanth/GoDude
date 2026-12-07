@@ -2013,7 +2013,7 @@ void main() {
   );
 
   testWidgets(
-    'DriverModeView separates simplified Dashboard (Online/Offline toggle) from Driver Profile (Vehicle & Licence)',
+    'DriverModeView hides home controls and separates Dashboard from Driver Profile',
     (WidgetTester tester) async {
       final driverProfile = CustomerProfile(
         id: 'usr-drv-1',
@@ -2061,9 +2061,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Main Dashboard shows prominent Online/Offline control without vehicle/licence form inputs
+      // The home dashboard shows online controls and hides request/wallet cards.
       expect(find.text("You're offline"), findsOneWidget);
       expect(find.text('Go Online'), findsOneWidget);
+      expect(find.byType(Switch), findsNothing);
+      expect(find.text('Incoming Ride Requests'), findsNothing);
+      expect(find.textContaining('Wallet:'), findsNothing);
       expect(find.text('Vehicle Information & Driving Licence'), findsNothing);
 
       // Switch to Driver Profile tab to view personal details, verification documents & vehicle/licence form
@@ -2777,11 +2780,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Dashboard shows negative Cash balance summary & Go Online CTA
+      // The wallet balance remains available in Earnings, not on the dashboard.
       expect(find.text("You're offline"), findsOneWidget);
       expect(find.text('Ready to go?'), findsOneWidget);
       expect(find.text('Go Online'), findsOneWidget);
-      expect(find.textContaining('-LKR 93.00'), findsWidgets);
+      expect(find.textContaining('Wallet:'), findsNothing);
+      expect(find.textContaining('-LKR 93.00'), findsNothing);
 
       // Open Hamburger Menu and verify Earnings shows weekly total (LKR 930.00) while Wallet shows net balance (-LKR 93.00)
       await tester.tap(find.byIcon(Icons.menu_rounded));
@@ -4133,6 +4137,7 @@ void _registerDriverFullScreenAndDropOffTests() {
       expect(fullScreenStates.last, isTrue);
       expect(find.text('TODAY'), findsOneWidget);
       expect(find.text("You're online"), findsOneWidget);
+      expect(find.text('Incoming Ride Requests'), findsNothing);
       expect(find.textContaining('0% commission'), findsNothing);
 
       // Tap Safety Shield to verify Safety Toolkit modal
@@ -4144,7 +4149,7 @@ void _registerDriverFullScreenAndDropOffTests() {
       await tester.tap(find.byIcon(Icons.close_rounded));
       await tester.pumpAndSettle();
 
-      // Tap expand list icon to slide up the Trip Planner panel & reveal Driving Time + GO OFFLINE
+      // Expand the Trip Planner panel without the removed circular GO OFFLINE dock button.
       await tester.tap(find.byIcon(Icons.format_list_bulleted_rounded));
       await tester.pumpAndSettle();
 
@@ -4152,7 +4157,9 @@ void _registerDriverFullScreenAndDropOffTests() {
       expect(find.text('See Earnings Trends'), findsOneWidget);
       expect(find.text('See driving time'), findsOneWidget);
       expect(find.text('Waybill'), findsOneWidget);
-      expect(find.text('GO OFFLINE'), findsOneWidget);
+      expect(find.text('GO OFFLINE'), findsNothing);
+      expect(find.text('Incoming Ride Requests'), findsNothing);
+      expect(find.textContaining('Wallet:'), findsNothing);
       expect(find.textContaining('0% commission'), findsNothing);
 
       // Tap See Earnings Trends inside Trip Planner -> enters full-screen Trends sheet & hides bottom nav
@@ -4193,18 +4200,12 @@ void _registerDriverFullScreenAndDropOffTests() {
       expect(find.text('Maximum Driving Time'), findsOneWidget);
       expect(find.text('6 Hours Offline'), findsOneWidget);
 
-      // Return to full-screen online map & tap GO OFFLINE button
+      // Return to full-screen online map, open Home Overview & tap Go Offline button
       await tester.tap(find.byIcon(Icons.arrow_back_rounded));
       await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.format_list_bulleted_rounded));
+      await tester.tap(find.byIcon(Icons.home_outlined));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.text('GO OFFLINE'),
-        120,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('GO OFFLINE'));
+      await tester.tap(find.text('Go Offline'));
       await tester.pumpAndSettle();
 
       expect(fullScreenStates.last, isFalse);

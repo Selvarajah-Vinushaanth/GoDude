@@ -861,7 +861,7 @@ merchantRouter.post('/orders/:bookingId/status', async (req: AuthenticatedReques
     });
 
     for (const dId of result.releasedDriverIds ?? []) {
-      await syncDriverPoolSnapshot(dId).catch(() => {});
+      await syncDriverPoolSnapshot(dId).catch(() => { });
     }
 
     const row = result.row;

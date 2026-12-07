@@ -1042,6 +1042,12 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
     double? deliveryLng,
     String? promoCode,
     String? idempotencyKey,
+    String? fulfillmentType,
+    String? deliveryOption,
+    String? driverInstructions,
+    String? alternativeContact,
+    String? treatForFriendName,
+    String? treatForFriendPhone,
   }) async {
     final order = await _apiClient.placeFoodOrder(
       restaurantId: restaurantId,
@@ -1052,6 +1058,12 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
       promoCode: promoCode,
       cartItems: cartItems,
       idempotencyKey: idempotencyKey,
+      fulfillmentType: fulfillmentType ?? 'delivery',
+      deliveryOption: deliveryOption,
+      driverInstructions: driverInstructions,
+      alternativeContact: alternativeContact,
+      treatForFriendName: treatForFriendName,
+      treatForFriendPhone: treatForFriendPhone,
     );
     setState(() {
       _upsertBooking(order);
@@ -1059,9 +1071,6 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
     });
     _socketService.subscribeToBooking(order.id);
     await _refreshSavingsAndProfile();
-    _showToast(
-      'Order ${order.id} placed! +LKR ${order.savingsEarnedLKR} credited to Savings.',
-    );
     return order;
   }
 
@@ -1470,6 +1479,9 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
     final profile = _profile!;
 
     if (_activeService == ActiveServiceView.foods) {
+      final activeFood = _activeBookings
+          .where((b) => b.serviceType == 'Food Delivery')
+          .firstOrNull;
       return FoodsView(
         initialQuery: _foodSearchSeed,
         initialRestaurantId: _foodRestaurantSeed,
@@ -1481,6 +1493,11 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         currentLocation: _currentLocation,
         locations: _locations,
         isManualLocation: _hasManualHomeLocationOverride,
+        activeFoodBooking: activeFood,
+        onBookingUpdated: (updated) {
+          if (!mounted) return;
+          setState(() => _upsertBooking(updated));
+        },
         onDeliveryLocationChanged: (loc) async {
           setState(() {
             _hasManualHomeLocationOverride = true;
@@ -1510,9 +1527,13 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         onClearCart: () => setState(() => _cart.clear()),
         onApplyOffer: (off) => setState(() => _appliedOffer = off),
         onPlaceFoodOrder: _handlePlaceFoodOrder,
+        onPlaceFoodOrderExtended: _handlePlaceFoodOrder,
         onModalVisibilityChanged: (hidden) {
           if (mounted && _suppressBottomNav != hidden) {
-            setState(() => _suppressBottomNav = hidden);
+            setState(() {
+              _suppressBottomNav = hidden;
+              if (hidden) _toastMessage = null;
+            });
           }
         },
         onBackHome: () => setState(() {
@@ -1547,16 +1568,24 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         catalogRevision: _catalogRevision,
         onModalVisibilityChanged: (hidden) {
           if (mounted && _suppressBottomNav != hidden) {
-            setState(() => _suppressBottomNav = hidden);
+            setState(() {
+              _suppressBottomNav = hidden;
+              if (hidden) _toastMessage = null;
+            });
           }
         },
         onBookingCreated: (booking) {
           setState(() {
-            _suppressBottomNav = false;
             _rebookParcelSeed = null;
             _upsertBooking(booking);
           });
-          _showToast('${booking.serviceType} ${booking.id} dispatched!');
+          if (booking.serviceType != 'Ride Booking') {
+            _showToast('${booking.serviceType} ${booking.id} dispatched!');
+          }
+        },
+        onBookingUpdated: (booking) {
+          if (!mounted) return;
+          setState(() => _upsertBooking(booking));
         },
         onBackHome: () => setState(() {
           _suppressBottomNav = false;

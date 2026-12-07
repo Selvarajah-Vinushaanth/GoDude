@@ -3041,3 +3041,160 @@ export async function expireUnacceptedRestaurantOrders(params?: {
 
   return { expiredCount: timedOutRows.length };
 }
+
+export async function expandRideSearchVehicles(params: {
+  bookingId: string;
+  customerId: string;
+  vehicleTypes: string[];
+}): Promise<{
+  booking: BookingApiRecord;
+  dispatch: {
+    dispatched: boolean;
+    driverId: string | null;
+    matchedRadiusKm: number;
+    noDriverReason: string | null;
+  };
+  searchedVehicleTypes: string[];
+}> {
+  const uniqueTypes = Array.from(
+    new Set(params.vehicleTypes.map((t) => normalizeVehicleCategory(t)))
+  );
+  if (uniqueTypes.length === 0) {
+    throw new Error('Select at least one vehicle type.');
+  }
+
+  const bRes = await query<{
+    id: string;
+    customer_id: string;
+    service_type: string;
+    booking_mode: string;
+    trip_type: string | null;
+    status: string;
+    driver_id: string | null;
+    vehicle_type: string | null;
+    pickup_lat: number | null;
+    pickup_lng: number | null;
+    estimated_distance_km: string | number | null;
+    outbound_distance_km: string | number | null;
+    return_distance_km: string | number | null;
+    wait_minutes: number | null;
+    discount_lkr: number | null;
+  }>(
+    `SELECT id, customer_id, service_type, booking_mode, trip_type, status, driver_id,
+            vehicle_type, pickup_lat, pickup_lng, estimated_distance_km,
+            outbound_distance_km, return_distance_km, wait_minutes, discount_lkr
+     FROM bookings WHERE id = $1 LIMIT 1`,
+    [params.bookingId]
+  );
+  const b = bRes.rows[0];
+  if (!b) throw new Error('Booking not found.');
+  if (b.customer_id !== params.customerId) throw new Error('Forbidden.');
+  if (b.status !== 'Searching' || b.driver_id) {
+    throw new Error(`Cannot change vehicle search while status is "${b.status}".`);
+  }
+
+  // Pick the best target vehicle type: if an available driver exists in any of the
+  // selected types, prefer the nearest one; otherwise keep current if included or first selected.
+  let chosenType =
+    b.vehicle_type && uniqueTypes.includes(normalizeVehicleCategory(b.vehicle_type))
+      ? normalizeVehicleCategory(b.vehicle_type)
+      : uniqueTypes[0];
+
+  if (b.pickup_lat !== null && b.pickup_lng !== null) {
+    const nearbyAll = await findNearbyDrivers({
+      lat: Number(b.pickup_lat),
+      lng: Number(b.pickup_lng),
+      radiusKm: env.dispatchMaxRadiusKm,
+      serviceType: b.service_type,
+      limit: 20,
+      maxLocationAgeSeconds: env.driverLocationMaxAgeSeconds,
+    });
+    const bestMatch = nearbyAll.find((d) =>
+      uniqueTypes.includes(normalizeVehicleCategory(d.vehicleType))
+    );
+    if (bestMatch) {
+      chosenType = normalizeVehicleCategory(bestMatch.vehicleType);
+    }
+  }
+
+  // Expire any stale pending offers from a previous vehicle type and update booking tier/fare
+  await withTransaction(async (client) => {
+    const expiredOffers = await client.query<{ driver_id: string }>(
+      `UPDATE ride_dispatches
+       SET status = 'expired', responded_at = NOW()
+       WHERE booking_id = $1 AND status = 'offered'
+       RETURNING driver_id`,
+      [b.id]
+    );
+    if (expiredOffers.rows.length > 0) {
+      await releaseDriversToPool(
+        expiredOffers.rows.map((r) => r.driver_id),
+        client
+      );
+    }
+
+    if (chosenType !== b.vehicle_type) {
+      const vRes = await client.query<VehicleTierRow>(
+        'SELECT * FROM vehicle_types WHERE id = $1 LIMIT 1',
+        [chosenType]
+      );
+      const vehicle = vRes.rows[0];
+      if (vehicle && b.booking_mode === 'p2p') {
+        const cfgRes = await client.query<{ savings_pct?: string | number }>(
+          `SELECT savings_pct FROM ride_config WHERE id = 'default' LIMIT 1`
+        );
+        const savingsPct = Math.max(
+          0,
+          Math.min(100, Number(cfgRes.rows[0]?.savings_pct ?? 10))
+        );
+        const outKm = Number(b.outbound_distance_km ?? b.estimated_distance_km ?? 1);
+        const retKm = Number(b.return_distance_km ?? 0);
+        const isRet = b.trip_type === 'return' && retKm > 0;
+        const fare = isRet
+          ? calculateReturnTripFare(
+              vehicle,
+              outKm,
+              retKm,
+              null,
+              Number(b.wait_minutes ?? 0),
+              savingsPct
+            )
+          : calculatePointToPointFare(vehicle, outKm, false, null, savingsPct);
+        const discount = Math.min(Number(b.discount_lkr ?? 0), fare.subtotalLKR);
+        const totalPaid = Math.max(0, fare.subtotalLKR - discount);
+        const newSavings = Math.round(totalPaid * (savingsPct / 100));
+        await client.query(
+          `UPDATE bookings
+           SET vehicle_type = $2,
+               subtotal_lkr = $3,
+               total_paid_lkr = $4,
+               savings_earned_lkr = $5,
+               no_driver_reason = NULL,
+               updated_at = NOW()
+           WHERE id = $1`,
+          [b.id, chosenType, fare.subtotalLKR, totalPaid, newSavings]
+        );
+      } else {
+        await client.query(
+          `UPDATE bookings
+           SET vehicle_type = $2, no_driver_reason = NULL, updated_at = NOW()
+           WHERE id = $1`,
+          [b.id, chosenType]
+        );
+      }
+    } else {
+      await client.query(
+        `UPDATE bookings SET no_driver_reason = NULL, updated_at = NOW() WHERE id = $1`,
+        [b.id]
+      );
+    }
+  });
+
+  const dispatch = await dispatchNextDriverForBooking(b.id, {
+    excludePreviousRejections: false,
+  });
+  const booking = (await getBookingByIdForApi(b.id))!;
+  ioInstance?.to(`booking:${b.id}`).emit('booking:status:updated', booking);
+  ioInstance?.to(`user:${b.customer_id}`).emit('booking:status:updated', booking);
+  return { booking, dispatch, searchedVehicleTypes: uniqueTypes };
+}

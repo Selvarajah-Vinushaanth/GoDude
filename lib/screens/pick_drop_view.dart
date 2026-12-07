@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/gestures.dart'
     show EagerGestureRecognizer, OneSequenceGestureRecognizer;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gmap;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -22,7 +23,14 @@ import '../utils/calculations.dart';
 
 enum _RideLocationField { pickup, stop, drop }
 
-enum _RideFlowStep { mapHome, locationSearch, routeAndVehicles }
+enum _RideFlowStep {
+  mapHome,
+  locationSearch,
+  routeAndVehicles,
+  confirmPickup,
+  searchingDrivers,
+  cancelReasons,
+}
 
 class PickDropView extends StatefulWidget {
   final String initialMode; // 'p2p' | 'flexible'
@@ -42,6 +50,7 @@ class PickDropView extends StatefulWidget {
   final double parcelSavingsPct;
   final ValueChanged<bool>? onModalVisibilityChanged;
   final ValueChanged<ActivityBooking> onBookingCreated;
+  final ValueChanged<ActivityBooking>? onBookingUpdated;
   final VoidCallback onBackHome;
   final VoidCallback onGoToActivity;
 
@@ -64,6 +73,7 @@ class PickDropView extends StatefulWidget {
     this.parcelSavingsPct = 10.0,
     this.onModalVisibilityChanged,
     required this.onBookingCreated,
+    this.onBookingUpdated,
     required this.onBackHome,
     required this.onGoToActivity,
   });
@@ -96,6 +106,42 @@ class _PickDropViewState extends State<PickDropView> {
   LatLngCoord? _step1MapCenter;
   Timer? _step1GeocodeDebounce;
   bool _step1SkipNextCameraIdle = false;
+
+  // Step 4 Confirm Pickup map state
+  gmap.GoogleMapController? _confirmMapCtrl;
+  bool _confirmDraggingMap = false;
+  LatLngCoord? _confirmMapCenter;
+  Timer? _confirmGeocodeDebounce;
+  bool _confirmSkipNextCameraIdle = false;
+
+  // Step 5 Searching Nearby Drivers radar state
+  ActivityBooking? _searchingBooking;
+  int _searchingProgressIdx = 0;
+  int _searchingPulseStep = 0;
+  Timer? _searchingAnimTimer;
+  Timer? _searchingPollTimer;
+  bool _showSearchingTipCard = true;
+  int _searchingTipIdx = 0;
+  Set<VehicleTypeId> _selectedMultiVehicles = {};
+  bool _isExpandingVehicles = false;
+  bool _isRetryingDispatch = false;
+  bool _isCopyingShareLink = false;
+  String? _searchingFeedbackMsg;
+
+  // Step 6 Cancellation Reasons state
+  static const List<String> _cancelReasonOptions = [
+    'Changed my mind',
+    'Selected the wrong vehicle type',
+    'Wait time was too long',
+    'Booked by mistake',
+    'Other',
+  ];
+  String? _selectedCancelReason;
+  final TextEditingController _otherCancelReasonController =
+      TextEditingController();
+  bool _isCancellingRide = false;
+  bool _showCancelSuccessBanner = false;
+  String? _cancelErrorMsg;
 
   // Step 3 Note, Promo, Friend & Savings Banner UI state
   final TextEditingController _rideNoteController = TextEditingController();
@@ -239,6 +285,9 @@ class _PickDropViewState extends State<PickDropView> {
     unawaited(_pickupStreamSub?.cancel());
     _inlineSearchDebounce?.cancel();
     _step1GeocodeDebounce?.cancel();
+    _confirmGeocodeDebounce?.cancel();
+    _stopSearchingTimers();
+    _otherCancelReasonController.dispose();
     _pickupFieldController.dispose();
     _stopFieldController.dispose();
     _dropFieldController.dispose();
@@ -259,6 +308,26 @@ class _PickDropViewState extends State<PickDropView> {
   @override
   void didUpdateWidget(covariant PickDropView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // Keep live searching/assigned booking synced with parent WebSocket updates
+    if (_searchingBooking != null) {
+      final liveMatch = (widget.activeRide?.id == _searchingBooking!.id)
+          ? widget.activeRide
+          : widget.recentBookings
+              .where((b) => b.id == _searchingBooking!.id)
+              .firstOrNull;
+      if (liveMatch != null &&
+          (liveMatch.status != _searchingBooking!.status ||
+              liveMatch.noDriverReason != _searchingBooking!.noDriverReason ||
+              liveMatch.driverOrRider?.name !=
+                  _searchingBooking!.driverOrRider?.name ||
+              liveMatch.vehicleType != _searchingBooking!.vehicleType ||
+              liveMatch.totalPaidLKR != _searchingBooking!.totalPaidLKR)) {
+        setState(() => _searchingBooking = liveMatch);
+        if (liveMatch.status != 'Searching') {
+          _stopSearchingTimers();
+        }
+      }
+    }
     if (widget.catalogRevision != oldWidget.catalogRevision ||
         widget.rideSavingsPct != oldWidget.rideSavingsPct ||
         widget.parcelSavingsPct != oldWidget.parcelSavingsPct) {
@@ -2137,8 +2206,316 @@ class _PickDropViewState extends State<PickDropView> {
       _errorMsg = null;
       _activeBookingIdempotencyKey ??=
           '${_isParcel ? 'parcel' : 'ride'}-${DateTime.now().microsecondsSinceEpoch}-${_selectedVehicle.id.name}';
-      _showBookingConfirmation = true;
+      if (!_isParcel && _bookingMode == 'p2p') {
+        _rideStep = _RideFlowStep.confirmPickup;
+      } else {
+        _showBookingConfirmation = true;
+      }
     });
+  }
+
+  void _startSearchingTimers() {
+    _stopSearchingTimers();
+    if (_isAutomatedTest) return;
+    _searchingAnimTimer =
+        Timer.periodic(const Duration(milliseconds: 900), (t) {
+      if (!mounted || _rideStep != _RideFlowStep.searchingDrivers) {
+        t.cancel();
+        return;
+      }
+      setState(() {
+        _searchingPulseStep = (_searchingPulseStep + 1) % 3;
+        _searchingProgressIdx = (_searchingProgressIdx + 1) % 4;
+        if (t.tick % 8 == 0) {
+          _searchingTipIdx = (_searchingTipIdx + 1) % 2;
+        }
+      });
+    });
+    _searchingPollTimer = Timer.periodic(const Duration(seconds: 4), (t) {
+      if (!mounted || _rideStep != _RideFlowStep.searchingDrivers) {
+        t.cancel();
+        return;
+      }
+      final current = _searchingBooking;
+      final api = widget.apiClient;
+      if (current == null || api == null || current.status != 'Searching') {
+        t.cancel();
+        return;
+      }
+      unawaited(_pollSearchingBooking(current.id));
+    });
+  }
+
+  void _stopSearchingTimers() {
+    _searchingAnimTimer?.cancel();
+    _searchingAnimTimer = null;
+    _searchingPollTimer?.cancel();
+    _searchingPollTimer = null;
+  }
+
+  Future<void> _pollSearchingBooking(String bookingId) async {
+    final api = widget.apiClient;
+    if (api == null) return;
+    try {
+      final list = await api.fetchBookings();
+      if (!mounted) return;
+      final fresh = list.where((b) => b.id == bookingId).firstOrNull;
+      if (fresh != null) {
+        setState(() => _searchingBooking = fresh);
+        widget.onBookingUpdated?.call(fresh);
+        if (fresh.status != 'Searching') {
+          _stopSearchingTimers();
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _retrySearchingDispatch() async {
+    final api = widget.apiClient;
+    final b = _searchingBooking;
+    if (api == null || b == null || _isRetryingDispatch) return;
+    setState(() {
+      _isRetryingDispatch = true;
+      _searchingFeedbackMsg = null;
+    });
+    try {
+      final updated = await api.retryRideDispatch(b.id);
+      if (!mounted) return;
+      setState(() {
+        _isRetryingDispatch = false;
+        _searchingBooking = updated;
+        _searchingFeedbackMsg = updated.noDriverReason ??
+            'Re-broadcasting ride request to nearby drivers...';
+      });
+      widget.onBookingUpdated?.call(updated);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isRetryingDispatch = false;
+        _searchingFeedbackMsg = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _openSelectMultipleVehiclesSheet() async {
+    final b = _searchingBooking;
+    final api = widget.apiClient;
+    if (b == null || api == null) return;
+    final tempSelected = Set<VehicleTypeId>.from(
+      _selectedMultiVehicles.isNotEmpty
+          ? _selectedMultiVehicles
+          : {_selectedVehicleId},
+    );
+    final ordered = _orderedRideVehicles();
+
+    final confirmed = await showModalBottomSheet<Set<VehicleTypeId>>(
+      context: context,
+      backgroundColor: AppTheme.cardSurface(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppTheme.subtleBorder(ctx),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Select multiple vehicles',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.primaryText(ctx),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Get a ride faster by matching with the nearest available driver across your selected vehicles.',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: AppTheme.mutedText(ctx),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ...ordered.map((v) {
+                  final checked = tempSelected.contains(v.id);
+                  final est = _serverEstimate?.estimates
+                      .where((e) => e.vehicleType == v.id)
+                      .firstOrNull;
+                  final fare = est?.totalFareLKR ??
+                      _calculateFallbackVehicleFare(v).totalFareLKR;
+                  final eta = est?.etaMins ?? v.etaMins;
+                  return CheckboxListTile(
+                    value: checked,
+                    activeColor: const Color(0xFF0F172A),
+                    contentPadding: EdgeInsets.zero,
+                    secondary: VehicleIllustration(
+                      type: v.id,
+                      width: 46,
+                      height: 30,
+                    ),
+                    title: Text(
+                      '${_shortVehicleName(v)} · In $eta min',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.primaryText(ctx),
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Est. LKR ${formatLKR(fare)}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.mutedText(ctx),
+                      ),
+                    ),
+                    onChanged: (val) {
+                      setModalState(() {
+                        if (val == true) {
+                          tempSelected.add(v.id);
+                        } else if (tempSelected.length > 1) {
+                          tempSelected.remove(v.id);
+                        }
+                      });
+                    },
+                  );
+                }),
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 48,
+                  child: ElevatedButton(
+                    onPressed: tempSelected.isEmpty
+                        ? null
+                        : () => Navigator.pop(ctx, tempSelected),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF0F172A),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                    ),
+                    child: Text(
+                      'Search ${tempSelected.length} Vehicle${tempSelected.length > 1 ? 's' : ''}',
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (confirmed == null || confirmed.isEmpty || !mounted) return;
+    setState(() {
+      _selectedMultiVehicles = confirmed;
+      _isExpandingVehicles = true;
+      _searchingFeedbackMsg = null;
+    });
+    try {
+      final updated =
+          await api.expandRideSearchVehicles(b.id, confirmed.toList());
+      if (!mounted) return;
+      setState(() {
+        _isExpandingVehicles = false;
+        _searchingBooking = updated;
+        _searchingFeedbackMsg = updated.noDriverReason ??
+            'Expanded search across ${confirmed.map((v) => _shortVehicleName(widget.vehicles.firstWhere((o) => o.id == v, orElse: () => widget.vehicles.first))).join(', ')}.';
+      });
+      widget.onBookingUpdated?.call(updated);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isExpandingVehicles = false;
+        _searchingFeedbackMsg = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _copySearchingRideShareLink(ActivityBooking b) async {
+    final api = widget.apiClient;
+    if (api == null || _isCopyingShareLink) return;
+    setState(() => _isCopyingShareLink = true);
+    try {
+      final res = await api.createBookingShareLink(b.id);
+      final url = res['shareUrl'] as String? ?? '';
+      if (url.isNotEmpty) {
+        await Clipboard.setData(ClipboardData(text: url));
+      }
+      if (!mounted) return;
+      setState(() {
+        _isCopyingShareLink = false;
+        _searchingFeedbackMsg = 'Share link copied to clipboard!';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isCopyingShareLink = false;
+        _searchingFeedbackMsg = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _submitRideCancellation() async {
+    final api = widget.apiClient;
+    final b = _searchingBooking;
+    if (api == null || b == null || _isCancellingRide) return;
+    final baseReason = _selectedCancelReason;
+    if (baseReason == null || baseReason.isEmpty) return;
+    final extra = _otherCancelReasonController.text.trim();
+    final finalReason =
+        baseReason == 'Other' && extra.isNotEmpty ? 'Other: $extra' : baseReason;
+
+    setState(() {
+      _isCancellingRide = true;
+      _cancelErrorMsg = null;
+    });
+    try {
+      final cancelled = await api.cancelBooking(b.id, reason: finalReason);
+      widget.onBookingUpdated?.call(cancelled);
+      _stopSearchingTimers();
+      if (!mounted) return;
+      setState(() {
+        _isCancellingRide = false;
+        _showCancelSuccessBanner = true;
+      });
+      if (!_isAutomatedTest) {
+        await Future<void>.delayed(const Duration(milliseconds: 900));
+      }
+      if (!mounted) return;
+      setState(() {
+        _showCancelSuccessBanner = false;
+        _searchingBooking = null;
+        _selectedCancelReason = null;
+        _otherCancelReasonController.clear();
+        _rideStep = _RideFlowStep.routeAndVehicles;
+      });
+      unawaited(_refreshEstimateAndNearby());
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isCancellingRide = false;
+        _cancelErrorMsg = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
   }
 
   Future<void> _handleBookRide() async {
@@ -2229,14 +2606,27 @@ class _PickDropViewState extends State<PickDropView> {
       widget.onBookingCreated(booking);
 
       if (!mounted) return;
+      final isPassengerRideP2p = !_isParcel && _bookingMode == 'p2p';
       setState(() {
         _isConfirmingPayment = false;
         _showBookingConfirmation = false;
         _activeBookingIdempotencyKey = null;
-        _completedBookingReceipt = booking;
-        _receiptPickupOtp = pickupOtp;
-        _receiptDeliveryOtp = deliveryOtp;
+        if (isPassengerRideP2p) {
+          _searchingBooking = booking;
+          _selectedMultiVehicles = {_selectedVehicleId};
+          _showSearchingTipCard = true;
+          _searchingFeedbackMsg = null;
+          _searchingProgressIdx = 0;
+          _rideStep = _RideFlowStep.searchingDrivers;
+        } else {
+          _completedBookingReceipt = booking;
+          _receiptPickupOtp = pickupOtp;
+          _receiptDeliveryOtp = deliveryOtp;
+        }
       });
+      if (isPassengerRideP2p && booking.status == 'Searching') {
+        _startSearchingTimers();
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -3072,19 +3462,124 @@ class _PickDropViewState extends State<PickDropView> {
     if (_isParcel || _bookingMode == 'flexible') {
       return _buildConfirmBookingStep(context);
     }
-    // Sequential Ride Booking Flow:
-    // Screen 1 (Map Home) -> Screen 2 (Location Search) -> Screen 3 (Route & Vehicles) -> Confirm Screen
+    // Complete PickMe-style Sequential Ride Booking Flow:
+    // 1 (Map Home) -> 2 (Location Search) -> 3 (Route & Vehicles) ->
+    // 4 (Confirm Pickup) -> 5 (Searching Nearby Drivers Radar) -> 6 (Cancellation Reasons)
     return Stack(
       children: [
         if (_rideStep == _RideFlowStep.mapHome)
           _buildRideMapHomeStep(context)
         else if (_rideStep == _RideFlowStep.locationSearch)
           _buildPickMeLocationStep(context)
+        else if (_rideStep == _RideFlowStep.confirmPickup)
+          _buildRideConfirmPickupStep(context)
+        else if (_rideStep == _RideFlowStep.searchingDrivers)
+          _buildRideSearchingDriversStep(context)
+        else if (_rideStep == _RideFlowStep.cancelReasons)
+          _buildRideCancelReasonsStep(context)
         else
           _buildRideRouteAndVehiclesStep(context),
         if (_showBookingConfirmation) _buildRideParcelConfirmationStep(),
         if (_completedBookingReceipt != null) _buildReceiptModal(),
       ],
+    );
+  }
+
+  /// PickMe-style blue "Meet your driver here" pill + dark stem + target ring dot
+  Widget _buildMeetDriverPinOverlay({
+    required bool dragging,
+    String label = 'Meet your driver here',
+    double bottomPadding = 120,
+  }) {
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: Center(
+          child: Padding(
+            padding: EdgeInsets.only(bottom: bottomPadding),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  transform: Matrix4.translationValues(0, dragging ? -8 : 0, 0),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0088FF),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: Colors.white, width: 2.2),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.22),
+                              blurRadius: 10,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: Text(
+                          label,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.1,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        width: 2.8,
+                        height: 12,
+                        color: const Color(0xFF111827),
+                      ),
+                      Container(
+                        width: 22,
+                        height: 22,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF111827),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 3),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.28),
+                              blurRadius: 6,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: Center(
+                          child: Container(
+                            width: 6,
+                            height: 6,
+                            decoration: const BoxDecoration(
+                              color: Colors.white,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Container(
+                  width: dragging ? 16 : 10,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.22),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -3185,41 +3680,11 @@ class _PickDropViewState extends State<PickDropView> {
                 ),
         ),
 
-        // Center waving person pin (matching Screenshot 1)
-        Positioned.fill(
-          child: IgnorePointer(
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 120),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 140),
-                      transform: Matrix4.translationValues(
-                        0,
-                        _step1DraggingMap ? -8 : 0,
-                        0,
-                      ),
-                      child: const Icon(
-                        Icons.emoji_people_rounded,
-                        size: 48,
-                        color: Color(0xFF1E293B),
-                      ),
-                    ),
-                    Container(
-                      width: _step1DraggingMap ? 14 : 10,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.25),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+        // Center PickMe "Meet your driver here" pin (matching Screenshot 1)
+        _buildMeetDriverPinOverlay(
+          dragging: _step1DraggingMap,
+          label: 'Meet your driver here',
+          bottomPadding: 140,
         ),
 
         // Top floating Back button + Right ride avatar button
@@ -3920,137 +4385,170 @@ class _PickDropViewState extends State<PickDropView> {
                         ),
                       ),
 
-                    // Horizontal Vehicle Cards (Tuk, Bike, Flex — matching Screenshot 3)
-                    SizedBox(
-                      height: 156,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: orderedVehicles.length,
-                        separatorBuilder: (_, _) => const SizedBox(width: 10),
-                        itemBuilder: (ctx, i) {
-                          final v = orderedVehicles[i];
-                          final isSel = _selectedVehicleId == v.id;
-                          final est = _serverEstimate?.estimates
-                              .where((e) => e.vehicleType == v.id)
-                              .firstOrNull;
-                          final fallbackFare =
-                              _calculateFallbackVehicleFare(v);
-                          final totalLkr =
-                              est?.totalFareLKR ?? fallbackFare.totalFareLKR;
-                          final savLkr = est?.savingsAllocationLKR ??
-                              fallbackFare.savingsAllocationLKR;
-                          final eta = est?.etaMins ?? v.etaMins;
+                    // Horizontal Vehicle Cards (Tuk, Bike, Flex — matching Screenshot 3 & Video)
+                    if (_isEstimating && _serverEstimate == null)
+                      SizedBox(
+                        height: 158,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: 3,
+                          separatorBuilder: (_, _) => const SizedBox(width: 10),
+                          itemBuilder: (_, _) => Container(
+                            width: 126,
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: dark
+                                  ? AppTheme.softSurface(context)
+                                  : const Color(0xFFF3F4F6),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: const [
+                                ShimmerBox(width: 52, height: 12, borderRadius: 6),
+                                ShimmerBox(width: 64, height: 38, borderRadius: 10),
+                                ShimmerBox(width: 68, height: 12, borderRadius: 6),
+                                ShimmerBox(width: 82, height: 14, borderRadius: 6),
+                              ],
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      SizedBox(
+                        height: 158,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: orderedVehicles.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 10),
+                          itemBuilder: (ctx, i) {
+                            final v = orderedVehicles[i];
+                            final isSel = _selectedVehicleId == v.id;
+                            final est = _serverEstimate?.estimates
+                                .where((e) => e.vehicleType == v.id)
+                                .firstOrNull;
+                            final fallbackFare =
+                                _calculateFallbackVehicleFare(v);
+                            final totalLkr =
+                                est?.totalFareLKR ?? fallbackFare.totalFareLKR;
+                            final savLkr = est?.savingsAllocationLKR ??
+                                fallbackFare.savingsAllocationLKR;
+                            final eta = est?.etaMins ?? v.etaMins;
 
-                          return InkWell(
-                            onTap: () =>
-                                setState(() => _selectedVehicleId = v.id),
-                            borderRadius: BorderRadius.circular(14),
-                            child: Container(
-                              width: 126,
-                              padding: const EdgeInsets.fromLTRB(8, 12, 8, 10),
-                              decoration: BoxDecoration(
-                                color: isSel
-                                    ? (dark
-                                        ? Colors.white.withValues(alpha: 0.08)
-                                        : const Color(0xFFF6F7F9))
-                                    : (dark
-                                        ? AppTheme.cardSurface(context)
-                                        : Colors.white),
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
+                            return InkWell(
+                              onTap: () =>
+                                  setState(() => _selectedVehicleId = v.id),
+                              borderRadius: BorderRadius.circular(14),
+                              child: Container(
+                                width: 126,
+                                padding:
+                                    const EdgeInsets.fromLTRB(8, 10, 8, 10),
+                                decoration: BoxDecoration(
                                   color: isSel
                                       ? (dark
-                                          ? Colors.white
-                                          : const Color(0xFF1F2937))
-                                      : AppTheme.subtleBorder(context),
-                                  width: isSel ? 1.5 : 1,
-                                ),
-                              ),
-                              child: Column(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  VehicleIllustration(
-                                    type: v.id,
-                                    width: 64,
-                                    height: 40,
+                                          ? Colors.white.withValues(alpha: 0.08)
+                                          : const Color(0xFFF6F7F9))
+                                      : (dark
+                                          ? AppTheme.cardSurface(context)
+                                          : Colors.white),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: isSel
+                                        ? (dark
+                                            ? Colors.white
+                                            : const Color(0xFF1F2937))
+                                        : AppTheme.subtleBorder(context),
+                                    width: isSel ? 1.5 : 1,
                                   ),
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Text(
-                                        _shortVehicleName(v),
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600,
-                                          color: AppTheme.primaryText(context),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Icon(
-                                        Icons.person_outline_rounded,
-                                        size: 13,
+                                ),
+                                child: Column(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      'In $eta min',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
                                         color: AppTheme.mutedText(context),
                                       ),
-                                      Text(
-                                        _vehicleSeatCount(v),
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: AppTheme.mutedText(context),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          'LKR ${formatLKR(totalLkr)}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
+                                    ),
+                                    VehicleIllustration(
+                                      type: v.id,
+                                      width: 64,
+                                      height: 38,
+                                    ),
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Text(
+                                          _shortVehicleName(v),
                                           style: TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w800,
-                                            color: AppTheme.primaryText(
-                                                context),
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                            color:
+                                                AppTheme.primaryText(context),
                                           ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 3),
-                                      InkWell(
-                                        onTap: () =>
-                                            _showVehicleFareInfoDialog(
-                                          v,
-                                          totalLkr,
-                                          savLkr,
-                                        ),
-                                        child: const Icon(
-                                          Icons.info_outline_rounded,
+                                        const SizedBox(width: 4),
+                                        Icon(
+                                          Icons.person_outline_rounded,
                                           size: 13,
-                                          color: Color(0xFF0EA5E9),
+                                          color: AppTheme.mutedText(context),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                  Text(
-                                    '~$eta min away',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppTheme.mutedText(context),
+                                        Text(
+                                          _vehicleSeatCount(v),
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: AppTheme.mutedText(context),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                  ),
-                                ],
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            'LKR ${formatLKR(totalLkr)}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w800,
+                                              color:
+                                                  AppTheme.primaryText(context),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 3),
+                                        InkWell(
+                                          onTap: () =>
+                                              _showVehicleFareInfoDialog(
+                                            v,
+                                            totalLkr,
+                                            savLkr,
+                                          ),
+                                          child: const Icon(
+                                            Icons.info_outline_rounded,
+                                            size: 13,
+                                            color: Color(0xFF0EA5E9),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                          );
-                        },
+                            );
+                          },
+                        ),
                       ),
-                    ),
 
                     const SizedBox(height: 14),
 
@@ -4237,6 +4735,1336 @@ class _PickDropViewState extends State<PickDropView> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  // ===========================================================================
+  // SCREEN 4: CONFIRM YOUR PICKUP (Screenshot 4 & Video 00:29-00:35)
+  // ===========================================================================
+  Widget _buildRideConfirmPickupStep(BuildContext context) {
+    final dark = AppTheme.isDark(context);
+    final pickupTitle = _originLoc.name.trim().isNotEmpty
+        ? _originLoc.name.trim()
+        : _originLoc.address;
+    final pickupCity = _originLoc.city.trim().isNotEmpty
+        ? _originLoc.city.trim()
+        : _originLoc.area;
+
+    return Stack(
+      children: [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Zoomed-in draggable pickup pin map
+            Expanded(
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: (_isAutomatedTest || _useDesktopStaticMap)
+                        ? LiveRouteMap(
+                            height: double.infinity,
+                            borderRadius: 0,
+                            showOverlays: false,
+                            origin: _originLoc,
+                            destination: null,
+                            vehicleType: _selectedVehicleId,
+                            distanceKm: 0,
+                            etaMins: 0,
+                            nearbyDrivers: _nearbyDrivers,
+                            onTapMap: (coord) {
+                              setState(() {
+                                _hasManualOriginOverride = true;
+                                _gpsOriginOverride = coord;
+                                _customOriginLocation = null;
+                              });
+                              unawaited(
+                                _resolveGpsOrPinAddress(
+                                  coord.lat,
+                                  coord.lng,
+                                  isPickup: true,
+                                ),
+                              );
+                            },
+                          )
+                        : gmap.GoogleMap(
+                            initialCameraPosition: gmap.CameraPosition(
+                              target:
+                                  gmap.LatLng(_originLoc.lat, _originLoc.lng),
+                              zoom: 17.5,
+                            ),
+                            myLocationEnabled:
+                                _pickupGpsStatus == GpsFixStatus.ok,
+                            myLocationButtonEnabled: false,
+                            zoomControlsEnabled: false,
+                            mapToolbarEnabled: false,
+                            compassEnabled: false,
+                            onMapCreated: (ctrl) => _confirmMapCtrl = ctrl,
+                            onCameraMoveStarted: () {
+                              if (!_confirmSkipNextCameraIdle && mounted) {
+                                setState(() => _confirmDraggingMap = true);
+                              }
+                            },
+                            onCameraMove: (pos) {
+                              _confirmMapCenter = LatLngCoord(
+                                lat: pos.target.latitude,
+                                lng: pos.target.longitude,
+                              );
+                            },
+                            onCameraIdle: () {
+                              if (_confirmSkipNextCameraIdle) {
+                                _confirmSkipNextCameraIdle = false;
+                                return;
+                              }
+                              if (mounted) {
+                                setState(() => _confirmDraggingMap = false);
+                              }
+                              final center = _confirmMapCenter;
+                              if (center == null) return;
+                              _confirmGeocodeDebounce?.cancel();
+                              _confirmGeocodeDebounce = Timer(
+                                const Duration(milliseconds: 350),
+                                () {
+                                  if (!mounted) return;
+                                  setState(() {
+                                    _hasManualOriginOverride = true;
+                                    _gpsOriginOverride = center;
+                                    _customOriginLocation = null;
+                                  });
+                                  unawaited(
+                                    _resolveGpsOrPinAddress(
+                                      center.lat,
+                                      center.lng,
+                                      isPickup: true,
+                                    ),
+                                  );
+                                },
+                              );
+                            },
+                          ),
+                  ),
+
+                  // Center "Meet your driver here" blue pill + pin
+                  _buildMeetDriverPinOverlay(
+                    dragging: _confirmDraggingMap,
+                    label: 'Meet your driver here',
+                    bottomPadding: 24,
+                  ),
+
+                  // Bottom-left Back + Bottom-right GPS Recenter floating circle buttons
+                  Positioned(
+                    left: 16,
+                    right: 16,
+                    bottom: 16,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Material(
+                          key: const ValueKey('confirm_screen_go_back_btn'),
+                          color: dark
+                              ? AppTheme.cardSurface(context)
+                              : Colors.white,
+                          shape: const CircleBorder(),
+                          elevation: 4,
+                          shadowColor: Colors.black.withValues(alpha: 0.18),
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
+                            onTap: _isConfirmingPayment
+                                ? null
+                                : () => setState(() {
+                                      _errorMsg = null;
+                                      _rideStep =
+                                          _RideFlowStep.routeAndVehicles;
+                                    }),
+                            child: SizedBox(
+                              width: 44,
+                              height: 44,
+                              child: Icon(
+                                Icons.arrow_back_rounded,
+                                size: 22,
+                                color: AppTheme.primaryText(context),
+                              ),
+                            ),
+                          ),
+                        ),
+                        _buildFloatingCircleButton(
+                          icon: Icons.my_location_rounded,
+                          tooltip: 'Recenter Pickup GPS',
+                          onTap: () {
+                            unawaited(_useCurrentGps());
+                            if (_confirmMapCtrl != null) {
+                              _confirmSkipNextCameraIdle = true;
+                              unawaited(
+                                _confirmMapCtrl!.animateCamera(
+                                  gmap.CameraUpdate.newLatLngZoom(
+                                    gmap.LatLng(
+                                      _originLoc.lat,
+                                      _originLoc.lng,
+                                    ),
+                                    17.5,
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Bottom "Confirm your pickup" sheet (matching Screenshot 4)
+            Container(
+              decoration: BoxDecoration(
+                color: dark ? AppTheme.cardSurface(context) : Colors.white,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.10),
+                    blurRadius: 16,
+                    offset: const Offset(0, -4),
+                  ),
+                ],
+              ),
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            'Confirm your pickup',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: AppTheme.primaryText(context),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.softSurface(context),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: AppTheme.subtleBorder(context),
+                              ),
+                            ),
+                            child: Text(
+                              '${_shortVehicleName(_selectedVehicle)} · LKR ${formatLKR(_p2pFare.totalFareLKR)} · ${_shortPaymentLabel()}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.primaryText(context),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF0088FF)
+                                  .withValues(alpha: dark ? 0.22 : 0.12),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.location_on_rounded,
+                              color: Color(0xFF0088FF),
+                              size: 22,
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  pickupTitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTheme.primaryText(context),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  pickupCity,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    color: AppTheme.mutedText(context),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_errorMsg != null) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.red.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: Colors.red.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Text(
+                            _errorMsg!,
+                            style: const TextStyle(
+                              color: Colors.redAccent,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 18),
+                      SizedBox(
+                        height: 52,
+                        child: ElevatedButton(
+                          key: const ValueKey('confirm_booking_submit_btn'),
+                          onPressed:
+                              _isConfirmingPayment ? null : _handleBookRide,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF0088FF),
+                            foregroundColor: Colors.white,
+                            disabledBackgroundColor: const Color(0xFF0088FF)
+                                .withValues(alpha: 0.55),
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(28),
+                            ),
+                          ),
+                          child: const Text(
+                            'CONFIRM PICKUP',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.4,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+
+        // Centered PickMe loading spinner card while dispatching (Video 00:35)
+        if (_isConfirmingPayment)
+          Positioned.fill(
+            child: Container(
+              color: Colors.black.withValues(alpha: 0.28),
+              alignment: Alignment.center,
+              child: Container(
+                width: 84,
+                height: 84,
+                decoration: BoxDecoration(
+                  color: dark ? AppTheme.cardSurface(context) : Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.2),
+                      blurRadius: 18,
+                    ),
+                  ],
+                ),
+                alignment: Alignment.center,
+                child: const SizedBox(
+                  width: 30,
+                  height: 30,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.8,
+                    color: Color(0xFF0F172A),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  // ===========================================================================
+  // SCREEN 5: SEARCHING NEARBY DRIVERS RADAR (Screenshot 5 & Video 00:36-00:55)
+  // ===========================================================================
+  Widget _buildRideSearchingDriversStep(BuildContext context) {
+    final dark = AppTheme.isDark(context);
+    final booking = _searchingBooking;
+    final pickupCoord = (booking?.pickupLat != null && booking?.pickupLng != null)
+        ? LatLngCoord(lat: booking!.pickupLat!, lng: booking.pickupLng!)
+        : LatLngCoord(lat: _originLoc.lat, lng: _originLoc.lng);
+    final pickupLoc = SriLankaLocation(
+      id: 'searching_pickup',
+      name: booking?.pickupAddress ?? _originLoc.name,
+      area: _originLoc.area,
+      city: _originLoc.city,
+      address: booking?.pickupAddress ?? _originLoc.address,
+      lat: pickupCoord.lat,
+      lng: pickupCoord.lng,
+    );
+    final isStillSearching = booking == null ||
+        booking.status == 'Searching' ||
+        booking.status == 'Searching Driver';
+    final outerScale = [1.0, 1.18, 1.34][_searchingPulseStep % 3];
+    final outerRadiusMeters = [850.0, 1150.0, 1450.0][_searchingPulseStep % 3];
+
+    final tipMessages = [
+      'Hassle-free payments! Pay cleanly via Cash, Card, or LankaPay QR on GoDude.',
+      'Verified Sri Lankan drivers with live GPS tracking and instant shareable trip links.',
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Top Radar Map Section
+        Expanded(
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: (_isAutomatedTest || _useDesktopStaticMap)
+                    ? LiveRouteMap(
+                        height: double.infinity,
+                        borderRadius: 0,
+                        showOverlays: false,
+                        origin: pickupLoc,
+                        destination: null,
+                        vehicleType: _selectedVehicleId,
+                        distanceKm: 0,
+                        etaMins: 0,
+                        nearbyDrivers: _nearbyDrivers,
+                        liveDriverPosition: booking?.driverOrRider?.lat != null &&
+                                booking?.driverOrRider?.lng != null
+                            ? LatLngCoord(
+                                lat: booking!.driverOrRider!.lat!,
+                                lng: booking.driverOrRider!.lng!,
+                              )
+                            : null,
+                      )
+                    : gmap.GoogleMap(
+                        initialCameraPosition: gmap.CameraPosition(
+                          target: gmap.LatLng(pickupCoord.lat, pickupCoord.lng),
+                          zoom: 14.2,
+                        ),
+                        myLocationEnabled: false,
+                        myLocationButtonEnabled: false,
+                        zoomControlsEnabled: false,
+                        mapToolbarEnabled: false,
+                        compassEnabled: false,
+                        circles: isStillSearching
+                            ? {
+                                gmap.Circle(
+                                  circleId: const gmap.CircleId('radar_outer'),
+                                  center: gmap.LatLng(
+                                    pickupCoord.lat,
+                                    pickupCoord.lng,
+                                  ),
+                                  radius: outerRadiusMeters,
+                                  fillColor: const Color(0xFFF59E0B)
+                                      .withValues(alpha: 0.16),
+                                  strokeWidth: 0,
+                                ),
+                                gmap.Circle(
+                                  circleId: const gmap.CircleId('radar_inner'),
+                                  center: gmap.LatLng(
+                                    pickupCoord.lat,
+                                    pickupCoord.lng,
+                                  ),
+                                  radius: 380,
+                                  fillColor: const Color(0xFFF59E0B)
+                                      .withValues(alpha: 0.36),
+                                  strokeWidth: 0,
+                                ),
+                              }
+                            : const {},
+                      ),
+              ),
+
+              // Visual concentric radar rings & Pickup pill overlay (matches Screenshot 5)
+              if (isStillSearching)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: Center(
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          if (_isAutomatedTest || _useDesktopStaticMap) ...[
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 700),
+                              width: 220 * outerScale,
+                              height: 220 * outerScale,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: const Color(0xFFF59E0B)
+                                    .withValues(alpha: 0.17),
+                              ),
+                            ),
+                            Container(
+                              width: 96,
+                              height: 96,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: const Color(0xFFF59E0B)
+                                    .withValues(alpha: 0.38),
+                              ),
+                            ),
+                          ],
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF0088FF),
+                                  borderRadius: BorderRadius.circular(18),
+                                  border: Border.all(
+                                    color: Colors.white,
+                                    width: 2,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color:
+                                          Colors.black.withValues(alpha: 0.2),
+                                      blurRadius: 8,
+                                      offset: const Offset(0, 3),
+                                    ),
+                                  ],
+                                ),
+                                child: const Text(
+                                  'Pickup',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Container(
+                                width: 14,
+                                height: 14,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF0088FF),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.white,
+                                    width: 2.5,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+
+              // Top Floating Bar: Back | Book Another Ride | Cancel (Video 00:37-00:55)
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: SafeArea(
+                  bottom: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        _buildFloatingCircleButton(
+                          icon: Icons.arrow_back_rounded,
+                          tooltip: 'View Activity',
+                          onTap: () {
+                            _stopSearchingTimers();
+                            widget.onGoToActivity();
+                          },
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Material(
+                            color: const Color(0xFF0F172A),
+                            borderRadius: BorderRadius.circular(22),
+                            elevation: 4,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(22),
+                              onTap: () {
+                                _stopSearchingTimers();
+                                setState(() {
+                                  _searchingBooking = null;
+                                  _hasSelectedStopOrDrop = false;
+                                  _customDestLocation = null;
+                                  _customDestPin = null;
+                                  _dropFieldController.clear();
+                                  _rideStep = _RideFlowStep.mapHome;
+                                });
+                              },
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
+                                ),
+                                child: Text(
+                                  'Book Another Ride',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        if (isStillSearching)
+                          Material(
+                            key: const ValueKey('ride_searching_cancel_btn'),
+                            color: dark
+                                ? AppTheme.cardSurface(context)
+                                : Colors.white,
+                            borderRadius: BorderRadius.circular(22),
+                            elevation: 4,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(22),
+                              onTap: () {
+                                setState(() {
+                                  _selectedCancelReason = null;
+                                  _cancelErrorMsg = null;
+                                  _rideStep = _RideFlowStep.cancelReasons;
+                                });
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
+                                ),
+                                child: Text(
+                                  'Cancel',
+                                  style: TextStyle(
+                                    color: AppTheme.primaryText(context),
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          )
+                        else
+                          const SizedBox(width: 44),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        // Bottom Searching / Driver Found Card
+        Container(
+          decoration: BoxDecoration(
+            color: dark ? AppTheme.cardSurface(context) : Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.12),
+                blurRadius: 18,
+                offset: const Offset(0, -4),
+              ),
+            ],
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+              child: isStillSearching
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Optional dismissible tip card (Video 00:41-00:49)
+                        if (_showSearchingTipCard) ...[
+                          Container(
+                            padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                            margin: const EdgeInsets.only(bottom: 12),
+                            decoration: BoxDecoration(
+                              color: dark
+                                  ? const Color(0xFF14532D)
+                                      .withValues(alpha: 0.32)
+                                  : const Color(0xFFECFDF5),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: const Color(0xFF10B981)
+                                    .withValues(alpha: 0.25),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                VehicleIllustration(
+                                  type: _selectedVehicleId,
+                                  width: 44,
+                                  height: 28,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    tipMessages[
+                                        _searchingTipIdx % tipMessages.length],
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: dark
+                                          ? const Color(0xFFD1FAE5)
+                                          : const Color(0xFF065F46),
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  constraints: const BoxConstraints(),
+                                  padding: const EdgeInsets.all(4),
+                                  icon: Icon(
+                                    Icons.close_rounded,
+                                    size: 18,
+                                    color: AppTheme.mutedText(context),
+                                  ),
+                                  onPressed: () => setState(
+                                    () => _showSearchingTipCard = false,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+
+                        // Headline + circular search avatar badge (Screenshot 5)
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Searching nearby\ndrivers...',
+                                    style: TextStyle(
+                                      fontSize: 20,
+                                      height: 1.2,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppTheme.primaryText(context),
+                                    ),
+                                  ),
+                                  if (booking != null) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      '${booking.id} · ${_shortVehicleName(_selectedVehicle)} · LKR ${formatLKR(booking.totalPaidLKR)}',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppTheme.mutedText(context),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                Container(
+                                  width: 52,
+                                  height: 52,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: AppTheme.subtleBorder(context),
+                                      width: 2,
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    Icons.person_outline_rounded,
+                                    size: 28,
+                                    color: AppTheme.mutedText(context),
+                                  ),
+                                ),
+                                Positioned(
+                                  right: -2,
+                                  bottom: -2,
+                                  child: Container(
+                                    width: 22,
+                                    height: 22,
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFEF3C7),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: dark
+                                            ? AppTheme.cardSurface(context)
+                                            : Colors.white,
+                                        width: 2,
+                                      ),
+                                    ),
+                                    child: const Icon(
+                                      Icons.search_rounded,
+                                      size: 13,
+                                      color: Color(0xFFD97706),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+
+                        const SizedBox(height: 14),
+
+                        // 4-Segment animated progress bar (Screenshot 5 & Video 00:36-00:55)
+                        Row(
+                          children: List.generate(4, (idx) {
+                            final active = idx == _searchingProgressIdx;
+                            return Expanded(
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 300),
+                                height: 6,
+                                margin: EdgeInsets.only(right: idx < 3 ? 6 : 0),
+                                decoration: BoxDecoration(
+                                  color: active
+                                      ? (dark
+                                          ? Colors.white
+                                          : const Color(0xFF111827))
+                                      : (dark
+                                          ? Colors.white.withValues(alpha: 0.14)
+                                          : const Color(0xFFE5E7EB)),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                              ),
+                            );
+                          }),
+                        ),
+
+                        if (booking?.noDriverReason != null ||
+                            _searchingFeedbackMsg != null) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 9,
+                            ),
+                            decoration: BoxDecoration(
+                              color: booking?.noDriverReason != null
+                                  ? const Color(0xFFFFF7ED)
+                                  : AppTheme.softSurface(context),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: booking?.noDriverReason != null
+                                    ? const Color(0xFFFDBA74)
+                                    : AppTheme.subtleBorder(context),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    booking?.noDriverReason ??
+                                        _searchingFeedbackMsg!,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: booking?.noDriverReason != null
+                                          ? const Color(0xFF9A3412)
+                                          : AppTheme.primaryText(context),
+                                    ),
+                                  ),
+                                ),
+                                if (booking?.noDriverReason != null) ...[
+                                  const SizedBox(width: 8),
+                                  TextButton(
+                                    onPressed: _isRetryingDispatch
+                                        ? null
+                                        : _retrySearchingDispatch,
+                                    child: Text(
+                                      _isRetryingDispatch
+                                          ? 'Retrying...'
+                                          : 'Retry',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+
+                        const SizedBox(height: 14),
+
+                        // "Get a ride 2x faster · Select multiple vehicles" bar (Video 00:41-00:55)
+                        Container(
+                          padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+                          decoration: BoxDecoration(
+                            color: dark
+                                ? const Color(0xFF422006)
+                                    .withValues(alpha: 0.45)
+                                : const Color(0xFFFFF8E7),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: const Color(0xFFF59E0B)
+                                  .withValues(alpha: 0.28),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              VehicleIllustration(
+                                type: VehicleTypeId.tuktuk,
+                                width: 38,
+                                height: 24,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Get a ride 2x faster',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppTheme.primaryText(context),
+                                      ),
+                                    ),
+                                    Text(
+                                      'Select multiple vehicles',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: AppTheme.mutedText(context),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              ElevatedButton(
+                                key: const ValueKey(
+                                  'ride_select_multiple_vehicles_btn',
+                                ),
+                                onPressed: _isExpandingVehicles
+                                    ? null
+                                    : _openSelectMultipleVehiclesSheet,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF0F172A),
+                                  foregroundColor: Colors.white,
+                                  elevation: 0,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 10,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                ),
+                                child: _isExpandingVehicles
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : const Text(
+                                        'Select vehicles',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    )
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    booking.status == 'Rider Assigned'
+                                        ? 'Driver is on the way!'
+                                        : booking.status,
+                                    style: TextStyle(
+                                      fontSize: 19,
+                                      fontWeight: FontWeight.w900,
+                                      color: AppTheme.primaryText(context),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    booking.driverOrRider != null
+                                        ? '${booking.driverOrRider!.name} ★ ${booking.driverOrRider!.rating.toStringAsFixed(1)} · ${booking.driverOrRider!.plateNumber}'
+                                        : booking.id,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppTheme.mutedText(context),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF10B981)
+                                    .withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                'LKR ${formatLKR(booking.totalPaidLKR)}',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF059669),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (_searchingFeedbackMsg != null) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            _searchingFeedbackMsg!,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.primaryBlue,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: _isCopyingShareLink
+                                    ? null
+                                    : () => _copySearchingRideShareLink(booking),
+                                icon: const Icon(Icons.copy_rounded, size: 16),
+                                label: const Text(
+                                  'Copy Share Link',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppTheme.primaryBlue,
+                                  side: const BorderSide(
+                                    color: AppTheme.primaryBlue,
+                                  ),
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 12),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(24),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: ElevatedButton(
+                                onPressed: () {
+                                  _stopSearchingTimers();
+                                  widget.onGoToActivity();
+                                },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF0088FF),
+                                  foregroundColor: Colors.white,
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 12),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(24),
+                                  ),
+                                ),
+                                child: const Text(
+                                  'Track Live Trip',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ===========================================================================
+  // SCREEN 6: CANCELLATION REASONS (Video 00:56-01:09)
+  // ===========================================================================
+  Widget _buildRideCancelReasonsStep(BuildContext context) {
+    final dark = AppTheme.isDark(context);
+    final canSubmit = _selectedCancelReason != null && !_isCancellingRide;
+
+    return Container(
+      color: dark ? AppTheme.cardSurface(context) : Colors.white,
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Green top toast bar on successful cancellation (Video 01:03-01:05)
+            if (_showCancelSuccessBanner)
+              Container(
+                color: const Color(0xFF1E8E3E),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.check_circle_outline_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    ),
+                    SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        'Successfully cancelled!',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+            // Header AppBar
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: Icon(
+                      Icons.arrow_back_rounded,
+                      color: AppTheme.primaryText(context),
+                    ),
+                    onPressed: _isCancellingRide
+                        ? null
+                        : () => setState(
+                              () => _rideStep = _RideFlowStep.searchingDrivers,
+                            ),
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      'Cancellation reasons',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.primaryText(context),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 6, 20, 14),
+              child: Text(
+                'Tell us why you are cancelling this trip so we can improve our service',
+                style: TextStyle(
+                  fontSize: 14.5,
+                  height: 1.4,
+                  color: AppTheme.mutedText(context),
+                ),
+              ),
+            ),
+
+            Expanded(
+              child: ListView(
+                children: [
+                  ..._cancelReasonOptions.map((reason) {
+                    final selected = _selectedCancelReason == reason;
+                    return Column(
+                      children: [
+                        InkWell(
+                          onTap: _isCancellingRide
+                              ? null
+                              : () => setState(
+                                    () => _selectedCancelReason = reason,
+                                  ),
+                          child: Container(
+                            color: selected
+                                ? (dark
+                                    ? Colors.white.withValues(alpha: 0.10)
+                                    : const Color(0xFFF3F4F6))
+                                : Colors.transparent,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: 17,
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    reason,
+                                    style: TextStyle(
+                                      fontSize: 15.5,
+                                      fontWeight: selected
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: AppTheme.primaryText(context),
+                                    ),
+                                  ),
+                                ),
+                                if (selected)
+                                  Icon(
+                                    Icons.check_rounded,
+                                    size: 20,
+                                    color: AppTheme.mutedText(context),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Divider(
+                          height: 1,
+                          indent: 20,
+                          endIndent: 20,
+                          color: AppTheme.subtleBorder(context),
+                        ),
+                      ],
+                    );
+                  }),
+                  if (_selectedCancelReason == 'Other')
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+                      child: TextField(
+                        controller: _otherCancelReasonController,
+                        maxLines: 2,
+                        decoration: InputDecoration(
+                          hintText: 'Optional: tell us more...',
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (_cancelErrorMsg != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                      child: Text(
+                        _cancelErrorMsg!,
+                        style: const TextStyle(
+                          color: Colors.redAccent,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+              child: SizedBox(
+                height: 52,
+                child: ElevatedButton(
+                  key: const ValueKey('ride_cancel_submit_btn'),
+                  onPressed: canSubmit ? _submitRideCancellation : null,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFFCD36A),
+                    foregroundColor: const Color(0xFF111827),
+                    disabledBackgroundColor: dark
+                        ? Colors.white.withValues(alpha: 0.12)
+                        : const Color(0xFFE5E7EB),
+                    disabledForegroundColor: AppTheme.mutedText(context),
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(28),
+                    ),
+                  ),
+                  child: _isCancellingRide
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.4,
+                            color: Color(0xFF111827),
+                          ),
+                        )
+                      : const Text(
+                          'Submit',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -126,6 +126,8 @@ class _DriverModeViewState extends State<DriverModeView> {
   bool _showTopEarningsCard = false;
   int _topEarningsPage = 0;
   bool _onlineSummaryMode = false;
+  bool _fullScreenMapMode = false;
+  bool _awaitingInitialPreferences = false;
 
   // Full-screen online map & swipe-up sheet controller
   final DraggableScrollableController _onlineSheetController =
@@ -144,7 +146,7 @@ class _DriverModeViewState extends State<DriverModeView> {
     final isTrendsOverlay = _driverSubTab == 'earnings_trends';
     final isFullScreen =
         widget.profile.driverProfile != null &&
-        (isOnlineFullScreen || isTrendsOverlay);
+        (isOnlineFullScreen || _fullScreenMapMode || isTrendsOverlay);
     if (_lastReportedFullScreen == isFullScreen) return;
     _lastReportedFullScreen = isFullScreen;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -158,6 +160,7 @@ class _DriverModeViewState extends State<DriverModeView> {
     setState(() {
       _driverSubTab = widget.controlledSubTab ?? 'dashboard';
       _onlineSummaryMode = false;
+      _fullScreenMapMode = false;
       _onlineSheetExpanded = false;
     });
     _syncFullScreenCallback();
@@ -732,6 +735,7 @@ class _DriverModeViewState extends State<DriverModeView> {
       setState(() => _statusMessage = 'Please enter a valid plate number.');
       return;
     }
+    final isFirstTimeRegistration = widget.profile.driverProfile == null;
     setState(() {
       _isBusy = true;
       _statusMessage = null;
@@ -743,12 +747,107 @@ class _DriverModeViewState extends State<DriverModeView> {
         plateNumber: _plateController.text.trim(),
         licenseNumber: _licenseController.text.trim(),
       );
+      if (isFirstTimeRegistration && mounted) {
+        setState(() {
+          _awaitingInitialPreferences = true;
+          _driverSubTab = 'preferences';
+        });
+      }
       widget.onProfileUpdated();
       setState(
         () => _statusMessage = 'Driver vehicle submitted! Admin approval is required before you can go online.',
       );
     } catch (e) {
       setState(() => _statusMessage = e.toString());
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _toggleOnline(bool value) async {
+    final driverProfile = widget.profile.driverProfile;
+    if (value && driverProfile != null && !driverProfile.isApprovedForWork) {
+      setState(() {
+        _isOnline = false;
+        _statusMessage =
+            'Your driver & vehicle account is pending GoDude Admin approval. You can go online once approved.';
+      });
+      return;
+    }
+    setState(() {
+      _isBusy = true;
+      _statusMessage = null;
+    });
+    try {
+      final res = await widget.locationService.getCurrentFixDetailed();
+      final fix = res.isOk ? res.fix : null;
+
+      if (value && fix == null) {
+        if (mounted) {
+          setState(() {
+            _gpsIssue = res.status;
+            _gpsErrorMessage =
+                res.errorMessage ??
+                'Enable device GPS and grant location permission to go online.';
+            _statusMessage = _gpsErrorMessage;
+          });
+        }
+        return;
+      }
+
+      await widget.apiClient.setDriverAvailability(
+        isOnline: value,
+        lat: fix?.lat,
+        lng: fix?.lng,
+        accuracyM: fix?.accuracyM,
+      );
+
+      if (value && fix != null) {
+        setState(() {
+          _gpsIssue = null;
+          _gpsErrorMessage = null;
+          _lastFix = fix;
+        });
+        try {
+          final geo = await widget.apiClient.reverseGeocode(fix.lat, fix.lng);
+          if (mounted) setState(() => _operatingCity = geo.city);
+        } catch (_) {}
+        await _startLiveGpsStream();
+        await _refreshDriverRequests();
+      } else {
+        await widget.locationService.stopLiveStream();
+      }
+
+      if (mounted) {
+        setState(() {
+          _isOnline = value;
+          if (value) {
+            _driverSubTab = 'dashboard';
+            _onlineSheetExpanded = false;
+            _onlineSummaryMode = false;
+            _fullScreenMapMode = false;
+            _showTopEarningsCard = false;
+          } else {
+            _onlineSummaryMode = false;
+            _fullScreenMapMode = false;
+          }
+          _statusMessage = value
+              ? 'You are ONLINE and broadcasting live GPS${_operatingCity != null ? ' ($_operatingCity)' : ''}.'
+              : 'You are OFFLINE.';
+        });
+        widget.onOnlineStateChanged?.call(value);
+        _syncFullScreenCallback();
+      }
+      unawaited(_refreshDriverWallet());
+      unawaited(_refreshDemandHeatmap());
+      widget.onProfileUpdated();
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () => _statusMessage = e.toString().replaceFirst('Exception: ', ''),
+        );
+        unawaited(_refreshDrivingTime());
+      }
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }
@@ -2137,13 +2236,15 @@ class _DriverModeViewState extends State<DriverModeView> {
           ),
         Row(
           children: [
-            IconButton(
-              onPressed: () => setState(() => _driverSubTab = 'dashboard'),
-              icon: const Icon(Icons.arrow_back_rounded),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-            ),
-            const SizedBox(width: 12),
+            if (!_awaitingInitialPreferences) ...[
+              IconButton(
+                onPressed: () => setState(() => _driverSubTab = 'dashboard'),
+                icon: const Icon(Icons.arrow_back_rounded),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
+              ),
+              const SizedBox(width: 12),
+            ],
             Text(
               'Preferences',
               style: TextStyle(
@@ -2281,6 +2382,36 @@ class _DriverModeViewState extends State<DriverModeView> {
             ),
           ),
         ),
+        if (_awaitingInitialPreferences) ...[
+          const SizedBox(height: 16),
+          ElevatedButton(
+            onPressed: (_savingPreferences ||
+                    (!_acceptsRides && !_acceptsParcels && !_acceptsDeliveries))
+                ? null
+                : () async {
+                    await _updateServicePreferences(
+                      rides: _acceptsRides,
+                      parcels: _acceptsParcels,
+                      deliveries: _acceptsDeliveries,
+                    );
+                    if (!mounted) return;
+                    setState(() {
+                      _awaitingInitialPreferences = false;
+                      _driverSubTab = 'dashboard';
+                    });
+                  },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.primaryBlue,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: const StadiumBorder(),
+            ),
+            child: const Text(
+              'Save & Continue to Home',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -2507,9 +2638,8 @@ class _DriverModeViewState extends State<DriverModeView> {
     }
 
     if (hasDriverProfile &&
-        isOnlineEffective &&
         _driverSubTab == 'dashboard' &&
-        !_onlineSummaryMode) {
+        ((isOnlineEffective && !_onlineSummaryMode) || _fullScreenMapMode)) {
       return _buildOnlineFullScreenView(context);
     }
 
@@ -3151,29 +3281,46 @@ class _DriverModeViewState extends State<DriverModeView> {
                                     lng: _activeTrip!.destLng!,
                                   )
                                 : null;
+                            void openHomeMapFullScreen() {
+                              if (isOnlineEffective) {
+                                _returnToDrivingMap();
+                              } else {
+                                setState(() {
+                                  _fullScreenMapMode = true;
+                                  _onlineSheetExpanded = false;
+                                });
+                                _syncFullScreenCallback();
+                              }
+                            }
                             return ClipRRect(
                               borderRadius: BorderRadius.circular(18),
                               child: Stack(
                                 children: [
-                                  LiveRouteMap(
-                                    height: 215,
-                                    showOverlays: false,
-                                    origin: mapOrigin,
-                                    destination: mapDest,
-                                    demandZones: _demandZones,
-                                    focusPosition: _focusMapPosition,
-                                    focusSignal: _focusMapSignal,
-                                    liveDriverPosition: _lastFix != null
-                                        ? LatLngCoord(
-                                            lat: _lastFix!.lat,
-                                            lng: _lastFix!.lng,
-                                          )
-                                        : null,
-                                    isTripActive: _activeTrip != null,
-                                    vehicleType: _vehicleType,
-                                    distanceKm: _activeTrip?.distanceKm ?? 0,
-                                    etaMins: _activeTrip?.etaMins ?? 0,
-                                    isFlexibleMode: _activeTrip == null,
+                                  GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: openHomeMapFullScreen,
+                                    child: AbsorbPointer(
+                                      child: LiveRouteMap(
+                                        height: 215,
+                                        showOverlays: false,
+                                        origin: mapOrigin,
+                                        destination: mapDest,
+                                        demandZones: _demandZones,
+                                        focusPosition: _focusMapPosition,
+                                        focusSignal: _focusMapSignal,
+                                        liveDriverPosition: _lastFix != null
+                                            ? LatLngCoord(
+                                                lat: _lastFix!.lat,
+                                                lng: _lastFix!.lng,
+                                              )
+                                            : null,
+                                        isTripActive: _activeTrip != null,
+                                        vehicleType: _vehicleType,
+                                        distanceKm: _activeTrip?.distanceKm ?? 0,
+                                        etaMins: _activeTrip?.etaMins ?? 0,
+                                        isFlexibleMode: _activeTrip == null,
+                                      ),
+                                    ),
                                   ),
                                   Positioned(
                                     top: 10,
@@ -3184,17 +3331,7 @@ class _DriverModeViewState extends State<DriverModeView> {
                                       shape: const CircleBorder(),
                                       child: InkWell(
                                         customBorder: const CircleBorder(),
-                                        onTap: () {
-                                          if (isOnlineEffective) {
-                                            _returnToDrivingMap();
-                                          } else {
-                                            setState(
-                                              () => _driverSubTab =
-                                                  'earnings_trends',
-                                            );
-                                            unawaited(_refreshDemandHeatmap());
-                                          }
-                                        },
+                                        onTap: openHomeMapFullScreen,
                                         child: SizedBox(
                                           width: 38,
                                           height: 38,
@@ -3244,6 +3381,10 @@ class _DriverModeViewState extends State<DriverModeView> {
                             final drv = widget.profile.driverProfile!;
                             final blockedByDrivingRest =
                                 !_isOnline && _isDrivingCooldownActive;
+                            final canToggle =
+                                !_isBusy &&
+                                drv.isApprovedForWork &&
+                                !blockedByDrivingRest;
                             return Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
@@ -3326,6 +3467,40 @@ class _DriverModeViewState extends State<DriverModeView> {
                                       ],
                                     ),
                                   ),
+                                ElevatedButton.icon(
+                                  onPressed: canToggle
+                                      ? () => _toggleOnline(!_isOnline)
+                                      : null,
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor:
+                                        _isOnline && drv.isApprovedForWork
+                                        ? const Color(0xFFDC2626)
+                                        : AppTheme.primaryBlue,
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 14,
+                                    ),
+                                    shape: const StadiumBorder(),
+                                  ),
+                                  icon: _isOnline && drv.isApprovedForWork
+                                      ? const Icon(
+                                          Icons.power_settings_new_rounded,
+                                          size: 18,
+                                        )
+                                      : const _SteeringWheelIcon(
+                                          size: 18,
+                                          color: Colors.white,
+                                        ),
+                                  label: Text(
+                                    _isOnline && drv.isApprovedForWork
+                                        ? 'Go Offline'
+                                        : 'Go Online',
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                ),
                               ],
                             );
                           },
@@ -3374,47 +3549,6 @@ class _DriverModeViewState extends State<DriverModeView> {
                                 const Icon(
                                   Icons.chevron_right_rounded,
                                   size: 18,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        InkWell(
-                          onTap: () =>
-                              setState(() => _driverSubTab = 'profile'),
-                          borderRadius: BorderRadius.circular(12),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppTheme.softSurface(context),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    '${widget.profile.driverProfile!.vehicleName} · ${widget.profile.driverProfile!.plateNumber}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
-                                      color: AppTheme.primaryText(context),
-                                    ),
-                                  ),
-                                ),
-                                const Text(
-                                  'Driver Profile →',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppTheme.primaryBlue,
-                                  ),
                                 ),
                               ],
                             ),
@@ -3823,6 +3957,11 @@ class _DriverModeViewState extends State<DriverModeView> {
   Widget _buildOnlineFullScreenView(BuildContext context) {
     final hasUrgentWork = _activeTrip != null || _pendingOffers.isNotEmpty;
     final initialExtent = hasUrgentWork ? 0.62 : 0.14;
+    final drv = widget.profile.driverProfile;
+    final isApproved = drv?.isApprovedForWork ?? false;
+    final isOnlineEffective = _isOnline && isApproved;
+    final blockedByDrivingRest = !_isOnline && _isDrivingCooldownActive;
+    final canToggle = !_isBusy && isApproved && !blockedByDrivingRest;
 
     return Stack(
       children: [
@@ -3876,7 +4015,12 @@ class _DriverModeViewState extends State<DriverModeView> {
                         icon: Icons.home_outlined,
                         iconColor: AppTheme.slate900,
                         onTap: () {
-                          setState(() => _onlineSummaryMode = true);
+                          setState(() {
+                            if (isOnlineEffective) {
+                              _onlineSummaryMode = true;
+                            }
+                            _fullScreenMapMode = false;
+                          });
                           _syncFullScreenCallback();
                         },
                       ),
@@ -4028,6 +4172,46 @@ class _DriverModeViewState extends State<DriverModeView> {
             ),
           ),
           Positioned(
+            left: 84,
+            right: 84,
+            bottom: 122,
+            child: Center(
+              child: ElevatedButton.icon(
+                onPressed: canToggle
+                    ? () => _toggleOnline(!isOnlineEffective)
+                    : null,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: isOnlineEffective
+                      ? const Color(0xFFDC2626)
+                      : AppTheme.primaryBlue,
+                  foregroundColor: Colors.white,
+                  elevation: 6,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 12,
+                  ),
+                  shape: const StadiumBorder(),
+                ),
+                icon: isOnlineEffective
+                    ? const Icon(
+                        Icons.power_settings_new_rounded,
+                        size: 18,
+                      )
+                    : const _SteeringWheelIcon(
+                        size: 18,
+                        color: Colors.white,
+                      ),
+                label: Text(
+                  isOnlineEffective ? 'Go Offline' : 'Go Online',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
             right: 16,
             bottom: 122,
             child: Column(
@@ -4138,7 +4322,9 @@ class _DriverModeViewState extends State<DriverModeView> {
                                             ? 'Active Trip · ${_activeTrip!.status}'
                                             : (_onlineSheetExpanded
                                                   ? 'Trip Planner'
-                                                  : "You're online"),
+                                                  : (isOnlineEffective
+                                                        ? "You're online"
+                                                        : "You're offline")),
                                         textAlign: TextAlign.center,
                                         style: TextStyle(
                                           fontSize: 19,
@@ -4149,7 +4335,9 @@ class _DriverModeViewState extends State<DriverModeView> {
                                       if (!_onlineSheetExpanded &&
                                           !hasUrgentWork)
                                         Text(
-                                          'Swipe up for Trip Planner',
+                                          isOnlineEffective
+                                              ? 'Swipe up for Trip Planner & Go Offline'
+                                              : 'Swipe up for Trip Planner & Go Online',
                                           textAlign: TextAlign.center,
                                           style: TextStyle(
                                             fontSize: 11,

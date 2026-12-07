@@ -1988,9 +1988,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // The home dashboard hides online controls and request/wallet cards.
+      // The home dashboard shows online controls and hides request/wallet cards.
       expect(find.text("You're offline"), findsOneWidget);
-      expect(find.text('Go Online'), findsNothing);
+      expect(find.text('Go Online'), findsOneWidget);
       expect(find.byType(Switch), findsNothing);
       expect(find.text('Incoming Ride Requests'), findsNothing);
       expect(find.textContaining('Wallet:'), findsNothing);
@@ -2709,7 +2709,7 @@ void main() {
       // The wallet balance remains available in Earnings, not on the dashboard.
       expect(find.text("You're offline"), findsOneWidget);
       expect(find.text('Ready to go?'), findsOneWidget);
-      expect(find.text('Go Online'), findsNothing);
+      expect(find.text('Go Online'), findsOneWidget);
       expect(find.textContaining('Wallet:'), findsNothing);
       expect(find.textContaining('-LKR 93.00'), findsNothing);
 
@@ -3931,7 +3931,7 @@ class _DropOffRaceFakeApiClient extends _FakeApiClient {
 
 void _registerDriverFullScreenAndDropOffTests() {
   testWidgets(
-    'DriverModeView online map hides request and offline controls and opens Driving time',
+    'DriverModeView switches to full-screen online map, expands swipe-up panel without commission promo, opens Driving time, and goes offline',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(412, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -3974,8 +3974,8 @@ void _registerDriverFullScreenAndDropOffTests() {
           vehicleName: 'Honda Dio',
           plateNumber: 'WP BGH-1234',
           licenseNumber: 'B-8877665',
-          isOnline: true,
-          isAvailable: true,
+          isOnline: false,
+          isAvailable: false,
           isVerified: true,
           vehicleApproved: true,
           rating: 4.92,
@@ -4003,10 +4003,17 @@ void _registerDriverFullScreenAndDropOffTests() {
       );
       await tester.pumpAndSettle();
 
+      expect(find.text("You're offline"), findsOneWidget);
+      expect(find.text('Go Online'), findsOneWidget);
+      expect(fullScreenStates.last, isFalse);
+
+      // Tap Go Online -> immediately enters full-screen online mode
+      await tester.tap(find.text('Go Online'));
+      await tester.pumpAndSettle();
+
       expect(fullScreenStates.last, isTrue);
       expect(find.text('TODAY'), findsOneWidget);
       expect(find.text("You're online"), findsOneWidget);
-      expect(find.text('GO OFFLINE'), findsNothing);
       expect(find.text('Incoming Ride Requests'), findsNothing);
       expect(find.textContaining('0% commission'), findsNothing);
 
@@ -4019,7 +4026,7 @@ void _registerDriverFullScreenAndDropOffTests() {
       await tester.tap(find.byIcon(Icons.close_rounded));
       await tester.pumpAndSettle();
 
-      // Expand the Trip Planner panel without showing the removed request or offline controls.
+      // Expand the Trip Planner panel without the removed circular GO OFFLINE dock button.
       await tester.tap(find.byIcon(Icons.format_list_bulleted_rounded));
       await tester.pumpAndSettle();
 
@@ -4070,13 +4077,17 @@ void _registerDriverFullScreenAndDropOffTests() {
       expect(find.text('Maximum Driving Time'), findsOneWidget);
       expect(find.text('6 Hours Offline'), findsOneWidget);
 
-      // Return to the online map; the offline action remains absent.
+      // Return to full-screen online map, open Home Overview & tap Go Offline button
       await tester.tap(find.byIcon(Icons.arrow_back_rounded));
       await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.format_list_bulleted_rounded));
+      await tester.tap(find.byIcon(Icons.home_outlined));
       await tester.pumpAndSettle();
-      expect(fullScreenStates.last, isTrue);
-      expect(find.text('GO OFFLINE'), findsNothing);
+      await tester.tap(find.text('Go Offline'));
+      await tester.pumpAndSettle();
+
+      expect(fullScreenStates.last, isFalse);
+      expect(find.text("You're offline"), findsOneWidget);
+      expect(find.text('Go Online'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

@@ -403,10 +403,10 @@ driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
     } else if (!data.isOnline) {
       await removeDriverFromGeoIndex(driver.id, driver.vehicle_type);
       for (const bId of releasedBookingIds) {
-        await dispatchNextDriverForBooking(bId).catch(() => {});
+        await dispatchNextDriverForBooking(bId).catch(() => { });
       }
     }
-    await syncDriverPoolSnapshot(driver.id).catch(() => {});
+    await syncDriverPoolSnapshot(driver.id).catch(() => { });
 
     res.json({
       ok: true,
@@ -518,7 +518,7 @@ driverRouter.post('/location', async (req: AuthenticatedRequest, res) => {
 });
 
 driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
-  await expireTimedOutDispatchOffers().catch(() => {});
+  await expireTimedOutDispatchOffers().catch(() => { });
 
   const dRes = await query<{
     id: string;
@@ -587,7 +587,7 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
       isAvailable: driver.is_available,
       driverState: driver.driver_state as UnifiedDriverState,
       activeBookingId: driver.active_booking_id,
-    }).catch(() => {});
+    }).catch(() => { });
     driver.current_lat = qLat;
     driver.current_lng = qLng;
     driver.is_location_fresh = true;
@@ -643,7 +643,7 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
       ]
     );
     for (const row of waitingRes.rows) {
-      await dispatchNextDriverForBooking(row.id).catch(() => {});
+      await dispatchNextDriverForBooking(row.id).catch(() => { });
     }
     const refreshedState = await query<{
       driver_state: string;
@@ -704,19 +704,19 @@ driverRouter.get('/requests', async (req: AuthenticatedRequest, res) => {
   const offers = !driver.is_online
     ? []
     : (
-        await Promise.all(
-          offersRes.rows.map(async (r) => {
-            const b = await getBookingByIdForApi(r.booking_id);
-            return b
-              ? {
-                  ...b,
-                  distanceToPickupKm: Number(r.distance_to_pickup_km),
-                  expiresAt: r.expires_at ? new Date(r.expires_at).toISOString() : null,
-                }
-              : null;
-          })
-        )
-      ).filter(Boolean);
+      await Promise.all(
+        offersRes.rows.map(async (r) => {
+          const b = await getBookingByIdForApi(r.booking_id);
+          return b
+            ? {
+              ...b,
+              distanceToPickupKm: Number(r.distance_to_pickup_km),
+              expiresAt: r.expires_at ? new Date(r.expires_at).toISOString() : null,
+            }
+            : null;
+        })
+      )
+    ).filter(Boolean);
 
   const activeTrip = activeRes.rows[0]
     ? await getBookingByIdForApi(activeRes.rows[0].id)
@@ -898,7 +898,7 @@ driverRouter.patch('/preferences', async (req: AuthenticatedRequest, res) => {
     }
 
     for (const bid of releasedBookingIds) {
-      await dispatchNextDriverForBooking(bid).catch(() => {});
+      await dispatchNextDriverForBooking(bid).catch(() => { });
     }
 
     res.json({
@@ -1083,7 +1083,7 @@ driverRouter.get('/wallet', async (req: AuthenticatedRequest, res) => {
              updated_at = NOW()
          WHERE id = $1`,
         [drv.id]
-      ).catch(() => {});
+      ).catch(() => { });
     }
 
     const dailyMap = new Map<string, number>();
@@ -1166,11 +1166,11 @@ driverRouter.get('/wallet', async (req: AuthenticatedRequest, res) => {
     const liveSessionSec =
       drv.is_online && drv.online_session_started_at
         ? Math.max(
-            0,
-            Math.floor(
-              (Date.now() - new Date(drv.online_session_started_at).getTime()) / 1000
-            )
+          0,
+          Math.floor(
+            (Date.now() - new Date(drv.online_session_started_at).getTime()) / 1000
           )
+        )
         : 0;
     const onlineSecondsToday = baseSeconds + liveSessionSec;
 

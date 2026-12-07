@@ -1107,3 +1107,75 @@ test('Food Scenarios 31-33: City normalization eliminates CO5/postal codes, rest
   assert.ok(foundRest);
   assert.equal(foundRest.effectiveStatus, 'OUTSIDE_HOURS');
 });
+
+test('Food Scenario 34: PickMe Self Pickup zeros delivery fee, persists delivery notes & supports cancellation reason', async () => {
+  const admin = await createUserToken('admin', 'PickMe Food Admin');
+  const r = await setupApprovedRestaurant({
+    name: 'Jaffna PickMe Kitchen',
+    lat: 9.6615,
+    lng: 80.0255,
+    deliveryRadiusKm: 10,
+    adminToken: admin.token,
+  });
+  const dishRes = await api('/api/merchant/menu', {
+    method: 'POST',
+    token: r.merchToken,
+    body: {
+      name: 'Jaffna Crab Curry',
+      description: 'Fresh lagoon crab curry',
+      category: 'Rice & Curry',
+      priceLKR: 1850,
+    },
+  });
+  assert.equal(dishRes.status, 201);
+  const dishId = (dishRes.json.item as { id: string }).id;
+  const cust = await createUserToken('customer', 'PickMe Food Tester');
+
+  // 1. Self Pickup estimate must return deliveryFeeLKR = 0 even outside radius
+  const spEst = await api('/api/foods/estimate', {
+    method: 'POST',
+    token: cust.token,
+    body: {
+      restaurantId: r.restaurantId,
+      deliveryLat: 6.9147,
+      deliveryLng: 79.8501,
+      fulfillmentType: 'self_pickup',
+      items: [{ foodItemId: dishId, quantity: 1, portion: 'Regular', addonIds: [] }],
+    },
+  });
+  assert.equal(spEst.status, 200);
+  assert.equal(spEst.json.deliveryFeeLKR, 0);
+  assert.equal(spEst.json.distanceKm, 0);
+  assert.equal(spEst.json.finalPayableLKR, 1850);
+
+  // 2. Place Delivery order with PickMe deliveryOption, driverInstructions, alternativeContact & treatForFriend
+  const orderRes = await api('/api/foods/orders', {
+    method: 'POST',
+    token: cust.token,
+    body: {
+      restaurantId: r.restaurantId,
+      deliveryAddress: 'Hospital Road, Chundikuli, Jaffna',
+      deliveryLat: 9.665,
+      deliveryLng: 80.028,
+      paymentMethod: 'Cash on Delivery',
+      fulfillmentType: 'delivery',
+      deliveryOption: 'Meet outside',
+      driverInstructions: 'Call when near the green gate',
+      alternativeContact: '+94771119988',
+      treatForFriendName: 'Nimal',
+      treatForFriendPhone: '+94772223344',
+      items: [{ foodItemId: dishId, quantity: 1, portion: 'Regular', addonIds: [] }],
+    },
+  });
+  assert.equal(orderRes.status, 201);
+  const bookingId = (orderRes.json.booking as { id: string }).id;
+
+  // 3. Cancel before pickup with PickMe cancellation reason
+  const cancelRes = await api(`/api/bookings/${bookingId}/cancel`, {
+    method: 'POST',
+    token: cust.token,
+    body: { reason: 'Changed my mind' },
+  });
+  assert.equal(cancelRes.status, 200);
+  assert.equal((cancelRes.json.booking as { status: string }).status, 'Cancelled');
+});

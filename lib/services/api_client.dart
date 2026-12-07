@@ -1159,6 +1159,7 @@ class ApiClient {
 
   Future<Map<String, dynamic>> estimateFoodOrder({
     required String restaurantId,
+    String fulfillmentType = 'delivery',
     double? deliveryLat,
     double? deliveryLng,
     String? promoCode,
@@ -1169,6 +1170,7 @@ class ApiClient {
       '/api/foods/estimate',
       body: {
         'restaurantId': restaurantId,
+        'fulfillmentType': fulfillmentType,
         'deliveryLat': ?deliveryLat,
         'deliveryLng': ?deliveryLng,
         if (promoCode != null && promoCode.isNotEmpty) 'promoCode': promoCode,
@@ -1190,9 +1192,15 @@ class ApiClient {
 
   Future<ActivityBooking> placeFoodOrder({
     required String restaurantId,
+    String fulfillmentType = 'delivery',
     required String deliveryAddress,
     double? deliveryLat,
     double? deliveryLng,
+    String? deliveryOption,
+    String? driverInstructions,
+    String? alternativeContact,
+    String? treatForFriendName,
+    String? treatForFriendPhone,
     required String paymentMethod,
     String? promoCode,
     String? idempotencyKey,
@@ -1203,9 +1211,20 @@ class ApiClient {
       '/api/foods/orders',
       body: {
         'restaurantId': restaurantId,
+        'fulfillmentType': fulfillmentType,
         'deliveryAddress': deliveryAddress,
         'deliveryLat': ?deliveryLat,
         'deliveryLng': ?deliveryLng,
+        if (deliveryOption != null && deliveryOption.isNotEmpty)
+          'deliveryOption': deliveryOption,
+        if (driverInstructions != null && driverInstructions.isNotEmpty)
+          'driverInstructions': driverInstructions,
+        if (alternativeContact != null && alternativeContact.isNotEmpty)
+          'alternativeContact': alternativeContact,
+        if (treatForFriendName != null && treatForFriendName.isNotEmpty)
+          'treatForFriendName': treatForFriendName,
+        if (treatForFriendPhone != null && treatForFriendPhone.isNotEmpty)
+          'treatForFriendPhone': treatForFriendPhone,
         'paymentMethod': paymentMethod,
         if (promoCode != null && promoCode.isNotEmpty) 'promoCode': promoCode,
         if (idempotencyKey != null && idempotencyKey.isNotEmpty)

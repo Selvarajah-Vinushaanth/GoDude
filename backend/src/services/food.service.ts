@@ -278,6 +278,7 @@ export interface ValidatedOrderLine {
 export async function validateAndPriceFoodOrder(params: {
   client?: PoolClient;
   restaurantId: string;
+  fulfillmentType?: 'delivery' | 'self_pickup';
   deliveryLat?: number;
   deliveryLng?: number;
   promoCode?: string;
@@ -314,11 +315,12 @@ export async function validateAndPriceFoodOrder(params: {
     throw new Error(effective.reason ?? `${restaurant.name} is not accepting orders right now.`);
   }
 
-  let routeDistanceKm = Number(restaurant.distance_km ?? 2.0);
-  let routeTravelMins = Math.max(8, Math.round((routeDistanceKm / 24) * 60));
+  const isSelfPickup = params.fulfillmentType === 'self_pickup';
+  let routeDistanceKm = isSelfPickup ? 0 : Number(restaurant.distance_km ?? 2.0);
+  let routeTravelMins = isSelfPickup ? 0 : Math.max(8, Math.round((routeDistanceKm / 24) * 60));
   let routePolyline: LatLngPoint[] = [];
 
-  if (params.deliveryLat !== undefined || params.deliveryLng !== undefined) {
+  if (!isSelfPickup && (params.deliveryLat !== undefined || params.deliveryLng !== undefined)) {
     if (params.deliveryLat === undefined || params.deliveryLng === undefined) {
       throw new Error('Both deliveryLat and deliveryLng are required together.');
     }
@@ -516,22 +518,24 @@ export async function validateAndPriceFoodOrder(params: {
   );
   const perKmFee = Number(zonePerKmFee ?? config.per_km_fee_lkr);
 
-  let deliveryFeeLKR =
-    params.deliveryLat !== undefined
+  let deliveryFeeLKR = isSelfPickup
+    ? 0
+    : params.deliveryLat !== undefined
       ? Math.round(baseFee + Math.max(0, routeDistanceKm - baseKm) * perKmFee)
       : baseFee;
 
-  if (params.deliveryLat !== undefined) {
+  if (!isSelfPickup && params.deliveryLat !== undefined) {
     deliveryFeeLKR = Math.max(config.min_fee_lkr, deliveryFeeLKR);
   }
   if (
+    !isSelfPickup &&
     config.free_delivery_min_order_lkr !== null &&
     config.free_delivery_min_order_lkr > 0 &&
     subtotalLKR >= config.free_delivery_min_order_lkr
   ) {
     deliveryFeeLKR = 0;
   }
-  if (promoOffer?.discount_label?.toUpperCase().includes('FREE DELIVERY')) {
+  if (!isSelfPickup && promoOffer?.discount_label?.toUpperCase().includes('FREE DELIVERY')) {
     deliveryFeeLKR = 0;
   }
 
@@ -541,8 +545,9 @@ export async function validateAndPriceFoodOrder(params: {
   const savingsPct = Math.max(0, Math.min(100, Number(config.savings_pct ?? 10)));
   const savings = calculateSavingsAllocation(deliveryFeeLKR, savingsPct);
   const prepMins = Number(restaurant.prep_time_mins ?? restaurant.delivery_time_mins ?? 20);
-  const deliveryEtaMins =
-    params.deliveryLat !== undefined
+  const deliveryEtaMins = isSelfPickup
+    ? prepMins
+    : params.deliveryLat !== undefined
       ? prepMins + routeTravelMins
       : Number(restaurant.delivery_time_mins ?? 25);
 

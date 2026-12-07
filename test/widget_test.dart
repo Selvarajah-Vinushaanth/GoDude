@@ -230,6 +230,12 @@ class _FakeApiClient extends ApiClient {
     required String paymentMethod,
     String? promoCode,
     String? idempotencyKey,
+    String fulfillmentType = 'delivery',
+    String? deliveryOption,
+    String? driverInstructions,
+    String? alternativeContact,
+    String? treatForFriendName,
+    String? treatForFriendPhone,
     required List<CartItem> cartItems,
   }) async {
     foodOrderCalls++;
@@ -1456,12 +1462,23 @@ void main() {
       expect(find.text('LKR 1,300'), findsWidgets);
       expect(find.text('LKR 1,600'), findsOneWidget);
 
-      // Open checkout modal via floating cart bar
+      // Open My Cart via floating two-tone PickMe cart bar
       await tester.tap(find.textContaining('View Cart'));
       await tester.pump();
-      expect(find.text('Order Summary & Checkout'), findsOneWidget);
+      expect(find.text('My Cart'), findsOneWidget);
 
+      // Step 1: Confirm delivery location map -> Confirm -> Skip Save Address
       await tester.tap(find.byKey(const ValueKey('food_checkout_review_btn')));
+      await tester.pumpAndSettle();
+      expect(find.text('Confirm your location'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('food_confirm_pin_btn')));
+      await tester.pumpAndSettle();
+      expect(find.text('Save your address details'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('food_save_address_skip_btn')),
+      );
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('confirm_booking_submit_btn')),
@@ -2157,6 +2174,7 @@ void main() {
       expect(find.text('Favourites (1)'), findsOneWidget);
 
       // Customer can open the closed restaurant's Menu to view details and dishes
+      await tester.ensureVisible(find.text('Menu'));
       await tester.tap(find.text('Menu'));
       await tester.pumpAndSettle();
 
@@ -2954,30 +2972,38 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Step 1: Open Checkout & tap Review & Pay
+      // Step 1: Open PickMe My Cart & tap Confirm delivery location
       await tester.tap(find.textContaining('View Cart'));
       await tester.pumpAndSettle();
+      expect(find.text('My Cart'), findsOneWidget);
+      expect(find.text('Chicken Kottu'), findsWidgets);
       await tester.tap(find.byKey(const ValueKey('food_checkout_review_btn')));
       await tester.pumpAndSettle();
 
-      // Must be on Confirmation Screen with zero orders created yet
-      expect(
-        find.byKey(const ValueKey('confirm_booking_submit_btn')),
-        findsOneWidget,
-      );
-      expect(find.text('2x Chicken Kottu'), findsOneWidget);
+      // Must be on Confirm your location map with zero orders created yet
+      expect(find.text('Confirm your location'), findsOneWidget);
       expect(placeOrderCount, 0);
 
-      // Go Back / Edit does NOT submit order
+      // Go Back from Confirm Location map does NOT submit order
       await tester.tap(
         find.byKey(const ValueKey('confirm_screen_go_back_btn')),
       );
       await tester.pumpAndSettle();
       expect(placeOrderCount, 0);
 
-      // Open Confirmation Screen again & tap Confirm Booking twice quickly -> only 1 submission
+      // Re-open Confirm Location -> Confirm -> Skip Save Address -> tap Place the Order twice quickly -> only 1 submission
       await tester.tap(find.byKey(const ValueKey('food_checkout_review_btn')));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('food_confirm_pin_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('food_save_address_skip_btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('confirm_booking_submit_btn')),
+        findsOneWidget,
+      );
       await tester.tap(
         find.byKey(const ValueKey('confirm_booking_submit_btn')),
       );
@@ -2986,6 +3012,25 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(placeOrderCount, 1);
+
+      // Lands on Live Food Order Tracking & supports PickMe Cancellation Reasons
+      expect(
+        find.text('Waiting for the Merchant Partner to accept your order.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('food_order_cancel_btn')));
+      await tester.pumpAndSettle();
+      expect(find.text('Order cancellation'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('food_cancel_confirm_yes_btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Cancellation reasons'), findsOneWidget);
+      await tester.tap(find.text('Changed my mind'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('food_cancel_submit_btn')));
+      await tester.pumpAndSettle();
+      expect(find.text('Order Cancelled Successfully'), findsOneWidget);
     },
   );
 
@@ -3319,9 +3364,16 @@ void main() {
       await tester.tap(find.textContaining('View Cart'));
       await tester.pumpAndSettle();
 
-      // Even Checkout modal suppresses bottom bar so Review & Pay is unobstructed
+      // Even My Cart & Confirm Location suppress bottom bar so actions are unobstructed
       expect(find.byType(GlassFloatingNavBar), findsNothing);
       await tester.tap(find.byKey(const ValueKey('food_checkout_review_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byType(GlassFloatingNavBar), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('food_confirm_pin_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('food_save_address_skip_btn')),
+      );
       await tester.pumpAndSettle();
 
       expect(find.byType(GlassFloatingNavBar), findsNothing);
@@ -3704,6 +3756,7 @@ void main() {
       expect(find.textContaining('Jaffna Town · Jaffna'), findsOneWidget);
       expect(find.text('View Menu →'), findsOneWidget);
 
+      await tester.ensureVisible(find.textContaining('Valampuri Kitchen'));
       await tester.tap(find.textContaining('Valampuri Kitchen'));
       await tester.pumpAndSettle();
       expect(find.text('All Restaurants'), findsOneWidget);

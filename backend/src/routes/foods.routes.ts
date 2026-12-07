@@ -173,6 +173,7 @@ const orderItemSchema = z.object({
 
 const estimateFoodSchema = z.object({
   restaurantId: z.string().min(2),
+  fulfillmentType: z.enum(['delivery', 'self_pickup']).optional().default('delivery'),
   deliveryLat: z.number().min(-90).max(90).optional(),
   deliveryLng: z.number().min(-180).max(180).optional(),
   promoCode: z.string().max(40).optional(),
@@ -184,6 +185,7 @@ foodsRouter.post('/estimate', requireAuth, async (req, res) => {
     const data = estimateFoodSchema.parse(req.body);
     const quote = await validateAndPriceFoodOrder({
       restaurantId: data.restaurantId,
+      fulfillmentType: data.fulfillmentType,
       deliveryLat: data.deliveryLat,
       deliveryLng: data.deliveryLng,
       promoCode: data.promoCode,
@@ -213,9 +215,15 @@ foodsRouter.post('/estimate', requireAuth, async (req, res) => {
 
 const orderSchema = z.object({
   restaurantId: z.string().min(2),
+  fulfillmentType: z.enum(['delivery', 'self_pickup']).optional().default('delivery'),
   deliveryAddress: z.string().min(4).max(250),
   deliveryLat: z.number().min(-90).max(90).optional(),
   deliveryLng: z.number().min(-180).max(180).optional(),
+  deliveryOption: z.string().max(60).optional(),
+  driverInstructions: z.string().max(240).optional(),
+  alternativeContact: z.string().max(40).optional(),
+  treatForFriendName: z.string().max(80).optional(),
+  treatForFriendPhone: z.string().max(40).optional(),
   paymentMethod: z.string().min(2).max(60),
   promoCode: z.string().max(40).optional(),
   idempotencyKey: z.string().min(8).max(120).optional(),
@@ -247,11 +255,25 @@ foodsRouter.post('/orders', requireAuth, async (req: AuthenticatedRequest, res) 
       const quote = await validateAndPriceFoodOrder({
         client,
         restaurantId: data.restaurantId,
+        fulfillmentType: data.fulfillmentType,
         deliveryLat: data.deliveryLat,
         deliveryLng: data.deliveryLng,
         promoCode: data.promoCode,
         items: data.items,
       });
+
+      const orderNoteParts: string[] = [];
+      if (data.fulfillmentType === 'self_pickup') orderNoteParts.push('Self Pickup');
+      if (data.deliveryOption?.trim()) orderNoteParts.push(`Drop-off: ${data.deliveryOption.trim()}`);
+      if (data.alternativeContact?.trim()) orderNoteParts.push(`Alt contact: ${data.alternativeContact.trim()}`);
+      if (data.treatForFriendName?.trim()) {
+        const fp = data.treatForFriendPhone?.trim();
+        orderNoteParts.push(
+          fp ? `Treat for: ${data.treatForFriendName.trim()} (${fp})` : `Treat for: ${data.treatForFriendName.trim()}`
+        );
+      }
+      if (data.driverInstructions?.trim()) orderNoteParts.push(`Note: ${data.driverInstructions.trim()}`);
+      const composedOrderNote = orderNoteParts.length > 0 ? orderNoteParts.join(' | ').slice(0, 300) : null;
 
       const initialPayment = resolveInitialPaymentState({
         paymentMethod: data.paymentMethod,
@@ -280,7 +302,7 @@ foodsRouter.post('/orders', requireAuth, async (req: AuthenticatedRequest, res) 
             route_polyline, subtotal_lkr, delivery_or_service_fee_lkr, service_fee_lkr,
             discount_lkr, total_paid_lkr, savings_earned_lkr,
             rider_earnings_lkr, platform_commission_lkr,
-            eta_mins, estimated_prep_mins, estimated_distance_km, items_summary, idempotency_key
+            eta_mins, estimated_prep_mins, estimated_distance_km, items_summary, parcel_note, idempotency_key
           ) VALUES (
             $1, $2, $3, 'Food Delivery', 'food', $4, $5,
             'Confirmed', 1, $6, $7,
@@ -288,7 +310,7 @@ foodsRouter.post('/orders', requireAuth, async (req: AuthenticatedRequest, res) 
             $14::jsonb, $15, $16, $17,
             $18, $19, $20,
             $21, $22,
-            $23, $24, $25, $26::jsonb, $27
+            $23, $24, $25, $26::jsonb, $27, $28
           )`,
           [
             newId,
@@ -301,7 +323,7 @@ foodsRouter.post('/orders', requireAuth, async (req: AuthenticatedRequest, res) 
             restaurant.address,
             restaurant.lat,
             restaurant.lng,
-            data.deliveryAddress,
+            data.fulfillmentType === 'self_pickup' ? `Self Pickup — ${restaurant.address}` : data.deliveryAddress,
             data.deliveryLat ?? null,
             data.deliveryLng ?? null,
             JSON.stringify(quote.routePolyline),
@@ -317,6 +339,7 @@ foodsRouter.post('/orders', requireAuth, async (req: AuthenticatedRequest, res) 
             Number(restaurant.prep_time_mins ?? restaurant.delivery_time_mins ?? 20),
             quote.routeDistanceKm,
             JSON.stringify(quote.itemsSummary),
+            composedOrderNote,
             idempotencyKey,
           ]
         );

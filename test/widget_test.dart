@@ -439,6 +439,62 @@ class _FakeApiClient extends ApiClient {
   }
 
   @override
+  Future<ActivityBooking> cancelBooking(
+    String bookingId, {
+    String? reason,
+  }) async {
+    return ActivityBooking(
+      id: bookingId,
+      serviceType: 'Ride Booking',
+      bookingMode: 'p2p',
+      title: 'Cancelled Ride',
+      subtitle: reason ?? 'Cancelled',
+      createdAt: 'Now',
+      status: 'Cancelled',
+      paymentMethod: 'Cash',
+      paymentStatus: 'Cancelled',
+      pickupAddress: 'Pickup',
+      destinationAddress: 'Drop',
+      subtotalLKR: 450,
+      deliveryOrServiceFeeLKR: 0,
+      discountLKR: 0,
+      totalPaidLKR: 450,
+      savingsEarnedLKR: 0,
+      etaMins: 0,
+      distanceKm: 5.0,
+      progressStep: 0,
+    );
+  }
+
+  @override
+  Future<ActivityBooking> expandRideSearchVehicles(
+    String bookingId,
+    List<VehicleTypeId> vehicleTypes,
+  ) async {
+    return ActivityBooking(
+      id: bookingId,
+      serviceType: 'Ride Booking',
+      bookingMode: 'p2p',
+      title: 'Confirmed Ride',
+      subtitle: 'Expanded search',
+      createdAt: 'Now',
+      status: 'Searching',
+      paymentMethod: 'Cash',
+      paymentStatus: 'Pending',
+      pickupAddress: 'Pickup',
+      destinationAddress: 'Drop',
+      subtotalLKR: 450,
+      deliveryOrServiceFeeLKR: 0,
+      discountLKR: 0,
+      totalPaidLKR: 450,
+      savingsEarnedLKR: 45,
+      etaMins: 5,
+      distanceKm: 5.0,
+      progressStep: 1,
+    );
+  }
+
+  @override
   Future<Map<String, dynamic>> createParcelBooking({
     required VehicleTypeId vehicleType,
     required String senderName,
@@ -3169,16 +3225,30 @@ void main() {
         find.byKey(const ValueKey('confirm_screen_go_back_btn')),
         findsOneWidget,
       );
+      expect(find.text('Confirm your pickup'), findsOneWidget);
       await tester.tap(
         find.byKey(const ValueKey('confirm_booking_submit_btn')),
       );
       await tester.pumpAndSettle();
       expect(api.rideBookingCalls, 1);
 
-      // Close receipt -> return back to Home -> verify GlassFloatingNavBar reappears
-      await tester.tap(find.byIcon(Icons.close).last);
-      await tester.pump(const Duration(seconds: 4));
+      // Step 5: Searching nearby drivers radar screen -> Step 6: Cancellation reasons -> Submit -> returns to Route & Vehicles
+      expect(find.textContaining('Searching nearby'), findsOneWidget);
+      expect(find.text('Book Another Ride'), findsOneWidget);
+      expect(find.text('Select vehicles'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('ride_searching_cancel_btn')),
+      );
       await tester.pumpAndSettle();
+      expect(find.text('Cancellation reasons'), findsOneWidget);
+      await tester.tap(find.text('Booked by mistake'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('ride_cancel_submit_btn')),
+      );
+      await tester.pumpAndSettle();
+
+      // Returned to Step 3 (Route & Vehicles) -> return back to Home -> verify GlassFloatingNavBar reappears
       await tester.tap(find.byTooltip('Edit Locations'));
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.arrow_back_rounded).first);

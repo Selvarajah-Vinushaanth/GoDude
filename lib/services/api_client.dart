@@ -656,6 +656,20 @@ class ApiClient {
     return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
   }
 
+  Future<ActivityBooking> expandRideSearchVehicles(
+    String bookingId,
+    List<VehicleTypeId> vehicleTypes,
+  ) async {
+    final res = await _request(
+      'POST',
+      '/api/rides/$bookingId/expand-vehicles',
+      body: {
+        'vehicleTypes': vehicleTypes.map((v) => v.name).toList(),
+      },
+    );
+    return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
+  }
+
   // ==================== PARCEL DELIVERY ====================
   Future<Map<String, dynamic>> fetchParcelConfig() async {
     return _request('GET', '/api/parcels/config');

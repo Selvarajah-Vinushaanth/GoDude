@@ -11,6 +11,7 @@ import {
   cancelBooking,
   createRideBooking,
   dispatchNextDriverForBooking,
+  expandRideSearchVehicles,
   expireTimedOutDispatchOffers,
 } from '../services/dispatch.service.js';
 import {
@@ -357,6 +358,26 @@ ridesRouter.post('/rides/:id/retry-dispatch', async (req: AuthenticatedRequest, 
   } catch (err) {
     res.status(400).json({
       error: err instanceof Error ? err.message : 'Failed to retry dispatch',
+    });
+  }
+});
+
+const expandVehiclesSchema = z.object({
+  vehicleTypes: z.array(z.string().min(1).max(32)).min(1).max(3),
+});
+
+ridesRouter.post('/rides/:id/expand-vehicles', async (req: AuthenticatedRequest, res) => {
+  try {
+    const data = expandVehiclesSchema.parse(req.body);
+    const result = await expandRideSearchVehicles({
+      bookingId: String(req.params.id),
+      customerId: req.user!.sub,
+      vehicleTypes: data.vehicleTypes,
+    });
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Failed to expand vehicle search',
     });
   }
 });

@@ -1552,11 +1552,16 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         },
         onBookingCreated: (booking) {
           setState(() {
-            _suppressBottomNav = false;
             _rebookParcelSeed = null;
             _upsertBooking(booking);
           });
-          _showToast('${booking.serviceType} ${booking.id} dispatched!');
+          if (booking.serviceType != 'Ride Booking') {
+            _showToast('${booking.serviceType} ${booking.id} dispatched!');
+          }
+        },
+        onBookingUpdated: (booking) {
+          if (!mounted) return;
+          setState(() => _upsertBooking(booking));
         },
         onBackHome: () => setState(() {
           _suppressBottomNav = false;

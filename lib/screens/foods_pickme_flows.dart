@@ -80,7 +80,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                         _pickMeCircleIconBtn(
                           icon: Icons.arrow_back_rounded,
                           tooltip: 'Back to Home',
-                          onTap: widget.onBackHome,
+                          onTap: _handleFoodBack,
                         ),
                         const SizedBox(width: 12),
                         Expanded(
@@ -272,7 +272,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
             ),
           ),
 
-          // POPULAR CATEGORIES (Horizontal scrollable PickMe circular dish strip)
+          // POPULAR CATEGORIES (4x2 non-scrollable PickMe circular dish grid)
           if (!hasQuery) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
@@ -285,72 +285,74 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                 ),
               ),
             ),
-            SizedBox(
-              height: 82,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
                 itemCount: _kPickMeFoodCategories.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 12),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 4,
+                  childAspectRatio: 0.88,
+                  crossAxisSpacing: 8,
+                  mainAxisSpacing: 10,
+                ),
                 itemBuilder: (context, idx) {
                   final cat = _kPickMeFoodCategories[idx];
                   final active = _searchController.text.trim().toLowerCase() ==
                       cat.query.toLowerCase();
-                  return SizedBox(
-                    width: 68,
-                    child: InkWell(
-                      onTap: () {
-                        _update(() {
-                          _searchController.text = active ? '' : cat.query;
-                          if (!active) _recordRecentSearch(cat.label);
-                        });
-                      },
-                      borderRadius: BorderRadius.circular(14),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 54,
-                            height: 54,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: active
-                                    ? AppTheme.foodGreen
-                                    : AppTheme.subtleBorder(context),
-                                width: active ? 2.5 : 1,
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.08),
-                                  blurRadius: 6,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            child: ClipOval(
-                              child: FoodIllustration(
-                                type: cat.illustrationType,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            cat.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight:
-                                  active ? FontWeight.w800 : FontWeight.w600,
+                  return InkWell(
+                    onTap: () {
+                      _update(() {
+                        _searchController.text = active ? '' : cat.query;
+                        if (!active) _recordRecentSearch(cat.label);
+                      });
+                    },
+                    borderRadius: BorderRadius.circular(14),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 54,
+                          height: 54,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
                               color: active
                                   ? AppTheme.foodGreen
-                                  : AppTheme.primaryText(context),
+                                  : AppTheme.subtleBorder(context),
+                              width: active ? 2.5 : 1,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.08),
+                                blurRadius: 6,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: ClipOval(
+                            child: FoodIllustration(
+                              type: cat.illustrationType,
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          cat.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight:
+                                active ? FontWeight.w800 : FontWeight.w600,
+                            color: active
+                                ? AppTheme.foodGreen
+                                : AppTheme.primaryText(context),
+                          ),
+                        ),
+                      ],
                     ),
                   );
                 },
@@ -732,6 +734,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                     padding: const EdgeInsets.all(22),
                     borderRadius: 20,
                     child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         const Icon(
                           Icons.storefront_outlined,
@@ -749,29 +752,43 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                             color: AppTheme.mutedText(context),
                           ),
                         ),
-                        const SizedBox(height: 12),
-                        Wrap(
-                          spacing: 8,
-                          children: [
-                            if (hasQuery)
-                              OutlinedButton(
-                                onPressed: () =>
-                                    _update(() => _searchController.clear()),
-                                child: const Text('Clear Search'),
+                        const SizedBox(height: 16),
+                        if (hasQuery) ...[
+                          OutlinedButton.icon(
+                            onPressed: () =>
+                                _update(() => _searchController.clear()),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: const StadiumBorder(),
+                              side: BorderSide(
+                                color: AppTheme.subtleBorder(context),
                               ),
-                            ElevatedButton.icon(
-                              onPressed: _openDeliveryLocationSearchModal,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.foodGreen,
-                                foregroundColor: Colors.white,
-                              ),
-                              icon: const Icon(
-                                Icons.edit_location_alt,
-                                size: 15,
-                              ),
-                              label: const Text('Change Delivery Area'),
                             ),
-                          ],
+                            icon: const Icon(Icons.close_rounded, size: 16),
+                            label: const Text(
+                              'Clear Search',
+                              style: TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        ElevatedButton.icon(
+                          onPressed: _openDeliveryLocationSearchModal,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppTheme.foodGreen,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: const StadiumBorder(),
+                            elevation: 0,
+                          ),
+                          icon: const Icon(
+                            Icons.edit_location_alt,
+                            size: 16,
+                          ),
+                          label: const Text(
+                            'Change Delivery Area',
+                            style: TextStyle(fontWeight: FontWeight.w800),
+                          ),
                         ),
                       ],
                     ),

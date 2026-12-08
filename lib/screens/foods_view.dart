@@ -1811,6 +1811,55 @@ class _FoodsViewState extends State<FoodsView> {
     }
   }
 
+  void _handleFoodBack() {
+    if (_showCancelReasonsScreen) {
+      setState(() => _showCancelReasonsScreen = false);
+      return;
+    }
+    if (_confirmedReceipt != null) {
+      setState(() => _confirmedReceipt = null);
+      return;
+    }
+    if (_showSaveAddressScreen) {
+      setState(() {
+        _showSaveAddressScreen = false;
+        _showConfirmLocationMap = true;
+      });
+      return;
+    }
+    if (_showConfirmLocationMap) {
+      setState(() => _showConfirmLocationMap = false);
+      return;
+    }
+    if (_showCheckoutModal) {
+      setState(() {
+        _showCheckoutModal = false;
+        _deliveryLocationConfirmed = false;
+      });
+      return;
+    }
+    if (_customizingFood != null) {
+      setState(() => _customizingFood = null);
+      return;
+    }
+    if (_showSearchOverlay) {
+      setState(() => _showSearchOverlay = false);
+      return;
+    }
+    if (_activeRestaurant != null) {
+      setState(() => _selectedRestaurantId = null);
+      return;
+    }
+    if (_showFavoritesOnly || _searchController.text.trim().isNotEmpty) {
+      setState(() {
+        _showFavoritesOnly = false;
+        _searchController.clear();
+      });
+      return;
+    }
+    widget.onBackHome();
+  }
+
   @override
   Widget build(BuildContext context) {
     _syncModalVisibility();
@@ -1837,7 +1886,14 @@ class _FoodsViewState extends State<FoodsView> {
         _confirmedReceipt == null &&
         !_showCancelReasonsScreen;
 
-    return Stack(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          _handleFoodBack();
+        }
+      },
+      child: Stack(
       children: [
         // MAIN FOOD HOME OR RESTAURANT MENU
         if (_activeRestaurant == null)
@@ -1917,6 +1973,7 @@ class _FoodsViewState extends State<FoodsView> {
             ),
           ),
       ],
+      ),
     );
   }
 

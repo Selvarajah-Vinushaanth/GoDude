@@ -1452,7 +1452,10 @@ class _HomeViewState extends State<HomeView> {
                                     height: 58,
                                     child: FoodIllustration(
                                       type: fav.illustrationType,
-                                      imageUrl: restaurantImageUrl(fav, widget.foodItems),
+                                      imageUrl: restaurantImageUrl(
+                                        fav,
+                                        widget.foodItems,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -1743,7 +1746,10 @@ class _HomeViewState extends State<HomeView> {
                                   height: 72,
                                   child: FoodIllustration(
                                     type: rest.illustrationType,
-                                    imageUrl: restaurantImageUrl(rest, widget.foodItems),
+                                    imageUrl: restaurantImageUrl(
+                                      rest,
+                                      widget.foodItems,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -2208,9 +2214,7 @@ class _HomeViewState extends State<HomeView> {
               ? AppTheme.brandDeepTeal
               : accentColor)
         : Colors.white;
-    final badgeFill = imageUrl.isNotEmpty
-        ? Colors.white.withValues(alpha: 0.9)
-        : darkText
+    final badgeFill = darkText
         ? (accentColor == AppTheme.brandSunshine
               ? AppTheme.brandSunshine.withValues(alpha: 0.35)
               : AppTheme.brandTeal.withValues(alpha: 0.14))
@@ -2244,34 +2248,16 @@ class _HomeViewState extends State<HomeView> {
         ),
         child: Stack(
           children: [
+            // Cut-out artwork (transparent PNG) from the database-driven image slots.
             if (imageUrl.isNotEmpty)
-              Positioned.fill(
+              Positioned(
+                right: 8,
+                bottom: 8,
+                top: 52,
+                width: 96,
                 child: Align(
-                  alignment: Alignment.centerRight,
-                  child: FractionallySizedBox(
-                    widthFactor: 0.55,
-                    heightFactor: 1,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        AppNetworkImage(url: imageUrl),
-                        // Fade the photo into the card so the title stays readable.
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.centerLeft,
-                              end: Alignment.centerRight,
-                              colors: [
-                                gradient.first,
-                                gradient.first.withValues(alpha: 0.0),
-                              ],
-                              stops: const [0.0, 0.7],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                  alignment: Alignment.bottomRight,
+                  child: AppNetworkImage(url: imageUrl, fit: BoxFit.contain),
                 ),
               ),
             Positioned(
@@ -2320,16 +2306,21 @@ class _HomeViewState extends State<HomeView> {
                     ],
                   ),
                   Flexible(
-                    child: Text(
-                      actionLabel,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: darkText
-                            ? AppTheme.brandTealDark
-                            : textColor.withValues(alpha: 0.96),
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w800,
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        right: imageUrl.isNotEmpty ? 92 : 0,
+                      ),
+                      child: Text(
+                        actionLabel,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: darkText
+                              ? AppTheme.brandTealDark
+                              : textColor.withValues(alpha: 0.96),
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
                   ),

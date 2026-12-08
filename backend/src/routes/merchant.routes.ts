@@ -9,7 +9,7 @@ import {
   getSocketIo,
 } from '../services/dispatch.service.js';
 import { mapRestaurantForApi, RestaurantRow } from '../services/food.service.js';
-import { resolveImageUrl } from '../services/media.service.js';
+import { MEDIA_ROUTE_PREFIX, resolveImageUrl } from '../services/media.service.js';
 import {
   assertValidGpsCoordinates,
   geocodeSriLankaAddress,
@@ -64,6 +64,14 @@ const operatingHoursSchema = z
   })
   .optional();
 
+/** Images must live in our bucket: only '' (none) or a backend media path is accepted. */
+const bucketImageField = z
+  .string()
+  .max(400)
+  .refine((v) => v === '' || v.startsWith(MEDIA_ROUTE_PREFIX), {
+    message: 'Images must be uploaded to GO dUDe storage; external image URLs are not allowed',
+  });
+
 const registerRestaurantSchema = z.object({
   claimRestaurantId: z.string().optional(),
   name: z
@@ -83,8 +91,8 @@ const registerRestaurantSchema = z.object({
   minOrderLKR: z.number().int().min(0).max(20000).optional().default(0),
   prepTimeMins: z.number().int().min(5).max(90).optional().default(20),
   contactPhone: z.string().trim().max(30).optional().default(''),
-  logoUrl: z.string().max(400).optional().default(''),
-  coverUrl: z.string().max(400).optional().default(''),
+  logoUrl: bucketImageField.optional().default(''),
+  coverUrl: bucketImageField.optional().default(''),
   operatingHours: operatingHoursSchema,
   cuisineTags: z.array(z.string()).optional(),
 });
@@ -231,8 +239,8 @@ const updateRestaurantSchema = z.object({
   deliveryRadiusKm: z.number().min(1).max(30).optional(),
   minOrderLKR: z.number().int().min(0).max(20000).optional(),
   contactPhone: z.string().trim().max(30).optional(),
-  logoUrl: z.string().max(400).optional(),
-  coverUrl: z.string().max(400).optional(),
+  logoUrl: bucketImageField.optional(),
+  coverUrl: bucketImageField.optional(),
   featuredPromo: z.string().max(120).nullable().optional(),
   tagline: z.string().max(200).optional(),
   address: z.string().trim().min(2).max(250).optional(),
@@ -444,7 +452,7 @@ const createMenuItemSchema = z.object({
   prepTimeMins: z.number().int().min(3).max(90).optional().default(15),
   calories: z.number().int().min(50).max(4000).optional().default(750),
   illustrationType: z.string().optional().default('kottu'),
-  imageUrl: z.string().max(400).optional().default(''),
+  imageUrl: bucketImageField.optional().default(''),
   minAddons: z.number().int().min(0).max(10).optional().default(0),
   maxAddons: z.number().int().min(0).max(20).optional().default(10),
 });
@@ -536,7 +544,7 @@ const updateMenuItemSchema = z.object({
   isSpicy: z.boolean().optional(),
   prepTimeMins: z.number().int().min(3).max(90).optional(),
   isAvailable: z.boolean().optional(),
-  imageUrl: z.string().max(400).optional(),
+  imageUrl: bucketImageField.optional(),
   minAddons: z.number().int().min(0).max(10).optional(),
   maxAddons: z.number().int().min(0).max(20).optional(),
 });

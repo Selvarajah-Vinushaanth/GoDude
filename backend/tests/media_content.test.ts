@@ -90,7 +90,8 @@ test.after(async () => {
 
 test('resolveImageUrl prefers the registered object path over the legacy URL', () => {
   assert.equal(resolveImageUrl('a/b c/d.jpg', 'https://x/y.jpg'), '/api/media/a/b%20c/d.jpg');
-  assert.equal(resolveImageUrl(null, 'https://x/y.jpg'), 'https://x/y.jpg');
+  assert.equal(resolveImageUrl(null, 'https://x/y.jpg'), '');
+  assert.equal(resolveImageUrl(null, '/api/media/a/b.jpg'), '/api/media/a/b.jpg');
   assert.equal(resolveImageUrl(undefined, undefined), '');
 });
 
@@ -99,7 +100,7 @@ test('food item images come from the database and never expose a bucket URL', as
   assert.equal(res.status, 200);
   const byId = new Map<string, any>(res.json.foodItems.map((f: any) => [f.id, f]));
   assert.equal(byId.get(itemId).imageUrl, `/api/media/${assetPath}`);
-  assert.equal(byId.get(legacyItemId).imageUrl, 'https://example.com/legacy.jpg');
+  assert.equal(byId.get(legacyItemId).imageUrl, '');
   assert.ok(!JSON.stringify(res.json).includes('storage.googleapis.com'));
 });
 

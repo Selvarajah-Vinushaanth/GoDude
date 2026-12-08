@@ -121,6 +121,7 @@ class _PartnerRootShellState extends State<PartnerRootShell>
   String? _toastMessage;
   bool _driverFullScreenOnline = false;
   bool _driverIsOnline = false;
+  Map<String, String> _appImages = const {};
 
   int get _unreadInboxCount =>
       _driverNotifications.where((n) => n['isRead'] != true).length;
@@ -161,7 +162,10 @@ class _PartnerRootShellState extends State<PartnerRootShell>
     try {
       final boot = await _apiClient.fetchBootstrap();
       if (mounted) {
-        setState(() => _locations = boot.locations);
+        setState(() {
+          _locations = boot.locations;
+          _appImages = boot.appImages;
+        });
       }
     } catch (_) {}
 
@@ -447,6 +451,7 @@ class _PartnerRootShellState extends State<PartnerRootShell>
       String selectedRole = 'driver';
       return AuthView(
         apiClient: _apiClient,
+        appImages: _appImages,
         isPartnerApp: true,
         onPartnerRoleSelected: (r) => selectedRole = r,
         onAuthenticated: () => _loadPartnerWorkspace(selectedRole),

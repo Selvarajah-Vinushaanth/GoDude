@@ -18,12 +18,16 @@ class AuthView extends StatefulWidget {
   final bool isPartnerApp;
   final ValueChanged<String>? onPartnerRoleSelected;
 
+  /// Named image slots from the backend (`auth.welcome.customer` / `.partner`).
+  final Map<String, String> appImages;
+
   const AuthView({
     super.key,
     required this.apiClient,
     required this.onAuthenticated,
     this.isPartnerApp = false,
     this.onPartnerRoleSelected,
+    this.appImages = const {},
   });
 
   @override
@@ -478,23 +482,43 @@ class _AuthViewState extends State<AuthView> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Image.asset(
-                  'assets/images/hero_sri_lanka_skyline.jpg',
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => Container(
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Color(0xFFFDE68A), AppTheme.brandSunshine],
-                      ),
+                // Branded fallback shown until (or instead of) the hero photo.
+                Container(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0xFFFDE68A), AppTheme.brandSunshine],
                     ),
-                    child: const Center(
-                      child: Icon(
-                        Icons.directions_car_rounded,
-                        size: 96,
-                        color: AppTheme.darkNavy,
-                      ),
+                  ),
+                  child: const Center(
+                    child: Icon(
+                      Icons.directions_car_rounded,
+                      size: 96,
+                      color: AppTheme.darkNavy,
+                    ),
+                  ),
+                ),
+                // Hero photo comes from the database-driven image slots.
+                AppNetworkImage(
+                  url:
+                      widget.appImages[widget.isPartnerApp
+                          ? 'auth.welcome.partner'
+                          : 'auth.welcome.customer'] ??
+                      '',
+                ),
+                // Soft scrims: legible back button on top, blends into the card below.
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.black.withValues(alpha: 0.18),
+                        Colors.transparent,
+                        AppTheme.brandDeepTeal.withValues(alpha: 0.28),
+                      ],
+                      stops: const [0.0, 0.45, 1.0],
                     ),
                   ),
                 ),

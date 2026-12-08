@@ -7,7 +7,9 @@ export const MEDIA_ROUTE_PREFIX = '/api/media/';
  * Resolves the image URL the API returns to clients.
  * - A registered GCS object path becomes a relative `/api/media/<path>` URL
  *   (served by the backend; the bucket itself stays private).
- * - Otherwise falls back to the legacy external URL a merchant may have entered.
+ * - Otherwise only a legacy value that already points at the backend media route is
+ *   passed through. Any external URL (http/https/data/...) is never returned: every
+ *   image the apps show must come from our own bucket.
  */
 export function resolveImageUrl(
   objectPath: string | null | undefined,
@@ -16,7 +18,7 @@ export function resolveImageUrl(
   if (objectPath) {
     return MEDIA_ROUTE_PREFIX + objectPath.split('/').map(encodeURIComponent).join('/');
   }
-  return legacyUrl ?? '';
+  return legacyUrl && legacyUrl.startsWith(MEDIA_ROUTE_PREFIX) ? legacyUrl : '';
 }
 
 /** SQL predicate that hides demo rows unless ALLOW_SAMPLE_CONTENT=true. */

@@ -1242,6 +1242,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
       }
       return AuthView(
         apiClient: _apiClient,
+        appImages: _appImages,
         onAuthenticated: _loadAuthenticatedWorkspace,
       );
     }

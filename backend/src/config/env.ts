@@ -43,6 +43,10 @@ export const env = {
   otpResendCooldownSeconds: Math.max(0, Number(process.env.OTP_RESEND_COOLDOWN_SECONDS ?? 30)),
   otpMaxPerHour: Math.max(1, Number(process.env.OTP_MAX_PER_HOUR ?? 10)),
   googleMapsApiKey: (process.env.GOOGLE_MAPS_API_KEY ?? '').trim(),
+  // Private Google Cloud Storage bucket holding app images (served via /api/media/*).
+  gcsBucket: (process.env.GCS_BUCKET ?? '').trim(),
+  // Demo rows (is_sample = TRUE) are hidden unless explicitly enabled. Never enable in production.
+  allowSampleContent: (process.env.ALLOW_SAMPLE_CONTENT ?? 'false').trim().toLowerCase() === 'true',
   corsOrigins: process.env.CORS_ORIGINS ?? '*',
   payhereMerchantId: process.env.PAYHERE_MERCHANT_ID ?? '',
   payhereMerchantSecret: process.env.PAYHERE_MERCHANT_SECRET ?? '',

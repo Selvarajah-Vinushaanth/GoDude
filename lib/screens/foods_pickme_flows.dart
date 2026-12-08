@@ -1,23 +1,5 @@
 part of 'foods_view.dart';
 
-class _PickMeFoodCategory {
-  final String label;
-  final String query;
-  final String illustrationType;
-  const _PickMeFoodCategory(this.label, this.query, this.illustrationType);
-}
-
-const List<_PickMeFoodCategory> _kPickMeFoodCategories = [
-  _PickMeFoodCategory('Rice & Curry', 'Rice', 'lamprais'),
-  _PickMeFoodCategory('Kottu', 'Kottu', 'kottu'),
-  _PickMeFoodCategory('Biriyani', 'Biriyani', 'biriyani'),
-  _PickMeFoodCategory('Burgers', 'Burger', 'burger'),
-  _PickMeFoodCategory('Hoppers', 'Hopper', 'hoppers'),
-  _PickMeFoodCategory('Fried Rice', 'Fried Rice', 'fried_rice'),
-  _PickMeFoodCategory('Desserts', 'Wattalappan', 'wattalappan'),
-  _PickMeFoodCategory('Beverages', 'Faluda', 'faluda'),
-];
-
 extension _FoodsPickMeFlows on _FoodsViewState {
   List<PromotionalOffer> get _eligibleFoodOffers => widget.offers
       .where(
@@ -129,15 +111,14 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                               height: 36,
                               decoration: BoxDecoration(
                                 color: isDark
-                                    ? const Color(0xFFF58220)
-                                        .withValues(alpha: 0.2)
-                                    : const Color(0xFFFFF3E0),
+                                    ? AppTheme.brandTeal.withValues(alpha: 0.2)
+                                    : AppTheme.brandSoftMint,
                                 shape: BoxShape.circle,
                               ),
                               child: const Icon(
                                 Icons.location_on_rounded,
                                 size: 20,
-                                color: Color(0xFFF58220),
+                                color: AppTheme.brandTeal,
                               ),
                             ),
                             const SizedBox(width: 10),
@@ -215,8 +196,9 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                           borderRadius: BorderRadius.circular(24),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.black
-                                  .withValues(alpha: isDark ? 0.2 : 0.06),
+                              color: Colors.black.withValues(
+                                alpha: isDark ? 0.2 : 0.06,
+                              ),
                               blurRadius: 10,
                               offset: const Offset(0, 3),
                             ),
@@ -274,90 +256,93 @@ extension _FoodsPickMeFlows on _FoodsViewState {
 
           // POPULAR CATEGORIES (4x2 non-scrollable PickMe circular dish grid)
           if (!hasQuery) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-              child: Text(
-                'Popular Categories',
-                style: TextStyle(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w900,
-                  color: AppTheme.primaryText(context),
+            if (widget.foodCategories.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+                child: Text(
+                  'Popular Categories',
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w900,
+                    color: AppTheme.primaryText(context),
+                  ),
                 ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: _kPickMeFoodCategories.length,
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 4,
-                  childAspectRatio: 0.88,
-                  crossAxisSpacing: 8,
-                  mainAxisSpacing: 10,
-                ),
-                itemBuilder: (context, idx) {
-                  final cat = _kPickMeFoodCategories[idx];
-                  final active = _searchController.text.trim().toLowerCase() ==
-                      cat.query.toLowerCase();
-                  return InkWell(
-                    onTap: () {
-                      _update(() {
-                        _searchController.text = active ? '' : cat.query;
-                        if (!active) _recordRecentSearch(cat.label);
-                      });
-                    },
-                    borderRadius: BorderRadius.circular(14),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 54,
-                          height: 54,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: active
-                                  ? AppTheme.foodGreen
-                                  : AppTheme.subtleBorder(context),
-                              width: active ? 2.5 : 1,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.08),
-                                blurRadius: 6,
-                                offset: const Offset(0, 2),
+              SizedBox(
+                height: 82,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  itemCount: widget.foodCategories.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 12),
+                  itemBuilder: (context, idx) {
+                    final cat = widget.foodCategories[idx];
+                    final active =
+                        _searchController.text.trim().toLowerCase() ==
+                        cat.query.toLowerCase();
+                    return SizedBox(
+                      width: 68,
+                      child: InkWell(
+                        onTap: () {
+                          _update(() {
+                            _searchController.text = active ? '' : cat.query;
+                            if (!active) _recordRecentSearch(cat.name);
+                          });
+                        },
+                        borderRadius: BorderRadius.circular(14),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 54,
+                              height: 54,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: active
+                                      ? AppTheme.foodGreen
+                                      : AppTheme.subtleBorder(context),
+                                  width: active ? 2.5 : 1,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.08),
+                                    blurRadius: 6,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
-                          child: ClipOval(
-                            child: FoodIllustration(
-                              type: cat.illustrationType,
+                              child: ClipOval(
+                                child: FoodIllustration(
+                                  type: cat.illustrationType,
+                                  imageUrl: cat.imageUrl,
+                                ),
+                              ),
                             ),
-                          ),
+                            const SizedBox(height: 4),
+                            Text(
+                              cat.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: active
+                                    ? FontWeight.w800
+                                    : FontWeight.w600,
+                                color: active
+                                    ? AppTheme.foodGreen
+                                    : AppTheme.primaryText(context),
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          cat.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight:
-                                active ? FontWeight.w800 : FontWeight.w600,
-                            color: active
-                                ? AppTheme.foodGreen
-                                : AppTheme.primaryText(context),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
+                      ),
+                    );
+                  },
+                ),
               ),
-            ),
+            ],
 
             // DEALS AND OFFERS (admin-approved, in-radius, under-cap only)
             Padding(
@@ -420,7 +405,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                       ),
                       decoration: BoxDecoration(
                         gradient: const LinearGradient(
-                          colors: [Color(0xFF0E9F6E), Color(0xFF047857)],
+                          colors: [Color(0xFF0E9F6E), AppTheme.brandTealDark],
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                         ),
@@ -461,7 +446,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                           const Icon(
                             Icons.savings_rounded,
                             size: 34,
-                            color: Color(0xFFFCD36A),
+                            color: AppTheme.brandSunshine,
                           ),
                         ],
                       ),
@@ -470,9 +455,9 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                   final off = eligibleOffers[idx];
                   final isApplied = widget.appliedOffer?.id == off.id;
                   final gradients = const [
-                    [Color(0xFFF97316), Color(0xFFEA580C)],
-                    [Color(0xFF7C3AED), Color(0xFF4F46E5)],
-                    [Color(0xFF10B981), Color(0xFF047857)],
+                    [AppTheme.brandTeal, AppTheme.brandTealDark],
+                    [AppTheme.brandTealDark, Color(0xFF4F46E5)],
+                    [AppTheme.brandTeal, AppTheme.brandTealDark],
                   ];
                   final colors = gradients[idx % gradients.length];
                   return InkWell(
@@ -581,7 +566,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                     decoration: BoxDecoration(
                       color: (_gpsNotice != null || _discoveryError != null)
                           ? const Color(0xFFFFFBEB)
-                          : const Color(0xFFECFDF5),
+                          : AppTheme.brandSoftMint,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                         color: (_gpsNotice != null || _discoveryError != null)
@@ -623,8 +608,9 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                               ),
                             ),
                             style: TextButton.styleFrom(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 6),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                              ),
                               minimumSize: Size.zero,
                               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             ),
@@ -812,16 +798,17 @@ extension _FoodsPickMeFlows on _FoodsViewState {
 
   Widget _buildPickMeOutletCard(MatchedRestaurantResult item) {
     final rest = item.restaurant;
-    final topItem =
-        item.matchingItems.isNotEmpty ? item.matchingItems.first : null;
+    final topItem = item.matchingItems.isNotEmpty
+        ? item.matchingItems.first
+        : null;
     final isFav = widget.favoriteRestaurantIds.contains(rest.id);
     final ratingPct = (rest.rating / 5.0 * 100).round().clamp(75, 99);
-    final promoText = (rest.featuredPromo != null &&
-            rest.featuredPromo!.trim().isNotEmpty)
+    final promoText =
+        (rest.featuredPromo != null && rest.featuredPromo!.trim().isNotEmpty)
         ? rest.featuredPromo!.trim()
         : (_eligibleFoodOffers.isNotEmpty
-            ? '${_eligibleFoodOffers.first.discountLabel} · ${_eligibleFoodOffers.first.promoCode}'
-            : null);
+              ? '${_eligibleFoodOffers.first.discountLabel} · ${_eligibleFoodOffers.first.promoCode}'
+              : null);
 
     return Material(
       color: AppTheme.cardSurface(context),
@@ -847,6 +834,11 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                   children: [
                     FoodIllustration(
                       type: topItem?.illustrationType ?? rest.illustrationType,
+                      imageUrl: rest.coverUrl.isNotEmpty
+                          ? rest.coverUrl
+                          : (topItem?.imageUrl.isNotEmpty == true
+                              ? topItem!.imageUrl
+                              : restaurantImageUrl(rest, widget.foodItems)),
                     ),
                     // Subtle scrim for legibility
                     Positioned.fill(
@@ -906,7 +898,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                     style: const TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w800,
-                                      color: Color(0xFF005BB5),
+                                      color: AppTheme.brandTeal,
                                     ),
                                   ),
                                 ),
@@ -914,7 +906,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                 const Icon(
                                   Icons.chevron_right_rounded,
                                   size: 15,
-                                  color: Color(0xFF005BB5),
+                                  color: AppTheme.brandTeal,
                                 ),
                               ],
                             ),
@@ -964,7 +956,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                               ? 'From LKR ${formatLKR(item.lowestMatchingPriceLKR)}'
                               : 'Fresh Kitchen',
                           style: const TextStyle(
-                            color: Color(0xFFFCD36A),
+                            color: AppTheme.brandSunshine,
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
                           ),
@@ -989,9 +981,9 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                             rest.effectiveStatus == 'OUTSIDE_HOURS'
                                 ? 'Outside Hours'
                                 : (rest.effectiveStatus ==
-                                        'TEMPORARILY_UNAVAILABLE'
-                                    ? 'Paused'
-                                    : 'Closed'),
+                                          'TEMPORARILY_UNAVAILABLE'
+                                      ? 'Paused'
+                                      : 'Closed'),
                             style: const TextStyle(
                               fontSize: 10.5,
                               fontWeight: FontWeight.w900,
@@ -1053,7 +1045,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                         const Icon(
                           Icons.thumb_up_alt_rounded,
                           size: 14,
-                          color: Color(0xFF16A34A),
+                          color: AppTheme.brandTeal,
                         ),
                         const SizedBox(width: 4),
                         Expanded(
@@ -1107,7 +1099,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                 ? () => _openCustomizeModal(topItem)
                                 : null,
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFFFCD36A),
+                              backgroundColor: AppTheme.brandSunshine,
                               foregroundColor: Colors.black,
                               elevation: 0,
                               padding: const EdgeInsets.symmetric(
@@ -1219,13 +1211,13 @@ extension _FoodsPickMeFlows on _FoodsViewState {
     final activeItems = menuQuery.isEmpty
         ? allItems
         : allItems
-            .where(
-              (f) =>
-                  f.name.toLowerCase().contains(menuQuery) ||
-                  f.description.toLowerCase().contains(menuQuery) ||
-                  f.category.toLowerCase().contains(menuQuery),
-            )
-            .toList();
+              .where(
+                (f) =>
+                    f.name.toLowerCase().contains(menuQuery) ||
+                    f.description.toLowerCase().contains(menuQuery) ||
+                    f.category.toLowerCase().contains(menuQuery),
+              )
+              .toList();
 
     return SingleChildScrollView(
       padding: const EdgeInsets.only(bottom: 170),
@@ -1245,7 +1237,10 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      FoodIllustration(type: rest.illustrationType),
+                      FoodIllustration(
+                        type: rest.illustrationType,
+                        imageUrl: restaurantImageUrl(rest, widget.foodItems),
+                      ),
                       DecoratedBox(
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
@@ -1441,7 +1436,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                     const Icon(
                       Icons.thumb_up_alt_rounded,
                       size: 14,
-                      color: Color(0xFF16A34A),
+                      color: AppTheme.brandTeal,
                     ),
                     const SizedBox(width: 4),
                     Expanded(
@@ -1518,11 +1513,10 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                             ),
                             decoration: BoxDecoration(
                               color: applied
-                                  ? AppTheme.brandTeal
-                                      .withValues(alpha: 0.14)
+                                  ? AppTheme.brandTeal.withValues(alpha: 0.14)
                                   : (isDark
-                                      ? Colors.white.withValues(alpha: 0.06)
-                                      : const Color(0xFFF0F7FF)),
+                                        ? Colors.white.withValues(alpha: 0.06)
+                                        : const Color(0xFFF0F7FF)),
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(
                                 color: AppTheme.brandTeal,
@@ -1556,8 +1550,8 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                         fontSize: 11.5,
                                         fontWeight: FontWeight.w800,
                                         color: isDark
-                                            ? const Color(0xFF93C5FD)
-                                            : const Color(0xFF005BB5),
+                                            ? AppTheme.skyBlue
+                                            : AppTheme.brandTeal,
                                       ),
                                     ),
                                     Text(
@@ -1598,7 +1592,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                     filled: true,
                     fillColor: isDark
                         ? Colors.white.withValues(alpha: 0.08)
-                        : const Color(0xFFF3F4F6),
+                        : AppTheme.slate100,
                     prefixIcon: Icon(
                       Icons.search_rounded,
                       size: 18,
@@ -1747,18 +1741,20 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                         ),
                                         decoration: BoxDecoration(
                                           color: canOrder
-                                              ? AppTheme.foodGreen
-                                                  .withValues(alpha: 0.12)
+                                              ? AppTheme.foodGreen.withValues(
+                                                  alpha: 0.12,
+                                                )
                                               : AppTheme.softSurface(context),
-                                          borderRadius:
-                                              BorderRadius.circular(14),
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
                                         ),
                                         child: Text(
                                           !item.isAvailable
                                               ? 'Out of Stock'
                                               : !rest.isOpen
-                                                  ? 'Closed'
-                                                  : 'Customize',
+                                              ? 'Closed'
+                                              : 'Customize',
                                           style: TextStyle(
                                             fontSize: 11,
                                             fontWeight: FontWeight.w800,
@@ -1786,6 +1782,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                     borderRadius: BorderRadius.circular(14),
                                     child: FoodIllustration(
                                       type: item.illustrationType,
+                                      imageUrl: item.imageUrl,
                                     ),
                                   ),
                                 ),
@@ -1862,8 +1859,10 @@ extension _FoodsPickMeFlows on _FoodsViewState {
               // Top Teal Restaurant Strip
               Container(
                 color: AppTheme.brandTeal,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 7,
+                ),
                 child: Row(
                   children: [
                     Container(
@@ -1906,8 +1905,10 @@ extension _FoodsPickMeFlows on _FoodsViewState {
               // Bottom Deep Teal Strip + Sunshine "View Cart" Pill
               Container(
                 color: AppTheme.brandDeepTeal,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 11,
+                ),
                 child: Row(
                   children: [
                     Expanded(
@@ -1973,7 +1974,9 @@ extension _FoodsPickMeFlows on _FoodsViewState {
   }
 
   /// PickMe Food Search Overlay (Screenshots 4–5: Recent Searches, Popular Categories, inline dish results)
-  Widget _buildPickMeSearchOverlay(List<MatchedRestaurantResult> matchedResults) {
+  Widget _buildPickMeSearchOverlay(
+    List<MatchedRestaurantResult> matchedResults,
+  ) {
     final isDark = AppTheme.isDark(context);
     final query = _searchController.text.trim();
 
@@ -2018,15 +2021,17 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                           filled: true,
                           fillColor: isDark
                               ? Colors.white.withValues(alpha: 0.08)
-                              : const Color(0xFFF3F4F6),
+                              : AppTheme.slate100,
                           prefixIcon: Icon(
                             Icons.search_rounded,
                             color: AppTheme.primaryText(context),
                           ),
                           suffixIcon: query.isNotEmpty
                               ? IconButton(
-                                  icon:
-                                      const Icon(Icons.close_rounded, size: 18),
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 18,
+                                  ),
                                   onPressed: () =>
                                       _update(() => _searchController.clear()),
                                 )
@@ -2080,9 +2085,10 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                       ),
                                       decoration: BoxDecoration(
                                         color: isDark
-                                            ? Colors.white
-                                                .withValues(alpha: 0.08)
-                                            : const Color(0xFFF3F4F6),
+                                            ? Colors.white.withValues(
+                                                alpha: 0.08,
+                                              )
+                                            : AppTheme.slate100,
                                         borderRadius: BorderRadius.circular(20),
                                       ),
                                       child: Row(
@@ -2099,8 +2105,9 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                             style: TextStyle(
                                               fontSize: 13,
                                               fontWeight: FontWeight.w600,
-                                              color:
-                                                  AppTheme.primaryText(context),
+                                              color: AppTheme.primaryText(
+                                                context,
+                                              ),
                                             ),
                                           ),
                                         ],
@@ -2111,63 +2118,68 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                               ),
                               const SizedBox(height: 20),
                             ],
-                            Text(
-                              'Popular Categories',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w900,
-                                color: AppTheme.primaryText(context),
+                            if (widget.foodCategories.isNotEmpty) ...[
+                              Text(
+                                'Popular Categories',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900,
+                                  color: AppTheme.primaryText(context),
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 12),
-                            GridView.builder(
-                              shrinkWrap: true,
-                              physics: const NeverScrollableScrollPhysics(),
-                              itemCount: _kPickMeFoodCategories.length,
-                              gridDelegate:
-                                  const SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 4,
-                                childAspectRatio: 0.86,
-                                crossAxisSpacing: 8,
-                                mainAxisSpacing: 12,
-                              ),
-                              itemBuilder: (context, idx) {
-                                final cat = _kPickMeFoodCategories[idx];
-                                return InkWell(
-                                  onTap: () => _update(() {
-                                    _searchController.text = cat.query;
-                                    _recordRecentSearch(cat.label);
-                                  }),
-                                  borderRadius: BorderRadius.circular(14),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      SizedBox(
-                                        width: 58,
-                                        height: 58,
-                                        child: ClipOval(
-                                          child: FoodIllustration(
-                                            type: cat.illustrationType,
+                              const SizedBox(height: 12),
+                              GridView.builder(
+                                shrinkWrap: true,
+                                physics: const NeverScrollableScrollPhysics(),
+                                itemCount: widget.foodCategories.length,
+                                gridDelegate:
+                                    const SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: 4,
+                                      childAspectRatio: 0.86,
+                                      crossAxisSpacing: 8,
+                                      mainAxisSpacing: 12,
+                                    ),
+                                itemBuilder: (context, idx) {
+                                  final cat = widget.foodCategories[idx];
+                                  return InkWell(
+                                    onTap: () => _update(() {
+                                      _searchController.text = cat.query;
+                                      _recordRecentSearch(cat.name);
+                                    }),
+                                    borderRadius: BorderRadius.circular(14),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        SizedBox(
+                                          width: 58,
+                                          height: 58,
+                                          child: ClipOval(
+                                            child: FoodIllustration(
+                                              type: cat.illustrationType,
+                                              imageUrl: cat.imageUrl,
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        cat.label,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: AppTheme.primaryText(context),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          cat.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppTheme.primaryText(
+                                              context,
+                                            ),
+                                          ),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              },
-                            ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
                           ],
                         ),
                       )
@@ -2220,14 +2232,20 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                       child: Row(
                                         children: [
                                           ClipRRect(
-                                            borderRadius:
-                                                BorderRadius.circular(10),
+                                            borderRadius: BorderRadius.circular(
+                                              10,
+                                            ),
                                             child: SizedBox(
                                               width: 44,
                                               height: 44,
                                               child: FoodIllustration(
                                                 type: res
-                                                    .restaurant.illustrationType,
+                                                    .restaurant
+                                                    .illustrationType,
+                                                imageUrl: restaurantImageUrl(
+                                                  res.restaurant,
+                                                  widget.foodItems,
+                                                ),
                                               ),
                                             ),
                                           ),
@@ -2276,8 +2294,9 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                         color: AppTheme.subtleBorder(context),
                                       ),
                                       const SizedBox(height: 8),
-                                      for (final dish
-                                          in res.matchingItems.take(3))
+                                      for (final dish in res.matchingItems.take(
+                                        3,
+                                      ))
                                         Padding(
                                           padding: const EdgeInsets.symmetric(
                                             vertical: 5,
@@ -2298,10 +2317,10 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                                         fontSize: 13.5,
                                                         fontWeight:
                                                             FontWeight.w700,
-                                                        color: AppTheme
-                                                            .primaryText(
-                                                          context,
-                                                        ),
+                                                        color:
+                                                            AppTheme.primaryText(
+                                                              context,
+                                                            ),
                                                       ),
                                                     ),
                                                     Text(
@@ -2318,7 +2337,8 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                                 ),
                                               ),
                                               InkWell(
-                                                onTap: res.restaurant.isOpen &&
+                                                onTap:
+                                                    res.restaurant.isOpen &&
                                                         dish.isAvailable
                                                     ? () {
                                                         _recordRecentSearch(
@@ -2332,8 +2352,9 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                                 borderRadius:
                                                     BorderRadius.circular(18),
                                                 child: Container(
-                                                  padding:
-                                                      const EdgeInsets.all(6),
+                                                  padding: const EdgeInsets.all(
+                                                    6,
+                                                  ),
                                                   decoration: BoxDecoration(
                                                     color: const Color(
                                                       0xFFFCD36A,
@@ -2369,7 +2390,8 @@ extension _FoodsPickMeFlows on _FoodsViewState {
   Widget _buildPickMeCartScreen() {
     final isDark = AppTheme.isDark(context);
     final cartRest = _cartRestaurant;
-    final cartRestName = cartRest?.name ??
+    final cartRestName =
+        cartRest?.name ??
         (widget.cart.isNotEmpty ? widget.cart[0].restaurantName : 'Restaurant');
     final eligibleOffers = _eligibleFoodOffers;
 
@@ -2462,7 +2484,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                               decoration: BoxDecoration(
                                 color: isDark
                                     ? Colors.white.withValues(alpha: 0.08)
-                                    : const Color(0xFFF3F4F6),
+                                    : AppTheme.slate100,
                                 borderRadius: BorderRadius.circular(28),
                               ),
                               child: Row(
@@ -2507,15 +2529,15 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                       radius: 18,
                                       backgroundColor:
                                           _fulfillmentType == 'delivery'
-                                              ? const Color(0xFFFFF3E0)
-                                              : const Color(0xFFECFDF5),
+                                          ? AppTheme.brandSoftMint
+                                          : AppTheme.brandSoftMint,
                                       child: Icon(
                                         _fulfillmentType == 'delivery'
                                             ? Icons.location_on_rounded
                                             : Icons.storefront_rounded,
                                         size: 20,
                                         color: _fulfillmentType == 'delivery'
-                                            ? const Color(0xFFF58220)
+                                            ? AppTheme.brandTeal
                                             : AppTheme.foodGreen,
                                       ),
                                     ),
@@ -2534,21 +2556,23 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                             style: TextStyle(
                                               fontSize: 14.5,
                                               fontWeight: FontWeight.w800,
-                                              color:
-                                                  AppTheme.primaryText(context),
+                                              color: AppTheme.primaryText(
+                                                context,
+                                              ),
                                             ),
                                           ),
                                           Text(
                                             _fulfillmentType == 'delivery'
                                                 ? _deliveryCityLabel
                                                 : (cartRest?.address ??
-                                                    _deliveryCityLabel),
+                                                      _deliveryCityLabel),
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
                                               fontSize: 12,
-                                              color:
-                                                  AppTheme.mutedText(context),
+                                              color: AppTheme.mutedText(
+                                                context,
+                                              ),
                                             ),
                                           ),
                                         ],
@@ -2579,49 +2603,59 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                               Wrap(
                                 spacing: 8,
                                 runSpacing: 8,
-                                children: const [
-                                  'Meet outside',
-                                  'Ring the bell',
-                                  'Leave at door',
-                                ].map((opt) {
-                                  final sel = _deliveryOption == opt;
-                                  return InkWell(
-                                    onTap: () =>
-                                        _update(() => _deliveryOption = opt),
-                                    borderRadius: BorderRadius.circular(22),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 14,
-                                        vertical: 8,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: sel
-                                            ? (isDark
-                                                ? AppTheme.foodGreen
-                                                : const Color(0xFF1F2937))
-                                            : AppTheme.cardSurface(context),
+                                children:
+                                    const [
+                                      'Meet outside',
+                                      'Ring the bell',
+                                      'Leave at door',
+                                    ].map((opt) {
+                                      final sel = _deliveryOption == opt;
+                                      return InkWell(
+                                        onTap: () => _update(
+                                          () => _deliveryOption = opt,
+                                        ),
                                         borderRadius: BorderRadius.circular(22),
-                                        border: Border.all(
-                                          color: sel
-                                              ? (isDark
-                                                  ? AppTheme.foodGreen
-                                                  : const Color(0xFF1F2937))
-                                              : AppTheme.subtleBorder(context),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 14,
+                                            vertical: 8,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: sel
+                                                ? (isDark
+                                                      ? AppTheme.foodGreen
+                                                      : AppTheme.brandDeepTeal)
+                                                : AppTheme.cardSurface(context),
+                                            borderRadius: BorderRadius.circular(
+                                              22,
+                                            ),
+                                            border: Border.all(
+                                              color: sel
+                                                  ? (isDark
+                                                        ? AppTheme.foodGreen
+                                                        : const Color(
+                                                            0xFF1F2937,
+                                                          ))
+                                                  : AppTheme.subtleBorder(
+                                                      context,
+                                                    ),
+                                            ),
+                                          ),
+                                          child: Text(
+                                            opt,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: sel
+                                                  ? Colors.white
+                                                  : AppTheme.primaryText(
+                                                      context,
+                                                    ),
+                                            ),
+                                          ),
                                         ),
-                                      ),
-                                      child: Text(
-                                        opt,
-                                        style: TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: sel
-                                              ? Colors.white
-                                              : AppTheme.primaryText(context),
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                }).toList(),
+                                      );
+                                    }).toList(),
                               ),
                             ],
 
@@ -2740,7 +2774,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                   filled: true,
                                   fillColor: isDark
                                       ? Colors.white.withValues(alpha: 0.08)
-                                      : const Color(0xFFF3F4F6),
+                                      : AppTheme.slate100,
                                   contentPadding: const EdgeInsets.symmetric(
                                     horizontal: 14,
                                     vertical: 12,
@@ -2828,7 +2862,11 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                     ),
                                   ),
                                   const SizedBox(height: 10),
-                                  for (int i = 0; i < widget.cart.length; i++) ...[
+                                  for (
+                                    int i = 0;
+                                    i < widget.cart.length;
+                                    i++
+                                  ) ...[
                                     if (i > 0)
                                       Divider(
                                         height: 18,
@@ -2876,12 +2914,14 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                             CrossAxisAlignment.stretch,
                                         children: [
                                           ClipRRect(
-                                            borderRadius:
-                                                BorderRadius.circular(10),
+                                            borderRadius: BorderRadius.circular(
+                                              10,
+                                            ),
                                             child: SizedBox(
                                               height: 62,
                                               child: FoodIllustration(
                                                 type: dish.illustrationType,
+                                                imageUrl: dish.imageUrl,
                                               ),
                                             ),
                                           ),
@@ -2893,8 +2933,9 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                             style: TextStyle(
                                               fontSize: 11.5,
                                               fontWeight: FontWeight.w700,
-                                              color:
-                                                  AppTheme.primaryText(context),
+                                              color: AppTheme.primaryText(
+                                                context,
+                                              ),
                                             ),
                                           ),
                                           const Spacer(),
@@ -2921,18 +2962,18 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                                 borderRadius:
                                                     BorderRadius.circular(12),
                                                 child: Container(
-                                                  padding: const EdgeInsets
-                                                      .symmetric(
-                                                    horizontal: 7,
-                                                    vertical: 3,
-                                                  ),
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 7,
+                                                        vertical: 3,
+                                                      ),
                                                   decoration: BoxDecoration(
                                                     color:
-                                                        const Color(0xFFFCD36A),
+                                                        AppTheme.brandSunshine,
                                                     borderRadius:
                                                         BorderRadius.circular(
-                                                      12,
-                                                    ),
+                                                          12,
+                                                        ),
                                                   ),
                                                   child: const Text(
                                                     '+ Add',
@@ -3043,15 +3084,15 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                     width: 34,
                                     height: 34,
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFFECFDF5),
+                                      color: AppTheme.brandSoftMint,
                                       borderRadius: BorderRadius.circular(10),
                                     ),
                                     child: Icon(
                                       _paymentMethod.contains('Cash')
                                           ? Icons.payments_outlined
                                           : (_paymentMethod.contains('QR')
-                                              ? Icons.qr_code_2_rounded
-                                              : Icons.credit_card_rounded),
+                                                ? Icons.qr_code_2_rounded
+                                                : Icons.credit_card_rounded),
                                       size: 20,
                                       color: AppTheme.foodGreen,
                                     ),
@@ -3074,8 +3115,9 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                           style: TextStyle(
                                             fontSize: 14,
                                             fontWeight: FontWeight.w800,
-                                            color:
-                                                AppTheme.primaryText(context),
+                                            color: AppTheme.primaryText(
+                                              context,
+                                            ),
                                           ),
                                         ),
                                       ],
@@ -3105,7 +3147,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                   width: 24,
                                   height: 24,
                                   decoration: const BoxDecoration(
-                                    color: Color(0xFF16A34A),
+                                    color: AppTheme.brandTeal,
                                     shape: BoxShape.circle,
                                   ),
                                   child: const Icon(
@@ -3162,14 +3204,17 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                         ),
                                         decoration: BoxDecoration(
                                           color: applied
-                                              ? AppTheme.brandTeal
-                                                  .withValues(alpha: 0.14)
+                                              ? AppTheme.brandTeal.withValues(
+                                                  alpha: 0.14,
+                                                )
                                               : (isDark
-                                                  ? Colors.white
-                                                      .withValues(alpha: 0.06)
-                                                  : const Color(0xFFF0F7FF)),
-                                          borderRadius:
-                                              BorderRadius.circular(12),
+                                                    ? Colors.white.withValues(
+                                                        alpha: 0.06,
+                                                      )
+                                                    : const Color(0xFFF0F7FF)),
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
                                           border: Border.all(
                                             color: AppTheme.brandTeal,
                                             width: applied ? 2 : 1,
@@ -3196,12 +3241,8 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                                     fontSize: 12,
                                                     fontWeight: FontWeight.w800,
                                                     color: isDark
-                                                        ? const Color(
-                                                            0xFF93C5FD,
-                                                          )
-                                                        : const Color(
-                                                            0xFF005BB5,
-                                                          ),
+                                                        ? AppTheme.skyBlue
+                                                        : AppTheme.brandTeal,
                                                   ),
                                                 ),
                                                 Text(
@@ -3233,7 +3274,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                               decoration: BoxDecoration(
                                 color: isDark
                                     ? const Color(0xFFF59E0B)
-                                        .withValues(alpha: 0.15)
+                                          .withValues(alpha: 0.15)
                                     : const Color(0xFFFFFBEB),
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
@@ -3303,8 +3344,9 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                             decoration: BoxDecoration(
                               color: const Color(0xFFFEF2F2),
                               borderRadius: BorderRadius.circular(10),
-                              border:
-                                  Border.all(color: const Color(0xFFFECACA)),
+                              border: Border.all(
+                                color: const Color(0xFFFECACA),
+                              ),
                             ),
                             child: Text(
                               _checkoutError!,
@@ -3331,7 +3373,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                       : Icons.storefront_rounded,
                                   size: 16,
                                   color: _fulfillmentType == 'delivery'
-                                      ? const Color(0xFFF58220)
+                                      ? AppTheme.brandTeal
                                       : AppTheme.foodGreen,
                                 ),
                                 const SizedBox(width: 6),
@@ -3369,8 +3411,8 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                             onPressed: _isProcessingPayment
                                 ? null
                                 : (needsLocationConfirm
-                                    ? _openConfirmDeliveryLocationStep
-                                    : _handlePlaceOrder),
+                                      ? _openConfirmDeliveryLocationStep
+                                      : _handlePlaceOrder),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: const Color(0xFF0E9F6E),
                               foregroundColor: Colors.white,
@@ -3435,10 +3477,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                       color: AppTheme.cardSurface(context),
                       borderRadius: BorderRadius.circular(18),
                       boxShadow: const [
-                        BoxShadow(
-                          color: Colors.black26,
-                          blurRadius: 20,
-                        ),
+                        BoxShadow(color: Colors.black26, blurRadius: 20),
                       ],
                     ),
                     child: Column(
@@ -3538,7 +3577,8 @@ extension _FoodsPickMeFlows on _FoodsViewState {
   }
 
   Widget _buildCartLineItemRow(CartItem item) {
-    final prepNote = _itemPrepNotes[item.cartItemId]?.trim() ??
+    final prepNote =
+        _itemPrepNotes[item.cartItemId]?.trim() ??
         item.specialInstructions.trim();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -3701,7 +3741,8 @@ extension _FoodsPickMeFlows on _FoodsViewState {
 
   /// PickMe "Confirm your location" Draggable Map Screen (Screenshot 11, Video 00:53–00:57)
   Widget _buildConfirmLocationMapScreen() {
-    final pin = _confirmPinCoord ??
+    final pin =
+        _confirmPinCoord ??
         LatLngCoord(lat: _activeDeliveryLat, lng: _activeDeliveryLng);
 
     return Positioned.fill(
@@ -3739,6 +3780,8 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                   else
                     Positioned.fill(
                       child: gmap.GoogleMap(
+                        style: GodudeMapTheme.styleOf(context),
+                        buildingsEnabled: false,
                         initialCameraPosition: gmap.CameraPosition(
                           target: gmap.LatLng(pin.lat, pin.lng),
                           zoom: 16.5,
@@ -3783,7 +3826,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                               color: Colors.white,
                               shape: BoxShape.circle,
                               border: Border.all(
-                                color: const Color(0xFFF58220),
+                                color: AppTheme.brandTeal,
                                 width: 4,
                               ),
                               boxShadow: const [
@@ -3799,7 +3842,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                               width: 10,
                               height: 10,
                               decoration: const BoxDecoration(
-                                color: Color(0xFFF58220),
+                                color: AppTheme.brandTeal,
                                 shape: BoxShape.circle,
                               ),
                             ),
@@ -3811,13 +3854,10 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                               vertical: 5,
                             ),
                             decoration: BoxDecoration(
-                              color: const Color(0xFF1F2937),
+                              color: AppTheme.brandDeepTeal,
                               borderRadius: BorderRadius.circular(16),
                               boxShadow: const [
-                                BoxShadow(
-                                  color: Colors.black26,
-                                  blurRadius: 8,
-                                ),
+                                BoxShadow(color: Colors.black26, blurRadius: 8),
                               ],
                             ),
                             child: const Text(
@@ -3876,10 +3916,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                             final fix = await widget.locationService!
                                 .getCurrentFixDetailed();
                             if (fix.fix != null && mounted) {
-                              _resolveConfirmMapPin(
-                                fix.fix!.lat,
-                                fix.fix!.lng,
-                              );
+                              _resolveConfirmMapPin(fix.fix!.lat, fix.fix!.lng);
                             }
                           }
                         },
@@ -3907,8 +3944,9 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                 padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
                 decoration: BoxDecoration(
                   color: AppTheme.cardSurface(context),
-                  borderRadius:
-                      const BorderRadius.vertical(top: Radius.circular(24)),
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(24),
+                  ),
                   boxShadow: const [
                     BoxShadow(
                       color: Colors.black26,
@@ -3945,11 +3983,11 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                           children: [
                             const CircleAvatar(
                               radius: 16,
-                              backgroundColor: Color(0xFFFFF3E0),
+                              backgroundColor: AppTheme.brandSoftMint,
                               child: Icon(
                                 Icons.location_on_rounded,
                                 size: 18,
-                                color: Color(0xFFF58220),
+                                color: AppTheme.brandTeal,
                               ),
                             ),
                             const SizedBox(width: 10),
@@ -3991,7 +4029,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                           key: const ValueKey('food_confirm_pin_btn'),
                           onPressed: _confirmPinAndProceedToSaveAddress,
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFFFCD36A),
+                            backgroundColor: AppTheme.brandSunshine,
                             foregroundColor: Colors.black,
                             elevation: 0,
                             shape: RoundedRectangleBorder(
@@ -4114,7 +4152,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                     color: Colors.white,
                                     shape: BoxShape.circle,
                                     border: Border.all(
-                                      color: const Color(0xFFF58220),
+                                      color: AppTheme.brandTeal,
                                       width: 3.5,
                                     ),
                                   ),
@@ -4180,7 +4218,8 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                       Wrap(
                         spacing: 8,
                         children: const ['Home', 'Work', 'Other'].map((tag) {
-                          final sel = _saveAddrLabelController.text
+                          final sel =
+                              _saveAddrLabelController.text
                                   .trim()
                                   .toLowerCase() ==
                               tag.toLowerCase();
@@ -4206,7 +4245,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                           filled: true,
                           fillColor: isDark
                               ? Colors.white.withValues(alpha: 0.08)
-                              : const Color(0xFFF3F4F6),
+                              : AppTheme.slate100,
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
                             borderSide: BorderSide.none,
@@ -4235,7 +4274,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                           filled: true,
                           fillColor: isDark
                               ? Colors.white.withValues(alpha: 0.08)
-                              : const Color(0xFFF3F4F6),
+                              : AppTheme.slate100,
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
                             borderSide: BorderSide.none,
@@ -4264,7 +4303,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                           filled: true,
                           fillColor: isDark
                               ? Colors.white.withValues(alpha: 0.08)
-                              : const Color(0xFFF3F4F6),
+                              : AppTheme.slate100,
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
                             borderSide: BorderSide.none,
@@ -4287,7 +4326,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                         ? null
                         : () => unawaited(_completeSaveAddress(skip: false)),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFFCD36A),
+                      backgroundColor: AppTheme.brandSunshine,
                       foregroundColor: Colors.black,
                       elevation: 0,
                       shape: RoundedRectangleBorder(
@@ -4326,9 +4365,9 @@ extension _FoodsPickMeFlows on _FoodsViewState {
     final isDark = AppTheme.isDark(context);
     final statusLower = r.status.toLowerCase();
 
-    int stepIdx = 0; // 0: waiting, 1: Accepted, 2: Ready, 3: Picked-up, 4: Delivered
-    String headline =
-        'Waiting for the Merchant Partner to accept your order.';
+    int stepIdx =
+        0; // 0: waiting, 1: Accepted, 2: Ready, 3: Picked-up, 4: Delivered
+    String headline = 'Waiting for the Merchant Partner to accept your order.';
     IconData centerIcon = Icons.receipt_long_rounded;
     if (statusLower.contains('deliver') && !statusLower.contains('out for')) {
       stepIdx = 4;
@@ -4371,8 +4410,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                         Icons.arrow_back_rounded,
                         color: AppTheme.primaryText(context),
                       ),
-                      onPressed: () =>
-                          _update(() => _confirmedReceipt = null),
+                      onPressed: () => _update(() => _confirmedReceipt = null),
                     ),
                     Expanded(
                       child: Text(
@@ -4457,8 +4495,9 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                               width: 84,
                               height: 84,
                               decoration: BoxDecoration(
-                                color: AppTheme.foodGreen
-                                    .withValues(alpha: 0.12),
+                                color: AppTheme.foodGreen.withValues(
+                                  alpha: 0.12,
+                                ),
                                 shape: BoxShape.circle,
                               ),
                               child: Icon(
@@ -4599,7 +4638,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                         decoration: BoxDecoration(
                           color: isDark
                               ? AppTheme.foodGreen.withValues(alpha: 0.16)
-                              : const Color(0xFFF0FDF4),
+                              : AppTheme.brandSoftMint,
                           borderRadius: BorderRadius.circular(14),
                         ),
                         child: Row(
@@ -4677,15 +4716,15 @@ extension _FoodsPickMeFlows on _FoodsViewState {
             color: completed
                 ? AppTheme.foodGreen
                 : (active
-                    ? const Color(0xFFFCD36A)
-                    : AppTheme.softSurface(context)),
+                      ? AppTheme.brandSunshine
+                      : AppTheme.softSurface(context)),
             shape: BoxShape.circle,
             border: Border.all(
               color: completed
                   ? AppTheme.foodGreen
                   : (active
-                      ? const Color(0xFFD97706)
-                      : AppTheme.subtleBorder(context)),
+                        ? const Color(0xFFD97706)
+                        : AppTheme.subtleBorder(context)),
               width: 2,
             ),
           ),
@@ -4775,7 +4814,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                       key: const ValueKey('food_cancel_confirm_yes_btn'),
                       onPressed: () => Navigator.of(ctx).pop(true),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFFCD36A),
+                        backgroundColor: AppTheme.brandSunshine,
                         foregroundColor: Colors.black,
                         elevation: 0,
                         padding: const EdgeInsets.symmetric(vertical: 13),
@@ -4899,12 +4938,12 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                   height: 50,
                   child: ElevatedButton(
                     key: const ValueKey('food_cancel_submit_btn'),
-                    onPressed: (_selectedCancelReason == null ||
-                            _isCancellingOrder)
+                    onPressed:
+                        (_selectedCancelReason == null || _isCancellingOrder)
                         ? null
                         : () => unawaited(_submitOrderCancellation()),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFFCD36A),
+                      backgroundColor: AppTheme.brandSunshine,
                       foregroundColor: Colors.black,
                       elevation: 0,
                       shape: RoundedRectangleBorder(
@@ -5069,7 +5108,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                 ElevatedButton(
                   onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFFCD36A),
+                    backgroundColor: AppTheme.brandSunshine,
                     foregroundColor: Colors.black,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(24),
@@ -5144,11 +5183,11 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                 ),
                 const SizedBox(height: 14),
                 ElevatedButton(
-                  onPressed: () => Navigator.of(ctx).pop(
-                    (nameCtrl.text.trim(), phoneCtrl.text.trim()),
-                  ),
+                  onPressed: () =>
+                      Navigator.of(ctx)
+                          .pop((nameCtrl.text.trim(), phoneCtrl.text.trim())),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFFCD36A),
+                    backgroundColor: AppTheme.brandSunshine,
                     foregroundColor: Colors.black,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(24),
@@ -5220,7 +5259,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                 ElevatedButton(
                   onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFFCD36A),
+                    backgroundColor: AppTheme.brandSunshine,
                     foregroundColor: Colors.black,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(24),

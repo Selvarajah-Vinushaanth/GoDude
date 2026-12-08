@@ -37,8 +37,8 @@ class ThemeController extends ChangeNotifier {
         next == ThemeMode.dark
             ? 'dark'
             : next == ThemeMode.system
-                ? 'system'
-                : 'light',
+            ? 'system'
+            : 'light',
       );
     } catch (_) {}
   }
@@ -64,8 +64,8 @@ class AppTheme {
   static const Color primaryBlue = brandTeal;
 
   // Service Accent Colors
-  static const Color foodGreen = Color(0xFF16A34A);
-  static const Color foodGreenLight = Color(0xFF22C55E);
+  static const Color foodGreen = brandTeal;
+  static const Color foodGreenLight = Color(0xFF33B5BC);
   static const Color foodYellow = brandSunshine;
 
   static const Color rideBlue = brandTeal;
@@ -141,23 +141,55 @@ class AppTheme {
       return const LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [
-          Color(0xFF021619),
-          Color(0xFF052B30),
-          Color(0xFF031E22),
-        ],
+        colors: [Color(0xFF021619), Color(0xFF052B30), Color(0xFF031E22)],
       );
     }
     return const LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: [
-        Color(0xFFF3FBFB),
-        brandSoftMint,
-        Color(0xFFF6FDFD),
-      ],
+      colors: [Color(0xFFF3FBFB), brandSoftMint, Color(0xFFF6FDFD)],
     );
   }
+
+  /// Soft, teal-tinted two-layer elevation used by cards and floating surfaces.
+  static List<BoxShadow> softShadow(BuildContext context, {double strength = 1}) {
+    if (isDark(context)) {
+      return [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: 0.30 * strength),
+          blurRadius: 22,
+          offset: const Offset(0, 10),
+        ),
+      ];
+    }
+    return [
+      BoxShadow(
+        color: brandDeepTeal.withValues(alpha: 0.07 * strength),
+        blurRadius: 24,
+        offset: const Offset(0, 10),
+      ),
+      BoxShadow(
+        color: brandDeepTeal.withValues(alpha: 0.05 * strength),
+        blurRadius: 3,
+        offset: const Offset(0, 1),
+      ),
+    ];
+  }
+
+  /// Refined type scale: stronger headings with slightly tightened tracking,
+  /// crisper labels. Colours are inherited so light/dark both work.
+  static const TextTheme _refinedText = TextTheme(
+    headlineLarge: TextStyle(fontWeight: FontWeight.w800, letterSpacing: -0.6),
+    headlineMedium: TextStyle(fontWeight: FontWeight.w800, letterSpacing: -0.5),
+    headlineSmall: TextStyle(fontWeight: FontWeight.w800, letterSpacing: -0.3),
+    titleLarge: TextStyle(fontWeight: FontWeight.w800, letterSpacing: -0.3),
+    titleMedium: TextStyle(fontWeight: FontWeight.w700, letterSpacing: -0.1),
+    titleSmall: TextStyle(fontWeight: FontWeight.w700, letterSpacing: 0),
+    labelLarge: TextStyle(fontWeight: FontWeight.w700, letterSpacing: 0.15),
+    labelMedium: TextStyle(fontWeight: FontWeight.w700, letterSpacing: 0.2),
+    bodyLarge: TextStyle(letterSpacing: 0.05),
+    bodyMedium: TextStyle(letterSpacing: 0.05),
+  );
 
   static ThemeData get lightTheme {
     final base = ColorScheme.fromSeed(
@@ -180,7 +212,9 @@ class AppTheme {
       ),
       cardTheme: CardThemeData(
         color: Colors.white.withValues(alpha: 0.92),
-        elevation: 0,
+        elevation: 2,
+        shadowColor: brandDeepTeal.withValues(alpha: 0.12),
+        surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(radiusLg),
           side: const BorderSide(color: Color(0xFFCDE7E9)),
@@ -189,9 +223,7 @@ class AppTheme {
       dialogTheme: DialogThemeData(
         backgroundColor: Colors.white,
         elevation: 16,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       ),
       bottomSheetTheme: const BottomSheetThemeData(
         backgroundColor: Colors.white,
@@ -239,9 +271,7 @@ class AppTheme {
           fontWeight: FontWeight.w800,
         ),
         side: const BorderSide(color: slate300),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       listTileTheme: const ListTileThemeData(
         textColor: brandDeepTeal,
@@ -250,11 +280,19 @@ class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: Colors.white.withValues(alpha: 0.94),
-        labelStyle: const TextStyle(color: slate600, fontWeight: FontWeight.w600),
-        floatingLabelStyle: const TextStyle(color: brandTeal, fontWeight: FontWeight.w700),
+        labelStyle: const TextStyle(
+          color: slate600,
+          fontWeight: FontWeight.w600,
+        ),
+        floatingLabelStyle: const TextStyle(
+          color: brandTeal,
+          fontWeight: FontWeight.w700,
+        ),
         hintStyle: const TextStyle(color: slate400),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 13,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: slate200),
@@ -268,10 +306,75 @@ class AppTheme {
           borderSide: const BorderSide(color: brandTeal, width: 1.6),
         ),
       ),
-      dividerTheme: const DividerThemeData(
-        color: slate200,
-        thickness: 1,
+      textTheme: _refinedText,
+      progressIndicatorTheme: const ProgressIndicatorThemeData(
+        color: brandTeal,
+        linearTrackColor: slate200,
+        circularTrackColor: Colors.transparent,
       ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? Colors.white : slate400,
+        ),
+        trackColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? brandTeal : slate200,
+        ),
+        trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
+      ),
+      checkboxTheme: CheckboxThemeData(
+        fillColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? brandTeal : null,
+        ),
+        checkColor: WidgetStateProperty.all(Colors.white),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+      ),
+      radioTheme: RadioThemeData(
+        fillColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? brandTeal : slate400,
+        ),
+      ),
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: brandTeal,
+        selectionColor: brandTeal.withValues(alpha: 0.25),
+        selectionHandleColor: brandTeal,
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: brandDeepTeal,
+        contentTextStyle: const TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.w600,
+        ),
+        actionTextColor: brandSunshine,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        elevation: 8,
+        shadowColor: brandDeepTeal.withValues(alpha: 0.18),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(
+          color: brandDeepTeal,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        textStyle: const TextStyle(color: Colors.white, fontSize: 12),
+      ),
+      floatingActionButtonTheme: const FloatingActionButtonThemeData(
+        backgroundColor: brandTeal,
+        foregroundColor: Colors.white,
+        elevation: 3,
+      ),
+      tabBarTheme: const TabBarThemeData(
+        labelColor: brandTeal,
+        unselectedLabelColor: slate500,
+        indicatorColor: brandSunshine,
+        dividerColor: slate200,
+        labelStyle: TextStyle(fontWeight: FontWeight.w800),
+      ),
+      dividerTheme: const DividerThemeData(color: slate200, thickness: 1),
     );
   }
 
@@ -305,9 +408,7 @@ class AppTheme {
       dialogTheme: DialogThemeData(
         backgroundColor: navySurface,
         elevation: 16,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       ),
       bottomSheetTheme: const BottomSheetThemeData(
         backgroundColor: navySurface,
@@ -355,9 +456,7 @@ class AppTheme {
           fontWeight: FontWeight.w800,
         ),
         side: BorderSide(color: Colors.white.withValues(alpha: 0.24)),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       listTileTheme: const ListTileThemeData(
         textColor: Colors.white,
@@ -366,11 +465,19 @@ class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: brandDeepTeal.withValues(alpha: 0.80),
-        labelStyle: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w600),
-        floatingLabelStyle: const TextStyle(color: skyBlue, fontWeight: FontWeight.w700),
+        labelStyle: const TextStyle(
+          color: Colors.white70,
+          fontWeight: FontWeight.w600,
+        ),
+        floatingLabelStyle: const TextStyle(
+          color: skyBlue,
+          fontWeight: FontWeight.w700,
+        ),
         hintStyle: const TextStyle(color: Colors.white54),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 13,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.16)),
@@ -383,6 +490,67 @@ class AppTheme {
           borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: skyBlue, width: 1.6),
         ),
+      ),
+      textTheme: _refinedText,
+      progressIndicatorTheme: const ProgressIndicatorThemeData(
+        color: skyBlue,
+        linearTrackColor: Color(0x1FFFFFFF),
+        circularTrackColor: Colors.transparent,
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? Colors.white : Colors.white54,
+        ),
+        trackColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected)
+              ? brandTeal
+              : Colors.white.withValues(alpha: 0.16),
+        ),
+        trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
+      ),
+      checkboxTheme: CheckboxThemeData(
+        fillColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? skyBlue : null,
+        ),
+        checkColor: WidgetStateProperty.all(brandDeepTeal),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+      ),
+      radioTheme: RadioThemeData(
+        fillColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? skyBlue : Colors.white54,
+        ),
+      ),
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: skyBlue,
+        selectionColor: skyBlue.withValues(alpha: 0.30),
+        selectionHandleColor: skyBlue,
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: const Color(0xFF0E3D43),
+        contentTextStyle: const TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.w600,
+        ),
+        actionTextColor: brandSunshine,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: navySurface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 8,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+      floatingActionButtonTheme: const FloatingActionButtonThemeData(
+        backgroundColor: brandTeal,
+        foregroundColor: Colors.white,
+        elevation: 3,
+      ),
+      tabBarTheme: const TabBarThemeData(
+        labelColor: skyBlue,
+        unselectedLabelColor: Colors.white60,
+        indicatorColor: brandSunshine,
+        labelStyle: TextStyle(fontWeight: FontWeight.w800),
       ),
       dividerTheme: DividerThemeData(
         color: Colors.white.withValues(alpha: 0.10),

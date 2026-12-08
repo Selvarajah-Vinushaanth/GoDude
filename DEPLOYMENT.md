@@ -9,7 +9,7 @@ This guide walks you step-by-step from your Dockerized Node.js + PostgreSQL (Pos
 | Layer | Technology | Role |
 | :--- | :--- | :--- |
 | **Mobile Apps (iOS & Android)** | Flutter (`godude_app` — `customer` & `partner` flavors) | **GO dUDe** (`lk.godude.app`: Rides, Courier, Eats, Savings) & **GO dUDe Partner** (`lk.godude.partner`: Driver & Restaurant Consoles) |
-| **Maps & Routing** | OpenStreetMap (`flutter_map`) + OSRM | Live interactive Sri Lanka map, road polylines, ETA & route calculation |
+| **Maps & Routing** | Google Maps Platform (`google_maps_flutter`, Routes, Geocoding, Places) | Live interactive Sri Lanka map, road polylines, ETA & route calculation |
 | **Live GPS Telemetry** | `geolocator` + Socket.IO WebSockets | Real-time driver movement, anti-jitter/teleportation GPS filter, metered fare calculation |
 | **Backend API & Dispatch** | Node.js 22 + TypeScript + Express + Socket.IO | OTP Auth (JWT), Ride Dispatch, Fare & 10% Savings Ledger, Eats Orders |
 | **Primary Database** | Dockerized PostgreSQL 16 + PostGIS 3.4 | Spatial driver lookup (`ST_DWithin`), GPS breadcrumbs, ACID financial ledger |
@@ -96,6 +96,20 @@ Expected response:
 ```json
 {"status":"ok","service":"godude-api","postgres":"connected","redis":"PONG"}
 ```
+
+### Images (Google Cloud Storage)
+
+App images (dishes, restaurant covers, category pictures) live in a **private** GCS bucket
+(public access prevention enforced). Only object *paths* are stored in PostgreSQL
+(`media_assets`, `food_items.image_object_path`, `restaurants.logo_object_path/cover_object_path`,
+`food_categories.image_object_path`). The backend serves them at `GET /api/media/<path>`
+(registry whitelist, `Cache-Control` + `ETag`), so no bucket URL or credential ever reaches the apps.
+
+1. Set `GCS_BUCKET=<bucket>` in `backend/.env`.
+2. The backend authenticates with Application Default Credentials: on the VM that is the VM's
+   service account, which needs `roles/storage.objectViewer` on the bucket **and** an access scope
+   that allows reading Storage (`devstorage.read_only` or `cloud-platform`). No key file is required.
+3. Keep `ALLOW_SAMPLE_CONTENT=false` in production (see `backend/sample-data/README.md`).
 
 ### Automated Daily PostgreSQL Backups
 Add a cron job (`crontab -e`) to back up PostgreSQL daily:

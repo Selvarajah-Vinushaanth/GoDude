@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../types/godude.dart';
 import '../theme/app_theme.dart';
 import '../components/glass_ui.dart';
@@ -9,9 +10,15 @@ class SavingsView extends StatefulWidget {
   final List<CharityOrganization> charities;
   final CustomerProfile profile;
   final Future<Map<String, dynamic>> Function(
-      int amountLKR, BankAccount bankAccount) onWithdrawToBank;
+    int amountLKR,
+    BankAccount bankAccount,
+  )
+  onWithdrawToBank;
   final Future<Map<String, dynamic>> Function(
-      int amountLKR, CharityOrganization charity) onDonateToCharity;
+    int amountLKR,
+    CharityOrganization charity,
+  )
+  onDonateToCharity;
   final VoidCallback onBackHome;
   final double savingsPct;
   final double? rideSavingsPct;
@@ -62,10 +69,10 @@ class _SavingsViewState extends State<SavingsView> {
   double get _parcelPct => widget.parcelSavingsPct ?? widget.savingsPct;
 
   double get _activeSimPct => switch (_simulatorService) {
-        'food' => _foodPct,
-        'parcel' => _parcelPct,
-        _ => _ridePct,
-      };
+    'food' => _foodPct,
+    'parcel' => _parcelPct,
+    _ => _ridePct,
+  };
 
   @override
   void initState() {
@@ -73,8 +80,9 @@ class _SavingsViewState extends State<SavingsView> {
     _selectedBankId = widget.profile.bankAccounts.isNotEmpty
         ? widget.profile.bankAccounts.first.id
         : '';
-    _selectedCharity =
-        widget.charities.isNotEmpty ? widget.charities.first : null;
+    _selectedCharity = widget.charities.isNotEmpty
+        ? widget.charities.first
+        : null;
   }
 
   @override
@@ -92,8 +100,10 @@ class _SavingsViewState extends State<SavingsView> {
   Future<void> _handleBankWithdrawal() async {
     final amount = int.tryParse(_withdrawAmountController.text.trim()) ?? 0;
     final currentYearMonth = _currentYearMonth;
-    final summary =
-        summarizeSavingsLedger(widget.transactions, currentYearMonth);
+    final summary = summarizeSavingsLedger(
+      widget.transactions,
+      currentYearMonth,
+    );
 
     final validation = validateMonthlyWithdrawal(
       amount,
@@ -147,8 +157,10 @@ class _SavingsViewState extends State<SavingsView> {
   Future<void> _handleCharityDonation() async {
     final amount = int.tryParse(_donationAmountController.text.trim()) ?? 0;
     final currentYearMonth = _currentYearMonth;
-    final summary =
-        summarizeSavingsLedger(widget.transactions, currentYearMonth);
+    final summary = summarizeSavingsLedger(
+      widget.transactions,
+      currentYearMonth,
+    );
 
     if (amount < 50) {
       setState(() {
@@ -198,8 +210,10 @@ class _SavingsViewState extends State<SavingsView> {
   @override
   Widget build(BuildContext context) {
     final currentYearMonth = _currentYearMonth;
-    final summary =
-        summarizeSavingsLedger(widget.transactions, currentYearMonth);
+    final summary = summarizeSavingsLedger(
+      widget.transactions,
+      currentYearMonth,
+    );
     final simResult = calculateSavingsAllocation(
       _simulatorSampleLKR,
       savingsPct: _activeSimPct,
@@ -224,122 +238,128 @@ class _SavingsViewState extends State<SavingsView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          InkWell(
-                            onTap: widget.onBackHome,
-                            borderRadius: BorderRadius.circular(12),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: const Row(
-                                children: [
-                                  Icon(Icons.arrow_back,
-                                      size: 16, color: Colors.white),
-                                  SizedBox(width: 4),
-                                  Text(
-                                    'Home',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
-                                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        InkWell(
+                          onTap: widget.onBackHome,
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Row(
+                              children: [
+                                Icon(
+                                  Icons.arrow_back,
+                                  size: 16,
+                                  color: Colors.white,
+                                ),
+                                SizedBox(width: 4),
+                                Text(
+                                  'Home',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
                                   ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(
-                                '${widget.savingsPct.round()}% Savings Wallet',
-                                style: const TextStyle(
-                                  color: Color(0xFFFDBA74),
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w900,
                                 ),
-                              ),
-                              const Text(
-                                'Automated Customer Rewards',
-                                style: TextStyle(
-                                  color: Color(0xFFFED7AA),
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 14),
-
-                      // Balance Cards Grid
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _buildHeaderStatBox(
-                              label: 'Available Balance',
-                              value: 'LKR ${formatLKR(summary.totalBalanceLKR)}',
-                              sub: '+LKR ${formatLKR(summary.currentMonthSavedLKR)} this month',
-                              valueColor: AppTheme.brandSunshine,
+                              ],
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: _buildHeaderStatBox(
-                              label: 'Total Giving',
-                              value: 'LKR ${formatLKR(summary.totalDonatedLKR)}',
-                              sub: '5 Verified Charities',
-                              valueColor: const Color(0xFF86EFAC),
-                            ),
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 12),
-
-                      // Sub-tabs
-                      Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.25),
-                          borderRadius: BorderRadius.circular(16),
                         ),
-                        child: Row(
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-                            Expanded(
-                              child: _buildSubTabBtn(
-                                id: 'ledger',
-                                label: 'Savings Ledger',
-                                icon: Icons.receipt_long,
+                            Text(
+                              '${widget.savingsPct.round()}% Savings Wallet',
+                              style: const TextStyle(
+                                color: Color(0xFFFDBA74),
+                                fontSize: 16,
+                                fontWeight: FontWeight.w900,
                               ),
                             ),
-                            Expanded(
-                              child: _buildSubTabBtn(
-                                id: 'withdraw',
-                                label: 'Bank (1x/mo)',
-                                icon: Icons.account_balance,
-                              ),
-                            ),
-                            Expanded(
-                              child: _buildSubTabBtn(
-                                id: 'donate',
-                                label: 'Donate',
-                                icon: Icons.favorite,
+                            const Text(
+                              'Automated Customer Rewards',
+                              style: TextStyle(
+                                color: Color(0xFFFED7AA),
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
                               ),
                             ),
                           ],
                         ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 14),
+
+                    // Balance Cards Grid
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _buildHeaderStatBox(
+                            label: 'Available Balance',
+                            value: 'LKR ${formatLKR(summary.totalBalanceLKR)}',
+                            sub:
+                                '+LKR ${formatLKR(summary.currentMonthSavedLKR)} this month',
+                            valueColor: AppTheme.brandSunshine,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _buildHeaderStatBox(
+                            label: 'Total Giving',
+                            value: 'LKR ${formatLKR(summary.totalDonatedLKR)}',
+                            sub: '5 Verified Charities',
+                            valueColor: const Color(0xFF86EFAC),
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 12),
+
+                    // Sub-tabs
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.25),
+                        borderRadius: BorderRadius.circular(16),
                       ),
-                    ],
-                  ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _buildSubTabBtn(
+                              id: 'ledger',
+                              label: 'Savings Ledger',
+                              icon: Icons.receipt_long,
+                            ),
+                          ),
+                          Expanded(
+                            child: _buildSubTabBtn(
+                              id: 'withdraw',
+                              label: 'Bank (1x/mo)',
+                              icon: Icons.account_balance,
+                            ),
+                          ),
+                          Expanded(
+                            child: _buildSubTabBtn(
+                              id: 'donate',
+                              label: 'Donate',
+                              icon: Icons.favorite,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
 
               // MAIN CONTENT
@@ -381,8 +401,10 @@ class _SavingsViewState extends State<SavingsView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label,
-              style: const TextStyle(color: Colors.white70, fontSize: 10)),
+          Text(
+            label,
+            style: const TextStyle(color: Colors.white70, fontSize: 10),
+          ),
           const SizedBox(height: 2),
           Text(
             value,
@@ -393,8 +415,7 @@ class _SavingsViewState extends State<SavingsView> {
             ),
           ),
           const SizedBox(height: 2),
-          Text(sub,
-              style: const TextStyle(color: Colors.white60, fontSize: 9)),
+          Text(sub, style: const TextStyle(color: Colors.white60, fontSize: 9)),
         ],
       ),
     );
@@ -456,15 +477,19 @@ class _SavingsViewState extends State<SavingsView> {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.calculate_outlined,
-                      size: 16, color: AppTheme.savingsOrange),
+                  const Icon(
+                    Icons.calculate_outlined,
+                    size: 16,
+                    color: AppTheme.savingsOrange,
+                  ),
                   const SizedBox(width: 6),
                   Text(
                     '${_activeSimPct.round()}% Savings Rule Calculator',
                     style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.primaryText(context)),
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.primaryText(context),
+                    ),
                   ),
                 ],
               ),
@@ -472,50 +497,57 @@ class _SavingsViewState extends State<SavingsView> {
               Text(
                 'Live reward rates synced from platform settings: Rides ${_ridePct.round()}% · Food Delivery ${_foodPct.round()}% · Parcels ${_parcelPct.round()}%.',
                 style: TextStyle(
-                    fontSize: 11, color: AppTheme.mutedText(context)),
+                  fontSize: 11,
+                  color: AppTheme.mutedText(context),
+                ),
               ),
               const SizedBox(height: 8),
               Row(
-                children: [
-                  ('ride', 'Ride ${_ridePct.round()}%'),
-                  ('food', 'Food ${_foodPct.round()}%'),
-                  ('parcel', 'Parcel ${_parcelPct.round()}%'),
-                ].map((entry) {
-                  final isSel = _simulatorService == entry.$1;
-                  return Expanded(
-                    child: InkWell(
-                      onTap: () => setState(() => _simulatorService = entry.$1),
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 2.5),
-                        padding: const EdgeInsets.symmetric(vertical: 5),
-                        decoration: BoxDecoration(
-                          color: isSel
-                              ? AppTheme.primaryBlue.withValues(
-                                  alpha: AppTheme.isDark(context) ? 0.25 : 0.1)
-                              : AppTheme.chipSurface(context),
+                children:
+                    [
+                      ('ride', 'Ride ${_ridePct.round()}%'),
+                      ('food', 'Food ${_foodPct.round()}%'),
+                      ('parcel', 'Parcel ${_parcelPct.round()}%'),
+                    ].map((entry) {
+                      final isSel = _simulatorService == entry.$1;
+                      return Expanded(
+                        child: InkWell(
+                          onTap: () =>
+                              setState(() => _simulatorService = entry.$1),
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: isSel
-                                ? AppTheme.primaryBlue
-                                : Colors.transparent,
+                          child: Container(
+                            margin: const EdgeInsets.symmetric(horizontal: 2.5),
+                            padding: const EdgeInsets.symmetric(vertical: 5),
+                            decoration: BoxDecoration(
+                              color: isSel
+                                  ? AppTheme.primaryBlue.withValues(
+                                      alpha: AppTheme.isDark(context)
+                                          ? 0.25
+                                          : 0.1,
+                                    )
+                                  : AppTheme.chipSurface(context),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: isSel
+                                    ? AppTheme.primaryBlue
+                                    : Colors.transparent,
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              entry.$2,
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                color: isSel
+                                    ? AppTheme.primaryBlue
+                                    : AppTheme.secondaryText(context),
+                              ),
+                            ),
                           ),
                         ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          entry.$2,
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                            color: isSel
-                                ? AppTheme.primaryBlue
-                                : AppTheme.secondaryText(context),
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
+                      );
+                    }).toList(),
               ),
               const SizedBox(height: 10),
               Row(
@@ -534,9 +566,10 @@ class _SavingsViewState extends State<SavingsView> {
                         decoration: BoxDecoration(
                           color: isSel
                               ? (AppTheme.isDark(context)
-                                  ? AppTheme.savingsOrange
-                                      .withValues(alpha: 0.22)
-                                  : const Color(0xFFFFF7ED))
+                                    ? AppTheme.savingsOrange.withValues(
+                                        alpha: 0.22,
+                                      )
+                                    : const Color(0xFFFFF7ED))
                               : AppTheme.chipSurface(context),
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
@@ -574,38 +607,59 @@ class _SavingsViewState extends State<SavingsView> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Eligible Spend',
-                            style: TextStyle(
-                                fontSize: 10,
-                                color: AppTheme.mutedText(context))),
-                        Text('LKR ${formatLKR(simResult.eligibleAmountLKR)}',
-                            style: const TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.bold)),
+                        Text(
+                          'Eligible Spend',
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: AppTheme.mutedText(context),
+                          ),
+                        ),
+                        Text(
+                          'LKR ${formatLKR(simResult.eligibleAmountLKR)}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                       ],
                     ),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        Text('${_activeSimPct.round()}% Savings',
-                            style: const TextStyle(
-                                fontSize: 10, color: AppTheme.savingsOrange)),
-                        Text('+LKR ${formatLKR(simResult.savingsCreditLKR)}',
-                            style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w900,
-                                color: AppTheme.savingsOrange)),
+                        Text(
+                          '${_activeSimPct.round()}% Savings',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            color: AppTheme.savingsOrange,
+                          ),
+                        ),
+                        Text(
+                          '+LKR ${formatLKR(simResult.savingsCreditLKR)}',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w900,
+                            color: AppTheme.savingsOrange,
+                          ),
+                        ),
                       ],
                     ),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        const Text('Settlement',
-                            style: TextStyle(
-                                fontSize: 10, color: AppTheme.slate500)),
+                        const Text(
+                          'Settlement',
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: AppTheme.slate500,
+                          ),
+                        ),
                         Text(
-                            'LKR ${formatLKR(simResult.remainingSettlementLKR)}',
-                            style: const TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.bold)),
+                          'LKR ${formatLKR(simResult.remainingSettlementLKR)}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                       ],
                     ),
                   ],
@@ -620,9 +674,10 @@ class _SavingsViewState extends State<SavingsView> {
         Text(
           'Transactions Ledger (${widget.transactions.length})',
           style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w900,
-              color: AppTheme.primaryText(context)),
+            fontSize: 14,
+            fontWeight: FontWeight.w900,
+            color: AppTheme.primaryText(context),
+          ),
         ),
         const SizedBox(height: 10),
 
@@ -685,8 +740,9 @@ class _SavingsViewState extends State<SavingsView> {
                         Text(
                           '${tx.date} · ${tx.referenceId}',
                           style: TextStyle(
-                              fontSize: 10,
-                              color: AppTheme.mutedText(context)),
+                            fontSize: 10,
+                            color: AppTheme.mutedText(context),
+                          ),
                         ),
                       ],
                     ),
@@ -725,9 +781,10 @@ class _SavingsViewState extends State<SavingsView> {
           Text(
             'Transfer Savings to Local Bank Account',
             style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w900,
-                color: AppTheme.primaryText(context)),
+              fontSize: 14,
+              fontWeight: FontWeight.w900,
+              color: AppTheme.primaryText(context),
+            ),
           ),
           const SizedBox(height: 4),
           Text(
@@ -753,36 +810,45 @@ class _SavingsViewState extends State<SavingsView> {
                     color: isSel ? AppTheme.brandSoftMint : Colors.white,
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: isSel
-                          ? AppTheme.primaryBlue
-                          : AppTheme.slate200,
+                      color: isSel ? AppTheme.primaryBlue : AppTheme.slate200,
                       width: isSel ? 2 : 1,
                     ),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.account_balance,
-                          size: 20, color: AppTheme.primaryBlue),
+                      const Icon(
+                        Icons.account_balance,
+                        size: 20,
+                        color: AppTheme.primaryBlue,
+                      ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(bank.bankName,
-                                style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold)),
                             Text(
-                                '${bank.branchName} · ${bank.accountNumberMasked}',
-                                style: const TextStyle(
-                                    fontSize: 10,
-                                    color: AppTheme.slate500)),
+                              bank.bankName,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            Text(
+                              '${bank.branchName} · ${bank.accountNumberMasked}',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: AppTheme.slate500,
+                              ),
+                            ),
                           ],
                         ),
                       ),
                       if (bank.isVerified)
-                        const Icon(Icons.check_circle,
-                            size: 16, color: AppTheme.foodGreen),
+                        const Icon(
+                          Icons.check_circle,
+                          size: 16,
+                          color: AppTheme.foodGreen,
+                        ),
                     ],
                   ),
                 ),
@@ -800,8 +866,10 @@ class _SavingsViewState extends State<SavingsView> {
             decoration: InputDecoration(
               labelText: 'Withdrawal Amount (LKR)',
               labelStyle: const TextStyle(fontSize: 11),
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 10,
+              ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
               ),
@@ -813,9 +881,10 @@ class _SavingsViewState extends State<SavingsView> {
             Text(
               _withdrawError!,
               style: const TextStyle(
-                  color: Colors.red,
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold),
+                color: Colors.red,
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ],
 
@@ -835,8 +904,7 @@ class _SavingsViewState extends State<SavingsView> {
               hasWithdrawn
                   ? 'Monthly Withdrawal Limit Reached'
                   : 'Transfer to Bank Account',
-              style: const TextStyle(
-                  fontSize: 13, fontWeight: FontWeight.w900),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900),
             ),
           ),
         ],
@@ -851,9 +919,10 @@ class _SavingsViewState extends State<SavingsView> {
         Text(
           'Verified Sri Lankan Charities',
           style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w900,
-              color: AppTheme.primaryText(context)),
+            fontSize: 14,
+            fontWeight: FontWeight.w900,
+            color: AppTheme.primaryText(context),
+          ),
         ),
         const SizedBox(height: 4),
         Text(
@@ -878,13 +947,12 @@ class _SavingsViewState extends State<SavingsView> {
                 decoration: BoxDecoration(
                   color: isSel
                       ? (AppTheme.isDark(context)
-                          ? Colors.red.withValues(alpha: 0.16)
-                          : const Color(0xFFFFF1F2))
+                            ? Colors.red.withValues(alpha: 0.16)
+                            : const Color(0xFFFFF1F2))
                       : AppTheme.cardSurface(context),
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
-                    color:
-                        isSel ? Colors.red : AppTheme.subtleBorder(context),
+                    color: isSel ? Colors.red : AppTheme.subtleBorder(context),
                     width: isSel ? 2 : 1,
                   ),
                 ),
@@ -907,7 +975,9 @@ class _SavingsViewState extends State<SavingsView> {
                         if (c.verifiedBadge)
                           Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 2),
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
                               color: const Color(0xFFDCFCE7),
                               borderRadius: BorderRadius.circular(6),
@@ -915,9 +985,10 @@ class _SavingsViewState extends State<SavingsView> {
                             child: const Text(
                               'Verified',
                               style: TextStyle(
-                                  color: Color(0xFF166534),
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.bold),
+                                color: Color(0xFF166534),
+                                fontSize: 9,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
                       ],
@@ -928,8 +999,9 @@ class _SavingsViewState extends State<SavingsView> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                          fontSize: 11,
-                          color: AppTheme.secondaryText(context)),
+                        fontSize: 11,
+                        color: AppTheme.secondaryText(context),
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(
@@ -963,13 +1035,17 @@ class _SavingsViewState extends State<SavingsView> {
               TextField(
                 controller: _donationAmountController,
                 keyboardType: TextInputType.number,
-                style:
-                    const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                ),
                 decoration: InputDecoration(
                   labelText: 'Donation Amount (LKR)',
                   labelStyle: const TextStyle(fontSize: 11),
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
@@ -980,9 +1056,10 @@ class _SavingsViewState extends State<SavingsView> {
                 Text(
                   _donationError!,
                   style: const TextStyle(
-                      color: Colors.red,
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold),
+                    color: Colors.red,
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ],
               const SizedBox(height: 12),
@@ -1001,7 +1078,9 @@ class _SavingsViewState extends State<SavingsView> {
                       ? 'Donate to ${_selectedCharity!.name.split(' ')[0]}'
                       : 'Select Charity',
                   style: const TextStyle(
-                      fontSize: 13, fontWeight: FontWeight.w900),
+                    fontSize: 13,
+                    fontWeight: FontWeight.w900,
+                  ),
                 ),
               ),
             ],
@@ -1033,64 +1112,77 @@ class _SavingsViewState extends State<SavingsView> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.check_circle,
-                        size: 22, color: AppTheme.foodGreen),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Transfer Initiated',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
-                        color: AppTheme.primaryText(context),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.check_circle,
+                        size: 22,
+                        color: AppTheme.foodGreen,
                       ),
-                    ),
-                  ],
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () {
-                    setState(() {
-                      _withdrawalReceipt = null;
-                    });
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text('Ref: ${w['refId']}',
-                style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.primaryBlue)),
-            Text('Amount: LKR ${formatLKR(w['amountLKR'] as int)}',
-                style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w900,
-                    color: AppTheme.primaryText(context))),
-            Text('Bank: ${bank.bankName} (${bank.accountNumberMasked})',
-                style: TextStyle(
-                    fontSize: 11, color: AppTheme.secondaryText(context))),
-            const SizedBox(height: 14),
-            ElevatedButton(
-              onPressed: () {
-                setState(() {
-                  _withdrawalReceipt = null;
-                });
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryBlue,
-                foregroundColor: Colors.white,
+                      const SizedBox(width: 8),
+                      Text(
+                        'Transfer Initiated',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          color: AppTheme.primaryText(context),
+                        ),
+                      ),
+                    ],
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () {
+                      setState(() {
+                        _withdrawalReceipt = null;
+                      });
+                    },
+                  ),
+                ],
               ),
-              child: const Text('Done'),
-            ),
-          ],
+              const SizedBox(height: 10),
+              Text(
+                'Ref: ${w['refId']}',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.primaryBlue,
+                ),
+              ),
+              Text(
+                'Amount: LKR ${formatLKR(w['amountLKR'] as int)}',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w900,
+                  color: AppTheme.primaryText(context),
+                ),
+              ),
+              Text(
+                'Bank: ${bank.bankName} (${bank.accountNumberMasked})',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: AppTheme.secondaryText(context),
+                ),
+              ),
+              const SizedBox(height: 14),
+              ElevatedButton(
+                onPressed: () {
+                  setState(() {
+                    _withdrawalReceipt = null;
+                  });
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryBlue,
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('Done'),
+              ),
+            ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -1117,63 +1209,73 @@ class _SavingsViewState extends State<SavingsView> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.favorite, size: 22, color: Colors.red),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Donation Certificate',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
-                        color: AppTheme.primaryText(context),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.favorite, size: 22, color: Colors.red),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Donation Certificate',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                          color: AppTheme.primaryText(context),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () {
-                    setState(() {
-                      _donationReceipt = null;
-                    });
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text('Receipt: ${d['refId']}',
-                style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.primaryBlue)),
-            Text('Amount: LKR ${formatLKR(d['amountLKR'] as int)}',
-                style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w900,
-                    color: AppTheme.primaryText(context))),
-            Text('Charity: ${c.name} (${c.registrationNo})',
-                style: TextStyle(
-                    fontSize: 11, color: AppTheme.secondaryText(context))),
-            const SizedBox(height: 14),
-            ElevatedButton(
-              onPressed: () {
-                setState(() {
-                  _donationReceipt = null;
-                });
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red,
-                foregroundColor: Colors.white,
+                    ],
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () {
+                      setState(() {
+                        _donationReceipt = null;
+                      });
+                    },
+                  ),
+                ],
               ),
-              child: const Text('Done'),
-            ),
-          ],
+              const SizedBox(height: 10),
+              Text(
+                'Receipt: ${d['refId']}',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.primaryBlue,
+                ),
+              ),
+              Text(
+                'Amount: LKR ${formatLKR(d['amountLKR'] as int)}',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w900,
+                  color: AppTheme.primaryText(context),
+                ),
+              ),
+              Text(
+                'Charity: ${c.name} (${c.registrationNo})',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: AppTheme.secondaryText(context),
+                ),
+              ),
+              const SizedBox(height: 14),
+              ElevatedButton(
+                onPressed: () {
+                  setState(() {
+                    _donationReceipt = null;
+                  });
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.red,
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('Done'),
+              ),
+            ],
+          ),
         ),
-      ),
       ),
     );
   }

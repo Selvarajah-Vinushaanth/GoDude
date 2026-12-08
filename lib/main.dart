@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'components/glass_ui.dart';
+import 'components/map_theme.dart';
 import 'components/shimmer_skeleton.dart';
 import 'components/visual_assets.dart';
 import 'l10n/app_localizations.dart';
@@ -30,6 +31,8 @@ Future<void> main() async {
   await AppConfig.load();
   await LocaleController.instance.load();
   await ThemeController.instance.load();
+  // Brand map pins are drawn once up-front so maps never wait on them.
+  unawaited(GodudeMapMarkers.preload());
   runApp(const GoDudeApp());
 }
 
@@ -90,6 +93,8 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
   List<VehicleOption> _vehicles = [];
   List<Restaurant> _restaurants = [];
   List<FoodItem> _foodItems = [];
+  List<FoodCategory> _foodCategories = [];
+  Map<String, String> _appImages = const {};
   List<CharityOrganization> _charities = [];
   List<PromotionalOffer> _offers = [];
   List<BusinessMembershipPlan> _membershipPlans = [];
@@ -203,6 +208,8 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
           _vehicles = List<VehicleOption>.from(boot.vehicles);
           _restaurants = List<Restaurant>.from(boot.restaurants);
           _foodItems = List<FoodItem>.from(boot.foodItems);
+          _foodCategories = List<FoodCategory>.from(boot.foodCategories);
+          _appImages = Map<String, String>.from(boot.appImages);
           _charities = List<CharityOrganization>.from(boot.charities);
           _offers = List<PromotionalOffer>.from(boot.offers);
           _membershipPlans = List<BusinessMembershipPlan>.from(boot.membershipPlans);
@@ -252,6 +259,8 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         _vehicles = List<VehicleOption>.from(boot.vehicles);
         _restaurants = List<Restaurant>.from(boot.restaurants);
         _foodItems = List<FoodItem>.from(boot.foodItems);
+        _foodCategories = List<FoodCategory>.from(boot.foodCategories);
+        _appImages = Map<String, String>.from(boot.appImages);
         _charities = List<CharityOrganization>.from(boot.charities);
         _offers = List<PromotionalOffer>.from(boot.offers);
         if (_appliedOffer != null &&
@@ -354,18 +363,18 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
       if (!silent) {
         if (res.status == GpsFixStatus.permissionDeniedForever) {
           _showToast(
-            'Location permission denied. Opening App Settings or pick manually.',
+            'Location access is turned off. Allow it in App Settings, or choose your location manually.',
           );
           unawaited(_locationService.openAppSettings());
         } else if (res.status == GpsFixStatus.serviceDisabled) {
           _showToast(
-            'GPS is turned off. Enable Location Services or pick your location manually.',
+            'Location services are turned off. Turn them on, or choose your location manually.',
           );
           unawaited(_locationService.openLocationSettings());
         } else {
           _showToast(
             res.errorMessage ??
-                'GPS unavailable on this device. Search your location manually.',
+                'We could not detect your location. Please search for it manually.',
           );
         }
       }
@@ -437,7 +446,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         _profile?.selectedLocationId = geo.id;
       });
       if (!silent) {
-        _showToast('Live GPS matched: ${geo.name}');
+        _showToast('Location set to ${geo.name}');
       }
       if (_profile != null) {
         unawaited(_persistSelectedLocation(geo, isManual: false));
@@ -467,7 +476,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         'Coarse network location detected (${nearest.city}, ±${(fix.accuracyM / 1000).toStringAsFixed(1)} km). Pick your exact city if needed.',
       );
     } else if (!silent) {
-      _showToast('Live GPS matched: ${nearest.name}');
+      _showToast('Location set to ${nearest.name}');
     }
 
     setState(() {
@@ -720,6 +729,8 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
               cuisineTags: r.cuisineTags,
               bannerColor: r.bannerColor,
               illustrationType: r.illustrationType,
+              logoUrl: r.logoUrl,
+              coverUrl: r.coverUrl,
             );
           }).toList();
         });
@@ -746,6 +757,8 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         _vehicles = List<VehicleOption>.from(boot.vehicles);
         _restaurants = List<Restaurant>.from(boot.restaurants);
         _foodItems = List<FoodItem>.from(boot.foodItems);
+        _foodCategories = List<FoodCategory>.from(boot.foodCategories);
+        _appImages = Map<String, String>.from(boot.appImages);
         _charities = List<CharityOrganization>.from(boot.charities);
         _offers = List<PromotionalOffer>.from(boot.offers);
         if (_appliedOffer != null &&
@@ -1487,6 +1500,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         initialRestaurantId: _foodRestaurantSeed,
         restaurants: _restaurants,
         foodItems: _foodItems,
+        foodCategories: _foodCategories,
         cart: _cart,
         appliedOffer: _appliedOffer,
         offers: _offers,
@@ -1637,6 +1651,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
     switch (_activeTab) {
       case MainTab.home:
         return HomeView(
+          appImages: _appImages,
           savingsPct: _headlineSavingsPct,
           currentLocation: _currentLocation,
           locations: _locations,
@@ -2173,7 +2188,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
                             Text(
                               '${b.id} · ${b.status}',
                               style: const TextStyle(
-                                color: Color(0xFFBAE6FD),
+                                color: Color(0xFFBDEBEF),
                                 fontSize: 10,
                               ),
                             ),

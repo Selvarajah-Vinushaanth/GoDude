@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 enum AppLanguage { en, ta, si }
@@ -95,8 +96,6 @@ class AppStrings {
     'deliver_to': 'Current area',
     'gps_active': 'GPS Active',
     'use_live_gps': 'Detect My Live GPS',
-    'gps_laptop_note':
-        'Desktops/browsers without GPS hardware approximate IP location (often Colombo). Pick your city below or use mobile GPS.',
     'search_hint': 'Where are you going or craving?',
     'quick_popular': 'Popular across Sri Lanka',
     'service_food': 'Food\nDelivery',
@@ -163,8 +162,6 @@ class AppStrings {
     'deliver_to': 'தற்போதைய பகுதி',
     'gps_active': 'GPS செயலில்',
     'use_live_gps': 'என் நேரடி GPS-ஐ கண்டறிக',
-    'gps_laptop_note':
-        'மடிக்கணினி/உலாவிகளில் GPS இல்லாததால் IP அடிப்படையில் கொழும்பு காட்டப்படலாம். கீழே உங்கள் நகரத்தை (உதா: யாழ்ப்பாணம்) தேர்ந்தெடுக்கவும்.',
     'search_hint': 'எங்கே செல்ல வேண்டும் அல்லது என்ன உணவு வேண்டும்?',
     'quick_popular': 'பிரபலமான உணவுகள்',
     'service_food': 'உணவு\nவிநியோகம்',
@@ -231,8 +228,6 @@ class AppStrings {
     'deliver_to': 'වත්මන් ප්‍රදේශය',
     'gps_active': 'GPS සක්‍රීයයි',
     'use_live_gps': 'සජීවී GPS හඳුනාගන්න',
-    'gps_laptop_note':
-        'ලැප්ටොප්/බ්‍රව්සර් වල GPS නොමැති විට IP අනුව කොළඹ පෙන්විය හැක. පහතින් ඔබේ නගරය තෝරන්න.',
     'search_hint': 'කොහේ යන්නද හෝ මොනවාද කන්න කැමති?',
     'quick_popular': 'ජනප්‍රිය ආහාර',
     'service_food': 'ආහාර\nබෙදාහැරීම',
@@ -283,12 +278,12 @@ class LanguageSwitcherChip extends StatelessWidget {
       decoration: BoxDecoration(
         color: darkBackground
             ? Colors.white.withValues(alpha: 0.14)
-            : const Color(0xFFF1F5F9),
+            : AppTheme.slate100,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: darkBackground
               ? Colors.white24
-              : const Color(0xFFE2E8F0),
+              : AppTheme.slate200,
         ),
       ),
       child: Row(
@@ -322,7 +317,7 @@ class LanguageSwitcherChip extends StatelessWidget {
             fontWeight: FontWeight.w800,
             color: active
                 ? (darkBackground ? const Color(0xFF0F172A) : Colors.white)
-                : (darkBackground ? Colors.white70 : const Color(0xFF475569)),
+                : (darkBackground ? Colors.white70 : AppTheme.slate600),
           ),
         ),
       ),

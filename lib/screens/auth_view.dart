@@ -1,7 +1,9 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+
 import '../components/visual_assets.dart';
 import '../l10n/app_localizations.dart';
 import '../services/api_client.dart';
@@ -166,7 +168,8 @@ class _AuthViewState extends State<AuthView> {
     try {
       final isNewUser = await widget.apiClient.verifyOtp(
         phone:
-            _normalizedPhone ?? _formatPhoneForApi(_phoneController.text.trim()),
+            _normalizedPhone ??
+            _formatPhoneForApi(_phoneController.text.trim()),
         otp: code,
         role: _role,
       );
@@ -191,8 +194,9 @@ class _AuthViewState extends State<AuthView> {
     });
     try {
       if (!GoogleSignIn.instance.supportsAuthenticate()) {
-        setState(() => _error =
-            'Google Sign-In is available on Android/iOS/Web devices. Use Mobile OTP on desktop.');
+        setState(
+          () => _error = 'Google Sign-In is available on Android/iOS/Web devices. Use Mobile OTP on desktop.',
+        );
         return;
       }
 
@@ -207,8 +211,9 @@ class _AuthViewState extends State<AuthView> {
       final account = await GoogleSignIn.instance.authenticate();
       final idToken = account.authentication.idToken;
       if (idToken == null || idToken.isEmpty) {
-        setState(() => _error =
-            'Google ID token missing. Configure GOOGLE_WEB_CLIENT_ID in app.env.');
+        setState(
+          () => _error = 'Google ID token missing. Configure GOOGLE_WEB_CLIENT_ID in app.env.',
+        );
         return;
       }
 
@@ -328,10 +333,10 @@ class _AuthViewState extends State<AuthView> {
           foregroundColor: AppTheme.primaryText(context),
           side: BorderSide(
             color: selected
-                ? const Color(0xFFD97706)
+                ? AppTheme.brandSunshine
                 : (dark
-                    ? Colors.white.withValues(alpha: 0.25)
-                    : const Color(0xFFD1D5DB)),
+                      ? Colors.white.withValues(alpha: 0.25)
+                      : AppTheme.slate300),
             width: selected ? 1.6 : 1.2,
           ),
           shape: RoundedRectangleBorder(
@@ -385,9 +390,7 @@ class _AuthViewState extends State<AuthView> {
             child: Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                children: [
-                  GoDudeBrandLogo(size: 'lg', isDarkBackground: true),
-                ],
+                children: [GoDudeBrandLogo(size: 'lg', isDarkBackground: true)],
               ),
             ),
           ),
@@ -396,8 +399,9 @@ class _AuthViewState extends State<AuthView> {
             padding: const EdgeInsets.fromLTRB(22, 24, 22, 28),
             decoration: BoxDecoration(
               color: dark ? AppTheme.cardSurface(context) : Colors.white,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(28)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(28),
+              ),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.08),
@@ -465,7 +469,7 @@ class _AuthViewState extends State<AuthView> {
   Widget _buildWelcomeStep(BuildContext context) {
     final dark = AppTheme.isDark(context);
     return Scaffold(
-      backgroundColor: dark ? AppTheme.darkPhoneBg : const Color(0xFFF3F4F6),
+      backgroundColor: dark ? AppTheme.darkPhoneBg : Colors.white,
       body: Column(
         children: [
           // Top hero visual (approx 46% screen)
@@ -482,7 +486,7 @@ class _AuthViewState extends State<AuthView> {
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
-                        colors: [Color(0xFFFDE68A), Color(0xFFFCD36A)],
+                        colors: [Color(0xFFFDE68A), AppTheme.brandSunshine],
                       ),
                     ),
                     child: const Center(
@@ -504,8 +508,10 @@ class _AuthViewState extends State<AuthView> {
                         color: Colors.white.withValues(alpha: 0.9),
                         shape: const CircleBorder(),
                         child: IconButton(
-                          icon: const Icon(Icons.arrow_back_rounded,
-                              color: AppTheme.darkNavy),
+                          icon: const Icon(
+                            Icons.arrow_back_rounded,
+                            color: AppTheme.darkNavy,
+                          ),
                           onPressed: () =>
                               setState(() => _step = _AuthStep.language),
                         ),
@@ -526,8 +532,9 @@ class _AuthViewState extends State<AuthView> {
               padding: const EdgeInsets.fromLTRB(26, 36, 26, 20),
               decoration: BoxDecoration(
                 color: dark ? AppTheme.cardSurface(context) : Colors.white,
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(28)),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(28),
+                ),
               ),
               child: SafeArea(
                 top: false,
@@ -536,10 +543,7 @@ class _AuthViewState extends State<AuthView> {
                   children: [
                     Column(
                       children: [
-                        GoDudeBrandLogo(
-                          size: 'lg',
-                          isDarkBackground: dark,
-                        ),
+                        GoDudeBrandLogo(size: 'lg', isDarkBackground: dark),
                         const SizedBox(height: 22),
                         Text(
                           widget.isPartnerApp
@@ -566,7 +570,7 @@ class _AuthViewState extends State<AuthView> {
                                 setState(() => _step = _AuthStep.phone),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: _brandYellow,
-                              foregroundColor: const Color(0xFF1F2937),
+                              foregroundColor: AppTheme.brandDeepTeal,
                               elevation: 0,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(28),
@@ -673,7 +677,9 @@ class _AuthViewState extends State<AuthView> {
                         onPressed: _openLanguagePickerSheet,
                         style: OutlinedButton.styleFrom(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 8),
+                            horizontal: 16,
+                            vertical: 8,
+                          ),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(24),
                           ),
@@ -786,13 +792,15 @@ class _AuthViewState extends State<AuthView> {
                                 ? AppTheme.cardSurface(context)
                                 : Colors.white,
                             contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 16),
+                              horizontal: 14,
+                              vertical: 16,
+                            ),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12),
                               borderSide: BorderSide(
                                 color: dark
                                     ? Colors.white.withValues(alpha: 0.35)
-                                    : const Color(0xFF1F2937),
+                                    : AppTheme.slate300,
                                 width: 1.5,
                               ),
                             ),
@@ -801,7 +809,7 @@ class _AuthViewState extends State<AuthView> {
                               borderSide: BorderSide(
                                 color: dark
                                     ? Colors.white.withValues(alpha: 0.35)
-                                    : const Color(0xFF1F2937),
+                                    : AppTheme.slate300,
                                 width: 1.5,
                               ),
                             ),
@@ -810,8 +818,8 @@ class _AuthViewState extends State<AuthView> {
                               borderSide: BorderSide(
                                 color: dark
                                     ? _brandYellow
-                                    : const Color(0xFF111827),
-                                width: 1.8,
+                                    : AppTheme.brandTeal,
+                                width: 2,
                               ),
                             ),
                           ),
@@ -829,10 +837,11 @@ class _AuthViewState extends State<AuthView> {
                       key: const ValueKey('auth_next_btn'),
                       onPressed: _isBusy ? null : _handleRequestOtp,
                       style: ElevatedButton.styleFrom(
-                        backgroundColor:
-                            hasPhone ? _brandYellow : _brandYellowSoft,
+                        backgroundColor: hasPhone
+                            ? _brandYellow
+                            : _brandYellowSoft,
                         foregroundColor: hasPhone
-                            ? const Color(0xFF111827)
+                            ? AppTheme.brandDeepTeal
                             : const Color(0xFFB59E7A),
                         elevation: 0,
                         shape: RoundedRectangleBorder(
@@ -844,7 +853,7 @@ class _AuthViewState extends State<AuthView> {
                               width: 22,
                               height: 22,
                               child: CircularProgressIndicator(
-                                color: Color(0xFF111827),
+                                color: AppTheme.brandDeepTeal,
                                 strokeWidth: 2.2,
                               ),
                             )
@@ -860,8 +869,10 @@ class _AuthViewState extends State<AuthView> {
                                   ),
                                 ),
                                 const Spacer(),
-                                const Icon(Icons.arrow_forward_rounded,
-                                    size: 20),
+                                const Icon(
+                                  Icons.arrow_forward_rounded,
+                                  size: 20,
+                                ),
                               ],
                             ),
                     ),
@@ -899,8 +910,11 @@ class _AuthViewState extends State<AuthView> {
                           borderRadius: BorderRadius.circular(12),
                         ),
                       ),
-                      icon: const Icon(Icons.g_mobiledata,
-                          size: 26, color: Color(0xFFEA4335)),
+                      icon: const Icon(
+                        Icons.g_mobiledata,
+                        size: 26,
+                        color: Color(0xFFEA4335),
+                      ),
                       label: Text(
                         loc.tr('continue_google'),
                         style: const TextStyle(
@@ -948,8 +962,10 @@ class _AuthViewState extends State<AuthView> {
                   Row(
                     children: [
                       IconButton(
-                        icon: Icon(Icons.arrow_back_rounded,
-                            color: AppTheme.primaryText(context)),
+                        icon: Icon(
+                          Icons.arrow_back_rounded,
+                          color: AppTheme.primaryText(context),
+                        ),
                         onPressed: _isBusy
                             ? null
                             : () {
@@ -1003,8 +1019,8 @@ class _AuthViewState extends State<AuthView> {
                                   ),
                                   children: [
                                     const TextSpan(
-                                        text:
-                                            'We have sent a 6 digit code via '),
+                                      text: 'We have sent a 6 digit code via ',
+                                    ),
                                     TextSpan(
                                       text: 'SMS',
                                       style: TextStyle(
@@ -1077,9 +1093,9 @@ class _AuthViewState extends State<AuthView> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: List.generate(6, (idx) {
-                            final char =
-                                idx < digits.length ? digits[idx] : '';
-                            final isCurrent = idx == digits.length ||
+                            final char = idx < digits.length ? digits[idx] : '';
+                            final isCurrent =
+                                idx == digits.length ||
                                 (digits.length == 6 && idx == 5);
                             return Container(
                               width: 48,
@@ -1093,8 +1109,8 @@ class _AuthViewState extends State<AuthView> {
                                 border: Border.all(
                                   color: isCurrent
                                       ? (dark
-                                          ? _brandYellow
-                                          : const Color(0xFF1F2937))
+                                            ? _brandYellow
+                                            : AppTheme.brandDeepTeal)
                                       : AppTheme.subtleBorder(context),
                                   width: isCurrent ? 1.8 : 1.2,
                                 ),
@@ -1144,7 +1160,9 @@ class _AuthViewState extends State<AuthView> {
                           : _handleRequestOtp,
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 18, vertical: 10),
+                          horizontal: 18,
+                          vertical: 10,
+                        ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(24),
                         ),
@@ -1169,9 +1187,11 @@ class _AuthViewState extends State<AuthView> {
                     const SizedBox(height: 14),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 10),
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFF0FDF4),
+                        color: AppTheme.brandSoftMint,
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(
                           color: AppTheme.foodGreen.withValues(alpha: 0.4),
@@ -1180,8 +1200,11 @@ class _AuthViewState extends State<AuthView> {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.auto_fix_high_rounded,
-                              size: 16, color: AppTheme.foodGreen),
+                          const Icon(
+                            Icons.auto_fix_high_rounded,
+                            size: 16,
+                            color: AppTheme.foodGreen,
+                          ),
                           const SizedBox(width: 8),
                           Text(
                             'Dev OTP Auto-Filled: $_devOtpHint',
@@ -1206,9 +1229,10 @@ class _AuthViewState extends State<AuthView> {
                           ? null
                           : _handleVerifyOtp,
                       style: ElevatedButton.styleFrom(
-                        backgroundColor:
-                            digits.length == 6 ? _brandYellow : _brandYellowSoft,
-                        foregroundColor: const Color(0xFF111827),
+                        backgroundColor: digits.length == 6
+                            ? _brandYellow
+                            : _brandYellowSoft,
+                        foregroundColor: AppTheme.brandDeepTeal,
                         elevation: 0,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(28),
@@ -1219,7 +1243,7 @@ class _AuthViewState extends State<AuthView> {
                               width: 22,
                               height: 22,
                               child: CircularProgressIndicator(
-                                color: Color(0xFF111827),
+                                color: AppTheme.brandDeepTeal,
                                 strokeWidth: 2.2,
                               ),
                             )
@@ -1316,7 +1340,7 @@ class _AuthViewState extends State<AuthView> {
                       onPressed: _isBusy ? null : _handleCompleteProfile,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: _brandYellow,
-                        foregroundColor: const Color(0xFF111827),
+                        foregroundColor: AppTheme.brandDeepTeal,
                         elevation: 0,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(28),
@@ -1327,7 +1351,7 @@ class _AuthViewState extends State<AuthView> {
                               width: 22,
                               height: 22,
                               child: CircularProgressIndicator(
-                                color: Color(0xFF111827),
+                                color: AppTheme.brandDeepTeal,
                                 strokeWidth: 2.2,
                               ),
                             )

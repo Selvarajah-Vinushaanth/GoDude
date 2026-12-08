@@ -7,10 +7,12 @@ import { getBookingByIdForApi } from '../services/bookings.service.js';
 import { generateBookingRef, getSocketIo } from '../services/dispatch.service.js';
 import {
   discoverRestaurants,
+  listFoodCategories,
   mapRestaurantForApi,
   RestaurantRow,
   validateAndPriceFoodOrder,
 } from '../services/food.service.js';
+import { resolveImageUrl, sampleFilter } from '../services/media.service.js';
 import { notifyRestaurantOwner, notifyUser } from '../services/notification.service.js';
 import {
   recordBookingAuthorization,
@@ -18,6 +20,10 @@ import {
 } from '../services/payment_lifecycle.service.js';
 
 export const foodsRouter = Router();
+
+foodsRouter.get('/categories', async (_req, res) => {
+  res.json({ categories: await listFoodCategories() });
+});
 
 foodsRouter.get('/restaurants', async (req, res) => {
   try {
@@ -113,12 +119,14 @@ foodsRouter.get('/items', async (req, res) => {
              AND fi.is_available = TRUE
              AND fi.is_deleted = FALSE
              AND r.approval_status = 'approved'
+             AND ${sampleFilter('fi')} AND ${sampleFilter('r')}
            ORDER BY fi.is_popular DESC, fi.name ASC`
         : `SELECT fi.* FROM food_items fi
            INNER JOIN restaurants r ON r.id = fi.restaurant_id
            WHERE fi.is_available = TRUE
              AND fi.is_deleted = FALSE
              AND r.approval_status = 'approved'
+             AND ${sampleFilter('fi')} AND ${sampleFilter('r')}
            ORDER BY fi.is_popular DESC, fi.name ASC`,
       restaurantId ? [restaurantId] : []
     ),
@@ -154,7 +162,7 @@ foodsRouter.get('/items', async (req, res) => {
       prepTimeMins: Number(f.prep_time_mins),
       calories: Number(f.calories),
       illustrationType: f.illustration_type,
-      imageUrl: f.image_url ?? '',
+      imageUrl: resolveImageUrl(f.image_object_path, f.image_url),
       minAddons: Number(f.min_addons ?? 0),
       maxAddons: Number(f.max_addons ?? 10),
       availableAddons: addonsByItem.get(f.id as string) ?? [],
@@ -463,7 +471,7 @@ foodsRouter.get('/favorites', requireAuth, async (req: AuthenticatedRequest, res
       `SELECT r.*
        FROM favorite_restaurants f
        INNER JOIN restaurants r ON r.id = f.restaurant_id
-       WHERE f.user_id = $1 AND r.approval_status = 'approved'
+       WHERE f.user_id = $1 AND r.approval_status = 'approved' AND ${sampleFilter('r')}
        ORDER BY f.created_at DESC`,
       [req.user!.sub]
     );
@@ -486,7 +494,7 @@ foodsRouter.post(
     try {
       const restaurantId = String(req.params.restaurantId).trim();
       const rRes = await query<{ id: string }>(
-        `SELECT id FROM restaurants WHERE id = $1 AND approval_status = 'approved' LIMIT 1`,
+        `SELECT id FROM restaurants WHERE id = $1 AND approval_status = 'approved' AND ${sampleFilter('restaurants')} LIMIT 1`,
         [restaurantId]
       );
       if (!rRes.rows[0]) {

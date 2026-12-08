@@ -136,6 +136,12 @@ class _DriverModeViewState extends State<DriverModeView> {
   int _mapRecenterSignal = 0;
   bool? _lastReportedFullScreen;
 
+  // One map instance is shared by the Online full-screen layout and the
+  // Offline dashboard preview. The key lets Flutter move the existing native
+  // map between the two layouts instead of destroying and recreating it on
+  // every Online/Offline switch (which caused blank frames and re-init lag).
+  final GlobalKey _driverMapKey = GlobalKey(debugLabel: 'driver-live-map');
+
   void _syncFullScreenCallback() {
     final isApproved = widget.profile.driverProfile?.isApprovedForWork ?? false;
     final isOnlineFullScreen =
@@ -390,15 +396,15 @@ class _DriverModeViewState extends State<DriverModeView> {
         if (ridePayoutRaw != null) {
           _rideCommissionPct =
               (ridePayoutRaw['commissionPct'] as num?)?.toDouble() ??
-                  _rideCommissionPct;
+              _rideCommissionPct;
           _rideSavingsPct =
               (ridePayoutRaw['savingsPct'] as num?)?.toDouble() ??
-                  _rideSavingsPct;
+              _rideSavingsPct;
           _grossRideEarningsLKR =
               (ridePayoutRaw['grossRideEarningsLKR'] as num?)?.toInt() ?? 0;
           _totalRideCommissionLKR =
               (ridePayoutRaw['totalCommissionDeductedLKR'] as num?)?.toInt() ??
-                  0;
+              0;
           _totalRideSavingsLKR =
               (ridePayoutRaw['totalSavingsAllocatedLKR'] as num?)?.toInt() ?? 0;
           _netRideEarningsLKR =
@@ -675,9 +681,12 @@ class _DriverModeViewState extends State<DriverModeView> {
     _syncFullScreenCallback();
   }
 
-  Future<void> _startLiveGpsStream() async {
+  Future<void> _startLiveGpsStream({
+    bool permissionAlreadyVerified = false,
+  }) async {
     await widget.locationService.startLiveStream(
       distanceFilterMeters: 8,
+      permissionAlreadyVerified: permissionAlreadyVerified,
       onFix: (liveFix) {
         if (!mounted) return;
         setState(() => _lastFix = liveFix);
@@ -764,37 +773,105 @@ class _DriverModeViewState extends State<DriverModeView> {
     }
   }
 
+  static const String _onlineStatusMessage =
+      'You are online and ready to receive trips.';
+  static const String _offlineStatusMessage = 'You are offline.';
+  static const Set<String> _inProgressTripStatuses = {
+    'Rider Assigned',
+    'Arrived',
+    'On the Way',
+  };
+
+  /// Flips the local online/offline UI state immediately so the map and
+  /// controls respond without waiting on network round trips.
+  void _applyOnlineState(bool value, {String? message}) {
+    if (!mounted) return;
+    setState(() {
+      _isOnline = value;
+      _onlineSummaryMode = false;
+      _fullScreenMapMode = false;
+      if (value) {
+        _driverSubTab = 'dashboard';
+        _onlineSheetExpanded = false;
+        _showTopEarningsCard = false;
+      }
+      _statusMessage =
+          message ?? (value ? _onlineStatusMessage : _offlineStatusMessage);
+    });
+    widget.onOnlineStateChanged?.call(value);
+    _syncFullScreenCallback();
+  }
+
+  /// Resolves the city name in the background; never blocks the UI.
+  Future<void> _resolveOperatingCity(GpsFix fix) async {
+    try {
+      final geo = await widget.apiClient.reverseGeocode(fix.lat, fix.lng);
+      if (mounted && geo.city.isNotEmpty) {
+        setState(() => _operatingCity = geo.city);
+      }
+    } catch (_) {}
+  }
+
   Future<void> _toggleOnline(bool value) async {
+    if (_isBusy) return;
     final driverProfile = widget.profile.driverProfile;
     if (value && driverProfile != null && !driverProfile.isApprovedForWork) {
       setState(() {
         _isOnline = false;
-        _statusMessage =
-            'Your driver & vehicle account is pending GoDude Admin approval. You can go online once approved.';
+        _statusMessage = 'Your driver & vehicle account is pending GoDude Admin approval. You can go online once approved.';
       });
       return;
     }
+    final activeTrip = _activeTrip;
+    if (!value &&
+        activeTrip != null &&
+        _inProgressTripStatuses.contains(activeTrip.status)) {
+      // The server rejects this too; answer instantly instead of after a round trip.
+      setState(
+        () => _statusMessage = 'Finish your active trip before going offline.',
+      );
+      return;
+    }
+
+    final wasOnline = _isOnline;
     setState(() {
       _isBusy = true;
       _statusMessage = null;
     });
+    var uiApplied = false;
     try {
-      final res = await widget.locationService.getCurrentFixDetailed();
-      final fix = res.isOk ? res.fix : null;
-
-      if (value && fix == null) {
-        if (mounted) {
-          setState(() {
-            _gpsIssue = res.status;
-            _gpsErrorMessage =
-                res.errorMessage ??
-                'Enable device GPS and grant location permission to go online.';
-            _statusMessage = _gpsErrorMessage;
-          });
+      GpsFix? fix;
+      if (value) {
+        // Going online only needs a recent position; a recent cached or
+        // last-known fix is accepted so the switch is not held up by a new
+        // satellite lock. The live stream refines it right after.
+        final res = await widget.locationService.getFastFix();
+        fix = res.isOk ? res.fix : null;
+        if (fix == null) {
+          if (mounted) {
+            setState(() {
+              _gpsIssue = res.status;
+              _gpsErrorMessage = res.errorMessage ?? 'Turn on location services and allow location access to go online.';
+              _statusMessage = _gpsErrorMessage;
+            });
+          }
+          return;
         }
-        return;
+        if (!mounted) return;
+        setState(() {
+          _gpsIssue = null;
+          _gpsErrorMessage = null;
+          _lastFix = fix;
+        });
       }
 
+      // Show the new state right away; the server confirms in the background
+      // and the change is rolled back below if it is rejected.
+      _applyOnlineState(value);
+      uiApplied = true;
+
+      // Going offline needs no GPS lookup and no coordinates (the server then
+      // also skips its own reverse-geocode for the request).
       await widget.apiClient.setDriverAvailability(
         isOnline: value,
         lat: fix?.lat,
@@ -803,49 +880,29 @@ class _DriverModeViewState extends State<DriverModeView> {
       );
 
       if (value && fix != null) {
-        setState(() {
-          _gpsIssue = null;
-          _gpsErrorMessage = null;
-          _lastFix = fix;
-        });
-        try {
-          final geo = await widget.apiClient.reverseGeocode(fix.lat, fix.lng);
-          if (mounted) setState(() => _operatingCity = geo.city);
-        } catch (_) {}
-        await _startLiveGpsStream();
-        await _refreshDriverRequests();
+        unawaited(_startLiveGpsStream(permissionAlreadyVerified: true));
+        unawaited(_resolveOperatingCity(fix));
+        unawaited(_refreshDriverRequests());
+        // Replace a cached/last-known position with a precise one.
+        unawaited(_acquireAndSyncGps());
       } else {
-        await widget.locationService.stopLiveStream();
-      }
-
-      if (mounted) {
-        setState(() {
-          _isOnline = value;
-          if (value) {
-            _driverSubTab = 'dashboard';
-            _onlineSheetExpanded = false;
-            _onlineSummaryMode = false;
-            _fullScreenMapMode = false;
-            _showTopEarningsCard = false;
-          } else {
-            _onlineSummaryMode = false;
-            _fullScreenMapMode = false;
-          }
-          _statusMessage = value
-              ? 'You are ONLINE and broadcasting live GPS${_operatingCity != null ? ' ($_operatingCity)' : ''}.'
-              : 'You are OFFLINE.';
-        });
-        widget.onOnlineStateChanged?.call(value);
-        _syncFullScreenCallback();
+        unawaited(widget.locationService.stopLiveStream());
       }
       unawaited(_refreshDriverWallet());
       unawaited(_refreshDemandHeatmap());
       widget.onProfileUpdated();
     } catch (e) {
       if (mounted) {
-        setState(
-          () => _statusMessage = e.toString().replaceFirst('Exception: ', ''),
-        );
+        if (uiApplied) {
+          _applyOnlineState(
+            wasOnline,
+            message: e.toString().replaceFirst('Exception: ', ''),
+          );
+        } else {
+          setState(
+            () => _statusMessage = e.toString().replaceFirst('Exception: ', ''),
+          );
+        }
         unawaited(_refreshDrivingTime());
       }
     } finally {
@@ -1431,7 +1488,8 @@ class _DriverModeViewState extends State<DriverModeView> {
                         final t = _tripBreakdown[i];
                         final serviceType =
                             t['serviceType'] as String? ?? 'Ride Booking';
-                        final isRide = serviceType == 'Ride Booking' ||
+                        final isRide =
+                            serviceType == 'Ride Booking' ||
                             serviceType == 'Flexible Ride';
                         final earn =
                             (t['driverEarningsLKR'] as num?)?.toInt() ?? 0;
@@ -1662,7 +1720,10 @@ class _DriverModeViewState extends State<DriverModeView> {
                           if (!ctx.mounted) return;
                           setModalState(() {
                             submitting = false;
-                            errMsg = e.toString().replaceFirst('Exception: ', '');
+                            errMsg = e.toString().replaceFirst(
+                              'Exception: ',
+                              '',
+                            );
                           });
                         }
                       },
@@ -2222,7 +2283,7 @@ class _DriverModeViewState extends State<DriverModeView> {
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
-              color: const Color(0xFF1F2937),
+              color: AppTheme.brandDeepTeal,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Text(
@@ -2385,7 +2446,8 @@ class _DriverModeViewState extends State<DriverModeView> {
         if (_awaitingInitialPreferences) ...[
           const SizedBox(height: 16),
           ElevatedButton(
-            onPressed: (_savingPreferences ||
+            onPressed:
+                (_savingPreferences ||
                     (!_acceptsRides && !_acceptsParcels && !_acceptsDeliveries))
                 ? null
                 : () async {
@@ -3231,56 +3293,8 @@ class _DriverModeViewState extends State<DriverModeView> {
                         // Live Map Canvas (Uber Driver Dashboard style)
                         Builder(
                           builder: (ctx) {
-                            final fallbackLoc = widget.locations.isNotEmpty
-                                ? widget.locations.first
-                                : const SriLankaLocation(
-                                    id: 'driver-default',
-                                    name: 'Colombo City Center',
-                                    area: 'Colombo',
-                                    city: 'Colombo',
-                                    address: 'Colombo, Sri Lanka',
-                                    lat: 6.9271,
-                                    lng: 79.8612,
-                                  );
-                            final driverLoc =
-                                _lastFix != null && _gpsIssue == null
-                                ? SriLankaLocation(
-                                    id: 'driver-live',
-                                    name: _operatingCity ?? 'Live GPS Position',
-                                    area: _operatingCity ?? 'Sri Lanka',
-                                    city: _operatingCity ?? 'Colombo',
-                                    address:
-                                        'GPS: ${_lastFix!.lat.toStringAsFixed(4)}, ${_lastFix!.lng.toStringAsFixed(4)}',
-                                    lat: _lastFix!.lat,
-                                    lng: _lastFix!.lng,
-                                  )
-                                : fallbackLoc;
-                            final mapOrigin =
-                                _activeTrip?.pickupLat != null &&
-                                    _activeTrip?.pickupLng != null
-                                ? SriLankaLocation(
-                                    id: 'trip-pickup',
-                                    name: _activeTrip!.pickupAddress,
-                                    area: _operatingCity ?? 'Pickup',
-                                    city: _operatingCity ?? 'Sri Lanka',
-                                    address: _activeTrip!.pickupAddress,
-                                    lat: _activeTrip!.pickupLat!,
-                                    lng: _activeTrip!.pickupLng!,
-                                  )
-                                : driverLoc;
-                            final mapDest =
-                                _activeTrip?.destLat != null &&
-                                    _activeTrip?.destLng != null
-                                ? SriLankaLocation(
-                                    id: 'trip-dest',
-                                    name: _activeTrip!.destinationAddress,
-                                    area: 'Drop-off',
-                                    city: _operatingCity ?? 'Sri Lanka',
-                                    address: _activeTrip!.destinationAddress,
-                                    lat: _activeTrip!.destLat!,
-                                    lng: _activeTrip!.destLng!,
-                                  )
-                                : null;
+                            final mapOrigin = _currentDriverMapOrigin();
+                            final mapDest = _currentDriverMapDest();
                             void openHomeMapFullScreen() {
                               if (isOnlineEffective) {
                                 _returnToDrivingMap();
@@ -3292,6 +3306,7 @@ class _DriverModeViewState extends State<DriverModeView> {
                                 _syncFullScreenCallback();
                               }
                             }
+
                             return ClipRRect(
                               borderRadius: BorderRadius.circular(18),
                               child: Stack(
@@ -3301,6 +3316,7 @@ class _DriverModeViewState extends State<DriverModeView> {
                                     onTap: openHomeMapFullScreen,
                                     child: AbsorbPointer(
                                       child: LiveRouteMap(
+                                        key: _driverMapKey,
                                         height: 215,
                                         showOverlays: false,
                                         origin: mapOrigin,
@@ -3316,7 +3332,8 @@ class _DriverModeViewState extends State<DriverModeView> {
                                             : null,
                                         isTripActive: _activeTrip != null,
                                         vehicleType: _vehicleType,
-                                        distanceKm: _activeTrip?.distanceKm ?? 0,
+                                        distanceKm:
+                                            _activeTrip?.distanceKm ?? 0,
                                         etaMins: _activeTrip?.etaMins ?? 0,
                                         isFlexibleMode: _activeTrip == null,
                                       ),
@@ -3566,7 +3583,7 @@ class _DriverModeViewState extends State<DriverModeView> {
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
-                                  'Live GPS${_operatingCity != null ? ' · $_operatingCity' : ''}: ${_lastFix!.lat.toStringAsFixed(5)}, ${_lastFix!.lng.toStringAsFixed(5)}',
+                                  'Location active${_operatingCity != null ? ' · $_operatingCity' : ''}',
                                   style: const TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
@@ -3586,9 +3603,7 @@ class _DriverModeViewState extends State<DriverModeView> {
                                   minimumSize: const Size(0, 28),
                                 ),
                                 child: Text(
-                                  _isResolvingGps
-                                      ? 'Locating...'
-                                      : 'Refresh GPS',
+                                  _isResolvingGps ? 'Locating...' : 'Refresh',
                                   style: const TextStyle(fontSize: 11),
                                 ),
                               ),
@@ -3610,8 +3625,8 @@ class _DriverModeViewState extends State<DriverModeView> {
                                 Text(
                                   _gpsErrorMessage ??
                                       (_isResolvingGps
-                                          ? 'Acquiring live device GPS coordinates...'
-                                          : 'Live device GPS not locked yet.'),
+                                          ? 'Finding your location...'
+                                          : 'Your location is not available yet.'),
                                   style: const TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
@@ -3633,7 +3648,7 @@ class _DriverModeViewState extends State<DriverModeView> {
                                           size: 14,
                                         ),
                                         label: const Text(
-                                          'Retry GPS',
+                                          'Retry',
                                           style: TextStyle(fontSize: 11),
                                         ),
                                       ),
@@ -3767,26 +3782,29 @@ class _DriverModeViewState extends State<DriverModeView> {
     );
   }
 
+  /// Map centre used only until the first real position is known and no
+  /// service-area locations have loaded yet (Colombo, the main service city).
+  static const SriLankaLocation _defaultMapCenter = SriLankaLocation(
+    id: 'driver-default',
+    name: 'Colombo',
+    area: 'Colombo',
+    city: 'Colombo',
+    address: 'Colombo, Sri Lanka',
+    lat: 6.9271,
+    lng: 79.8612,
+  );
+
   SriLankaLocation _currentDriverMapOrigin() {
     final fallbackLoc = widget.locations.isNotEmpty
         ? widget.locations.first
-        : const SriLankaLocation(
-            id: 'driver-default',
-            name: 'Colombo City Center',
-            area: 'Colombo',
-            city: 'Colombo',
-            address: 'Colombo, Sri Lanka',
-            lat: 6.9271,
-            lng: 79.8612,
-          );
+        : _defaultMapCenter;
     final driverLoc = _lastFix != null && _gpsIssue == null
         ? SriLankaLocation(
             id: 'driver-live',
-            name: _operatingCity ?? 'Live GPS Position',
+            name: _operatingCity ?? 'Your location',
             area: _operatingCity ?? 'Sri Lanka',
             city: _operatingCity ?? 'Colombo',
-            address:
-                'GPS: ${_lastFix!.lat.toStringAsFixed(4)}, ${_lastFix!.lng.toStringAsFixed(4)}',
+            address: _operatingCity ?? 'Your location',
             lat: _lastFix!.lat,
             lng: _lastFix!.lng,
           )
@@ -3968,6 +3986,7 @@ class _DriverModeViewState extends State<DriverModeView> {
         // 1. Full-Screen Live Google Map with Real Demand Heatmap
         Positioned.fill(
           child: LiveRouteMap(
+            key: _driverMapKey,
             height: double.infinity,
             borderRadius: 0,
             showOverlays: false,
@@ -4119,7 +4138,7 @@ class _DriverModeViewState extends State<DriverModeView> {
                     _buildTopEarningsSwipeCard(context),
                   ],
                   if (_statusMessage != null &&
-                      !_statusMessage!.startsWith('You are ONLINE'))
+                      _statusMessage != _onlineStatusMessage)
                     Container(
                       margin: const EdgeInsets.only(top: 10),
                       padding: const EdgeInsets.symmetric(
@@ -4193,14 +4212,8 @@ class _DriverModeViewState extends State<DriverModeView> {
                   shape: const StadiumBorder(),
                 ),
                 icon: isOnlineEffective
-                    ? const Icon(
-                        Icons.power_settings_new_rounded,
-                        size: 18,
-                      )
-                    : const _SteeringWheelIcon(
-                        size: 18,
-                        color: Colors.white,
-                      ),
+                    ? const Icon(Icons.power_settings_new_rounded, size: 18)
+                    : const _SteeringWheelIcon(size: 18, color: Colors.white),
                 label: Text(
                   isOnlineEffective ? 'Go Offline' : 'Go Online',
                   style: const TextStyle(
@@ -4727,8 +4740,9 @@ class _DriverModeViewState extends State<DriverModeView> {
     required Color iconColor,
     required VoidCallback onTap,
   }) {
-    final effectiveIconColor =
-        iconColor == AppTheme.slate900 ? AppTheme.primaryText(context) : iconColor;
+    final effectiveIconColor = iconColor == AppTheme.slate900
+        ? AppTheme.primaryText(context)
+        : iconColor;
     return Material(
       color: AppTheme.cardSurface(context),
       elevation: 5,

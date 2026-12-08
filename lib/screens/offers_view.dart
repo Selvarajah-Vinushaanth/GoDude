@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../types/godude.dart';
 import '../theme/app_theme.dart';
 import '../components/glass_ui.dart';
@@ -19,7 +20,8 @@ class OffersView extends StatefulWidget {
     required String discountLabel,
     required String promoCode,
     required String description,
-  }) onPublishOffer;
+  })
+  onPublishOffer;
 
   const OffersView({
     super.key,
@@ -44,16 +46,14 @@ class _OffersViewState extends State<OffersView> {
 
   // Merchant Portal Form State
   String _selectedPlanId = '';
-  final TextEditingController _businessNameController =
-      TextEditingController();
-  final TextEditingController _offerTitleController =
-      TextEditingController();
+  final TextEditingController _businessNameController = TextEditingController();
+  final TextEditingController _offerTitleController = TextEditingController();
   String _offerCategory = 'Restaurants';
   String _offerCity = '';
-  final TextEditingController _discountLabelController = TextEditingController();
-  final TextEditingController _promoCodeController = TextEditingController();
-  final TextEditingController _descriptionController =
+  final TextEditingController _discountLabelController =
       TextEditingController();
+  final TextEditingController _promoCodeController = TextEditingController();
+  final TextEditingController _descriptionController = TextEditingController();
   String? _adFormError;
   Map<String, dynamic>? _publishedConfirmation;
 
@@ -160,10 +160,7 @@ class _OffersViewState extends State<OffersView> {
       if (!mounted) return;
       setState(() {
         _adFormError = null;
-        _publishedConfirmation = {
-          'offer': created,
-          'plan': plan,
-        };
+        _publishedConfirmation = {'offer': created, 'plan': plan};
         _businessNameController.clear();
         _offerTitleController.clear();
         _descriptionController.clear();
@@ -218,94 +215,91 @@ class _OffersViewState extends State<OffersView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                  const Text(
-                    'Exclusive Offers & Deals',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
-                    ),
+                const Text(
+                  'Exclusive Offers & Deals',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
                   ),
-                  const Text(
-                    'Sri Lanka discounts, food vouchers & merchant ad platform',
-                    style: TextStyle(
-                      color: AppTheme.brandSoftMint,
-                      fontSize: 11,
-                    ),
+                ),
+                const Text(
+                  'Sri Lanka discounts, food vouchers & merchant ad platform',
+                  style: TextStyle(color: AppTheme.brandSoftMint, fontSize: 11),
+                ),
+
+                const SizedBox(height: 14),
+
+                // Segmented Tabs: Browse vs Merchant
+                Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.25),
+                    borderRadius: BorderRadius.circular(16),
                   ),
-
-                  const SizedBox(height: 14),
-
-                  // Segmented Tabs: Browse vs Merchant
-                  Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.25),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: InkWell(
-                            onTap: () {
-                              setState(() {
-                                _activeTab = 'browse';
-                              });
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                              decoration: BoxDecoration(
-                                color: _activeTab == 'browse'
-                                    ? AppTheme.primaryBlue
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              alignment: Alignment.center,
-                              child: const Text(
-                                'Browse Offers',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: InkWell(
+                          onTap: () {
+                            setState(() {
+                              _activeTab = 'browse';
+                            });
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            decoration: BoxDecoration(
+                              color: _activeTab == 'browse'
+                                  ? AppTheme.primaryBlue
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            alignment: Alignment.center,
+                            child: const Text(
+                              'Browse Offers',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
                               ),
                             ),
                           ),
                         ),
-                        Expanded(
-                          child: InkWell(
-                            onTap: () {
-                              setState(() {
-                                _activeTab = 'advertise';
-                              });
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                              decoration: BoxDecoration(
-                                color: _activeTab == 'advertise'
-                                    ? AppTheme.savingsOrange
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              alignment: Alignment.center,
-                              child: const Text(
-                                'Merchant Portal & Ad Plans',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                ),
+                      ),
+                      Expanded(
+                        child: InkWell(
+                          onTap: () {
+                            setState(() {
+                              _activeTab = 'advertise';
+                            });
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            decoration: BoxDecoration(
+                              color: _activeTab == 'advertise'
+                                  ? AppTheme.savingsOrange
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            alignment: Alignment.center,
+                            child: const Text(
+                              'Merchant Portal & Ad Plans',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
                               ),
                             ),
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
+            ),
           ),
 
           // TAB 1: BROWSE OFFERS
@@ -333,10 +327,20 @@ class _OffersViewState extends State<OffersView> {
                       decoration: const InputDecoration(
                         filled: false,
                         hintText: 'Search promo code or business...',
-                        hintStyle: TextStyle(fontSize: 11, color: AppTheme.slate400),
-                        prefixIcon: Icon(Icons.search, size: 18, color: AppTheme.slate400),
+                        hintStyle: TextStyle(
+                          fontSize: 11,
+                          color: AppTheme.slate400,
+                        ),
+                        prefixIcon: Icon(
+                          Icons.search,
+                          size: 18,
+                          color: AppTheme.slate400,
+                        ),
                         border: InputBorder.none,
-                        contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
                       ),
                     ),
                   ),
@@ -412,9 +416,10 @@ class _OffersViewState extends State<OffersView> {
                             decoration: BoxDecoration(
                               color: isSel
                                   ? (AppTheme.isDark(context)
-                                      ? AppTheme.brandTeal
-                                          .withValues(alpha: 0.24)
-                                      : AppTheme.brandSoftMint)
+                                        ? AppTheme.brandTeal.withValues(
+                                            alpha: 0.24,
+                                          )
+                                        : AppTheme.brandSoftMint)
                                   : AppTheme.cardSurface(context),
                               borderRadius: BorderRadius.circular(14),
                               border: Border.all(
@@ -449,201 +454,218 @@ class _OffersViewState extends State<OffersView> {
                       decoration: BoxDecoration(
                         color: AppTheme.cardSurface(context),
                         borderRadius: BorderRadius.circular(18),
-                        border:
-                            Border.all(color: AppTheme.subtleBorder(context)),
+                        border: Border.all(
+                          color: AppTheme.subtleBorder(context),
+                        ),
                       ),
                       child: Text(
                         'No offers match your filter right now.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                            fontSize: 12, color: AppTheme.mutedText(context)),
+                          fontSize: 12,
+                          color: AppTheme.mutedText(context),
+                        ),
                       ),
                     )
                   else
-                  ListView.separated(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: filtered.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 12),
-                    itemBuilder: (context, idx) {
-                      final off = filtered[idx];
-                      final isApplied = widget.appliedOffer?.id == off.id;
+                    ListView.separated(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 12),
+                      itemBuilder: (context, idx) {
+                        final off = filtered[idx];
+                        final isApplied = widget.appliedOffer?.id == off.id;
 
-                      return Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: AppTheme.cardSurface(context),
-                          borderRadius: BorderRadius.circular(20),
-                          border:
-                              Border.all(color: AppTheme.subtleBorder(context)),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Expanded(
-                                  child: Row(
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          off.businessName,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w900,
-                                            color: AppTheme.primaryBlue,
+                        return Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: AppTheme.cardSurface(context),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: AppTheme.subtleBorder(context),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Expanded(
+                                    child: Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            off.businessName,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w900,
+                                              color: AppTheme.primaryBlue,
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        '· ${off.city}',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: AppTheme.mutedText(context),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          '· ${off.city}',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: AppTheme.mutedText(context),
+                                          ),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 2.5),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFFEF3C7),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    off.discountLabel,
-                                    style: const TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w900,
-                                      color: Color(0xFFB45309),
+                                      ],
                                     ),
                                   ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              off.title,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.bold,
-                                color: AppTheme.primaryText(context),
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              off.description,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: AppTheme.secondaryText(context),
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 4,
-                              children: [
-                                if (off.maxRedemptions != null)
+                                  const SizedBox(width: 8),
                                   Container(
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 8, vertical: 3),
+                                      horizontal: 8,
+                                      vertical: 2.5,
+                                    ),
                                     decoration: BoxDecoration(
-                                      color: AppTheme.savingsOrange
-                                          .withValues(alpha: 0.14),
+                                      color: const Color(0xFFFEF3C7),
                                       borderRadius: BorderRadius.circular(8),
                                     ),
                                     child: Text(
-                                      'First ${off.maxRedemptions} customers · ${off.remainingRedemptions} left',
+                                      off.discountLabel,
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w900,
+                                        color: Color(0xFFB45309),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                off.title,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppTheme.primaryText(context),
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                off.description,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: AppTheme.secondaryText(context),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: [
+                                  if (off.maxRedemptions != null)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.savingsOrange
+                                            .withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        'First ${off.maxRedemptions} customers · ${off.remainingRedemptions} left',
+                                        style: const TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppTheme.savingsOrange,
+                                        ),
+                                      ),
+                                    ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.foodGreen.withValues(
+                                        alpha: 0.14,
+                                      ),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      'Verified · Within ${off.radiusKm.round()} km',
                                       style: const TextStyle(
                                         fontSize: 10,
                                         fontWeight: FontWeight.w800,
-                                        color: AppTheme.savingsOrange,
+                                        color: AppTheme.foodGreen,
                                       ),
                                     ),
                                   ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: AppTheme.foodGreen
-                                        .withValues(alpha: 0.14),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    'Verified · Within ${off.radiusKm.round()} km',
-                                    style: const TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppTheme.foodGreen,
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Flexible(
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.chipSurface(context),
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(
+                                          color: AppTheme.subtleBorder(context),
+                                          style: BorderStyle.solid,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        'Code: ${off.promoCode}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                          fontFamily: 'monospace',
+                                          color: AppTheme.primaryText(context),
+                                        ),
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Flexible(
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 10, vertical: 4),
-                                    decoration: BoxDecoration(
-                                      color: AppTheme.chipSurface(context),
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                          color: AppTheme.subtleBorder(
-                                              context),
-                                          style: BorderStyle.solid),
+                                  const SizedBox(width: 8),
+                                  ElevatedButton(
+                                    onPressed: () => widget.onClaimOffer(off),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: isApplied
+                                          ? AppTheme.foodGreen
+                                          : AppTheme.primaryBlue,
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 6,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
                                     ),
                                     child: Text(
-                                      'Code: ${off.promoCode}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
+                                      isApplied ? 'Applied ✓' : 'Claim Voucher',
+                                      style: const TextStyle(
                                         fontSize: 11,
-                                        fontWeight: FontWeight.w800,
-                                        fontFamily: 'monospace',
-                                        color: AppTheme.primaryText(context),
+                                        fontWeight: FontWeight.bold,
                                       ),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 8),
-                                ElevatedButton(
-                                  onPressed: () => widget.onClaimOffer(off),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: isApplied
-                                        ? AppTheme.foodGreen
-                                        : AppTheme.primaryBlue,
-                                    foregroundColor: Colors.white,
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 12, vertical: 6),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                  ),
-                                  child: Text(
-                                    isApplied ? 'Applied ✓' : 'Claim Voucher',
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
                 ],
               ),
             ),
@@ -666,7 +688,9 @@ class _OffersViewState extends State<OffersView> {
                   Text(
                     'Promote your Sri Lankan restaurant, hotel, or retail store to hundreds of thousands of active customers.',
                     style: TextStyle(
-                        fontSize: 11, color: AppTheme.secondaryText(context)),
+                      fontSize: 11,
+                      color: AppTheme.secondaryText(context),
+                    ),
                   ),
                   const SizedBox(height: 12),
 
@@ -686,9 +710,10 @@ class _OffersViewState extends State<OffersView> {
                           decoration: BoxDecoration(
                             color: isSel
                                 ? (AppTheme.isDark(context)
-                                    ? AppTheme.brandTeal
-                                        .withValues(alpha: 0.22)
-                                    : AppTheme.brandSoftMint)
+                                      ? AppTheme.brandTeal.withValues(
+                                          alpha: 0.22,
+                                        )
+                                      : AppTheme.brandSoftMint)
                                 : AppTheme.cardSurface(context),
                             borderRadius: BorderRadius.circular(18),
                             border: Border.all(
@@ -731,9 +756,10 @@ class _OffersViewState extends State<OffersView> {
                               Text(
                                 'Reach: ${plan.reachEstimate} · ${plan.adSlotsPerMonth} Ad Slots',
                                 style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppTheme.foodGreen),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppTheme.foodGreen,
+                                ),
                               ),
                               const SizedBox(height: 6),
                               Column(
@@ -743,17 +769,21 @@ class _OffersViewState extends State<OffersView> {
                                     padding: const EdgeInsets.only(bottom: 2),
                                     child: Row(
                                       children: [
-                                        const Icon(Icons.check,
-                                            size: 12,
-                                            color: AppTheme.foodGreen),
+                                        const Icon(
+                                          Icons.check,
+                                          size: 12,
+                                          color: AppTheme.foodGreen,
+                                        ),
                                         const SizedBox(width: 6),
                                         Expanded(
                                           child: Text(
                                             f,
                                             style: TextStyle(
-                                                fontSize: 10,
-                                                color: AppTheme.secondaryText(
-                                                    context)),
+                                              fontSize: 10,
+                                              color: AppTheme.secondaryText(
+                                                context,
+                                              ),
+                                            ),
                                           ),
                                         ),
                                       ],
@@ -776,8 +806,7 @@ class _OffersViewState extends State<OffersView> {
                     decoration: BoxDecoration(
                       color: AppTheme.cardSurface(context),
                       borderRadius: BorderRadius.circular(20),
-                      border:
-                          Border.all(color: AppTheme.subtleBorder(context)),
+                      border: Border.all(color: AppTheme.subtleBorder(context)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -804,22 +833,29 @@ class _OffersViewState extends State<OffersView> {
                                 ),
                                 items: _categories
                                     .where((c) => c != 'All')
-                                    .map((c) => DropdownMenuItem(
-                                          value: c,
-                                          child: Text(c,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(fontSize: 11)),
-                                        ))
+                                    .map(
+                                      (c) => DropdownMenuItem(
+                                        value: c,
+                                        child: Text(
+                                          c,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(fontSize: 11),
+                                        ),
+                                      ),
+                                    )
                                     .toList(),
                                 onChanged: (v) {
-                                  if (v != null) setState(() => _offerCategory = v);
+                                  if (v != null) {
+                                    setState(() => _offerCategory = v);
+                                  }
                                 },
                               ),
                             ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: DropdownButtonFormField<String>(
-                                initialValue: _cities
+                                initialValue:
+                                    _cities
                                         .where((c) => c != 'All')
                                         .contains(_offerCity)
                                     ? _offerCity
@@ -832,12 +868,16 @@ class _OffersViewState extends State<OffersView> {
                                 ),
                                 items: _cities
                                     .where((c) => c != 'All')
-                                    .map((c) => DropdownMenuItem(
-                                          value: c,
-                                          child: Text(c,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(fontSize: 11)),
-                                        ))
+                                    .map(
+                                      (c) => DropdownMenuItem(
+                                        value: c,
+                                        child: Text(
+                                          c,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(fontSize: 11),
+                                        ),
+                                      ),
+                                    )
                                     .toList(),
                                 onChanged: (v) {
                                   if (v != null) setState(() => _offerCity = v);
@@ -851,10 +891,13 @@ class _OffersViewState extends State<OffersView> {
                           controller: _businessNameController,
                           style: const TextStyle(fontSize: 12),
                           decoration: InputDecoration(
-                            labelText: 'Business Name (e.g. Upali’s by Nawaloka)',
+                            labelText:
+                                'Business Name (e.g. Upali’s by Nawaloka)',
                             labelStyle: const TextStyle(fontSize: 11),
                             contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 8),
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
                             ),
@@ -865,10 +908,13 @@ class _OffersViewState extends State<OffersView> {
                           controller: _offerTitleController,
                           style: const TextStyle(fontSize: 12),
                           decoration: InputDecoration(
-                            labelText: 'Offer Title (e.g. 25% Off Sunday Curry Feast)',
+                            labelText:
+                                'Offer Title (e.g. 25% Off Sunday Curry Feast)',
                             labelStyle: const TextStyle(fontSize: 11),
                             contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 8),
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
                             ),
@@ -885,7 +931,9 @@ class _OffersViewState extends State<OffersView> {
                                   labelText: 'Discount Label',
                                   labelStyle: const TextStyle(fontSize: 11),
                                   contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 12, vertical: 8),
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
                                   border: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(10),
                                   ),
@@ -901,7 +949,9 @@ class _OffersViewState extends State<OffersView> {
                                   labelText: 'Promo Code',
                                   labelStyle: const TextStyle(fontSize: 11),
                                   contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 12, vertical: 8),
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
                                   border: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(10),
                                   ),
@@ -918,7 +968,9 @@ class _OffersViewState extends State<OffersView> {
                             labelText: 'Short Description',
                             labelStyle: const TextStyle(fontSize: 11),
                             contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 8),
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
                             ),
@@ -929,9 +981,10 @@ class _OffersViewState extends State<OffersView> {
                           Text(
                             _adFormError!,
                             style: const TextStyle(
-                                color: Colors.red,
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold),
+                              color: Colors.red,
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ],
                         const SizedBox(height: 12),
@@ -962,8 +1015,10 @@ class _OffersViewState extends State<OffersView> {
                     Builder(
                       builder: (_) {
                         final created =
-                            _publishedConfirmation!['offer'] as PromotionalOffer?;
-                        final isApproved = created?.approvalStatus == 'approved';
+                            _publishedConfirmation!['offer']
+                                as PromotionalOffer?;
+                        final isApproved =
+                            created?.approvalStatus == 'approved';
                         return Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(

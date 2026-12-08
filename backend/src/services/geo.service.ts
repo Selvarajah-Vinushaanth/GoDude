@@ -4,6 +4,7 @@ import { env } from '../config/env.js';
 import { normalizeVehicleCategory } from '../config/vehicles.js';
 import { getRedis } from '../config/redis.js';
 import { query } from '../db/pool.js';
+import { sampleFilter } from './media.service.js';
 import type { UnifiedDriverState } from './availability.service.js';
 
 dns.setDefaultResultOrder('ipv4first');
@@ -250,7 +251,7 @@ export function validateGpsBreadcrumb(params: {
 }
 
 /**
- * Builds a multi-segment road-corridor polyline when external OSRM is unreachable,
+ * Builds a multi-segment road-corridor polyline when the Google Routes API is unavailable,
  * following realistic urban grid/collector deflections instead of a 2-point straight line.
  */
 function buildRoadCorridorPolyline(
@@ -517,7 +518,7 @@ export async function searchSriLankaLocations(rawQuery: string): Promise<PlaceSu
     }>(
       `SELECT id, name, city, address, lat, lng
        FROM restaurants
-       WHERE approval_status = 'approved' AND (name ILIKE $1 OR address ILIKE $1 OR city ILIKE $1)
+       WHERE approval_status = 'approved' AND ${sampleFilter('restaurants')} AND (name ILIKE $1 OR address ILIKE $1 OR city ILIKE $1)
        ORDER BY is_open DESC, rating DESC
        LIMIT 5`,
       [pattern]
@@ -907,7 +908,7 @@ export async function removeDriverFromGeoIndex(
  * Two-stage driver discovery & ETA ranking:
  * Stage 1: PostgreSQL + PostGIS ST_DWithin spatial filter enforcing ONLINE, AVAILABLE,
  *          vehicle_approved, exact vehicle_type match, GPS freshness, and zero active trip/reservation.
- * Stage 2: OSRM road distance & pickup ETA calculation and sorting by ETA/road distance.
+ * Stage 2: road distance & pickup ETA calculation and sorting by ETA/road distance.
  */
 export async function findNearbyDrivers(params: {
   lat: number;

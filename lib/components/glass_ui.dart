@@ -46,7 +46,7 @@ class GlassCard extends StatelessWidget {
                   ]
                 : [
                     Colors.white.withValues(alpha: 0.94),
-                    const Color(0xFFF8FAFF).withValues(alpha: 0.84),
+                    AppTheme.slate50.withValues(alpha: 0.84),
                   ]);
 
     final content = Container(
@@ -62,23 +62,10 @@ class GlassCard extends StatelessWidget {
           color: borderColor ??
               (isDark
                   ? Colors.white.withValues(alpha: 0.14)
-                  : Colors.white.withValues(alpha: 0.9)),
-          width: 1.1,
+                  : AppTheme.slate200.withValues(alpha: 0.75)),
+          width: 1,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: (isDark ? Colors.black : AppTheme.darkNavy)
-                .withValues(alpha: isDark ? 0.28 : 0.06),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-          if (!isDark)
-            BoxShadow(
-              color: AppTheme.slate300.withValues(alpha: 0.28),
-              blurRadius: 1,
-              spreadRadius: 0.4,
-            ),
-        ],
+        boxShadow: AppTheme.softShadow(context),
       ),
       child: child,
     );

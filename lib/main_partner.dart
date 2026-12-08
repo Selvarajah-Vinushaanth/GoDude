@@ -4,6 +4,7 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 
 import 'components/glass_ui.dart';
+import 'components/map_theme.dart';
 import 'components/visual_assets.dart';
 import 'l10n/app_localizations.dart';
 import 'screens/activity_view.dart';
@@ -22,6 +23,8 @@ Future<void> main() async {
   await AppConfig.load();
   await LocaleController.instance.load();
   await ThemeController.instance.load();
+  // Brand map pins are drawn once up-front so maps never wait on them.
+  unawaited(GodudeMapMarkers.preload());
   runApp(const GoDudePartnerApp());
 }
 

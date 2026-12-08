@@ -13,6 +13,7 @@ import {
   isPromoOfferExpired,
   PromoOfferRow,
 } from './pricing.service.js';
+import { resolveImageUrl, sampleFilter } from './media.service.js';
 
 export interface OperatingHoursConfig {
   open: string; // "HH:mm"
@@ -43,6 +44,9 @@ export interface RestaurantRow {
   contact_phone?: string;
   logo_url?: string;
   cover_url?: string;
+  logo_object_path?: string | null;
+  cover_object_path?: string | null;
+  is_sample?: boolean;
   operating_hours?: OperatingHoursConfig | null;
   commission_pct?: string | number;
   rejection_reason?: string | null;
@@ -219,8 +223,8 @@ export function mapRestaurantForApi(
     minOrderLKR: Number(r.min_order_lkr ?? 0),
     prepTimeMins: Number(r.prep_time_mins ?? r.delivery_time_mins ?? 25),
     contactPhone: r.contact_phone ?? '',
-    logoUrl: r.logo_url ?? '',
-    coverUrl: r.cover_url ?? '',
+    logoUrl: resolveImageUrl(r.logo_object_path, r.logo_url),
+    coverUrl: resolveImageUrl(r.cover_object_path, r.cover_url),
     operatingHours: r.operating_hours ?? {
       open: '00:00',
       close: '23:59',
@@ -589,7 +593,7 @@ export async function discoverRestaurants(params: {
   const includeUnavailable = params.includeUnavailable ?? true;
   const cityFilter = params.city && params.city !== 'All' ? params.city : null;
   const values: unknown[] = [];
-  let whereClauses = `WHERE r.approval_status = 'approved'`;
+  let whereClauses = `WHERE r.approval_status = 'approved' AND ${sampleFilter('r')}`;
   if (!includeUnavailable) {
     whereClauses += ` AND r.is_open = TRUE AND r.store_status = 'OPEN'`;
   }
@@ -654,4 +658,48 @@ export async function discoverRestaurants(params: {
     .filter((r) => includeUnavailable || r.isOpen);
 
   return mapped;
+}
+
+export interface FoodCategoryApi {
+  id: string;
+  name: string;
+  query: string;
+  illustrationType: string;
+  imageUrl: string;
+}
+
+/** Active food categories for the apps, in the order set by sort_order. */
+export async function listFoodCategories(): Promise<FoodCategoryApi[]> {
+  const res = await query<{
+    id: string;
+    name: string;
+    search_query: string;
+    illustration_type: string;
+    image_object_path: string | null;
+  }>(
+    `SELECT id, name, search_query, illustration_type, image_object_path
+     FROM food_categories
+     WHERE is_active = TRUE AND ${sampleFilter('food_categories')}
+     ORDER BY sort_order ASC, name ASC`
+  );
+  return res.rows.map((c) => ({
+    id: c.id,
+    name: c.name,
+    query: c.search_query || c.name,
+    illustrationType: c.illustration_type,
+    imageUrl: resolveImageUrl(c.image_object_path),
+  }));
+}
+
+/** Named app image slots (slot -> /api/media URL) for active, non-sample media. */
+export async function listAppImages(): Promise<Record<string, string>> {
+  const res = await query<{ slot: string; image_object_path: string }>(
+    `SELECT a.slot, a.image_object_path
+     FROM app_images a
+     INNER JOIN media_assets m ON m.object_path = a.image_object_path
+     WHERE a.is_active = TRUE AND ${sampleFilter('m')}`
+  );
+  const out: Record<string, string> = {};
+  for (const r of res.rows) out[r.slot] = resolveImageUrl(r.image_object_path);
+  return out;
 }

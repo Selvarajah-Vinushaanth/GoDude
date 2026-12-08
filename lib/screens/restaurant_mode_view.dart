@@ -1,5 +1,7 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
+
 import '../components/glass_ui.dart';
 import '../components/shimmer_skeleton.dart';
 import '../services/api_client.dart';
@@ -57,9 +59,15 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
   final TextEditingController _addressController = TextEditingController();
   final TextEditingController _taglineController = TextEditingController();
   final TextEditingController _phoneController = TextEditingController();
-  final TextEditingController _radiusController = TextEditingController(text: '8');
-  final TextEditingController _minOrderController = TextEditingController(text: '0');
-  final TextEditingController _prepTimeController = TextEditingController(text: '20');
+  final TextEditingController _radiusController = TextEditingController(
+    text: '8',
+  );
+  final TextEditingController _minOrderController = TextEditingController(
+    text: '0',
+  );
+  final TextEditingController _prepTimeController = TextEditingController(
+    text: '20',
+  );
   double? _gpsLat;
   double? _gpsLng;
 
@@ -70,7 +78,8 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
   final TextEditingController _dishCategoryController = TextEditingController();
   final TextEditingController _dishDescController = TextEditingController();
   final TextEditingController _dishPriceController = TextEditingController();
-  final TextEditingController _dishPromoPriceController = TextEditingController();
+  final TextEditingController _dishPromoPriceController =
+      TextEditingController();
 
   @override
   void initState() {
@@ -104,7 +113,8 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
         unawaited(_refreshMerchantEarnings());
       }
     }
-    if (widget.liveIncomingOrders.length != oldWidget.liveIncomingOrders.length &&
+    if (widget.liveIncomingOrders.length !=
+            oldWidget.liveIncomingOrders.length &&
         _restaurant != null) {
       _refreshOrders();
     }
@@ -213,7 +223,8 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
       if (res['restaurant'] != null) {
         final prevStatus = _restaurant?.approvalStatus;
         final rest = Restaurant.fromJson(
-            Map<String, dynamic>.from(res['restaurant'] as Map));
+          Map<String, dynamic>.from(res['restaurant'] as Map),
+        );
         final results = await Future.wait([
           widget.apiClient.fetchMerchantOrders(),
           widget.apiClient.fetchMerchantMenu(),
@@ -291,8 +302,10 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
         : _taglineController.text.trim();
 
     if (name.length < 2 || address.length < 2) {
-      setState(() => _statusMessage =
-          'Enter restaurant name and address (at least 2 characters).');
+      setState(
+        () => _statusMessage =
+            'Enter restaurant name and address (at least 2 characters).',
+      );
       return;
     }
     setState(() => _isBusy = true);
@@ -332,8 +345,9 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
   Future<void> _toggleStoreOpen(bool open) async {
     setState(() => _isBusy = true);
     try {
-      final updated =
-          await widget.apiClient.updateMerchantRestaurant(isOpen: open);
+      final updated = await widget.apiClient.updateMerchantRestaurant(
+        isOpen: open,
+      );
       if (mounted) {
         setState(() {
           _restaurant = updated;
@@ -464,8 +478,10 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
     final price = int.tryParse(_dishPriceController.text.trim()) ?? 0;
     final promoPrice = int.tryParse(_dishPromoPriceController.text.trim());
     if (name.length < 2 || price < 50) {
-      setState(() => _statusMessage =
-          'Enter dish name (min 2 letters) and valid LKR price (min LKR 50).');
+      setState(
+        () => _statusMessage =
+            'Enter dish name (min 2 letters) and valid LKR price (min LKR 50).',
+      );
       return;
     }
     final category = _dishCategoryController.text.trim().length < 2
@@ -474,8 +490,8 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
     final rawDesc = _dishDescController.text.trim();
     final description = rawDesc.length < 4
         ? (rawDesc.isEmpty
-            ? 'Freshly cooked Sri Lankan dish'
-            : '$rawDesc · Freshly prepared')
+              ? 'Freshly cooked Sri Lankan dish'
+              : '$rawDesc · Freshly prepared')
         : rawDesc;
 
     setState(() => _isBusy = true);
@@ -630,255 +646,265 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      if (widget.onBack != null)
-                        IconButton(
-                          icon: const Icon(Icons.arrow_back,
-                              color: Colors.white),
-                          onPressed: widget.onBack,
-                        )
-                      else
-                        const Icon(Icons.storefront,
-                            color: AppTheme.foodYellow, size: 24),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _restaurant?.name ?? 'Restaurant Partner Hub',
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                            Text(
-                              _restaurant != null
-                                  ? '${_restaurant!.city} · Est. ${_restaurant!.deliveryTimeMins} mins'
-                                  : 'Register or claim your restaurant',
-                              style: const TextStyle(
-                                color: AppTheme.foodYellow,
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    if (widget.onBack != null)
+                      IconButton(
+                        icon: const Icon(Icons.arrow_back, color: Colors.white),
+                        onPressed: widget.onBack,
+                      )
+                    else
+                      const Icon(
+                        Icons.storefront,
+                        color: AppTheme.foodYellow,
+                        size: 24,
                       ),
-                      if (_restaurant != null)
-                        Switch(
-                          value: _restaurant!.isOpen,
-                          activeThumbColor: AppTheme.foodYellow,
-                          onChanged: _isBusy ? null : _toggleStoreOpen,
-                        ),
-                    ],
-                  ),
-                  if (_restaurant != null) ...[
-                    if (widget.showInternalTabBar) ...[
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.25),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: _subTabBtn(
-                                  'orders', 'Orders (${_orders.length})'),
-                            ),
-                            Expanded(
-                              child: _subTabBtn(
-                                  'menu', 'Menu (${_menuItems.length})'),
-                            ),
-                            Expanded(
-                              child: _subTabBtn('earnings', 'Earnings'),
-                            ),
-                            Expanded(
-                              child: _subTabBtn('settings', 'Store'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.25),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: _restaurant!.isOpen
-                              ? const Color(0xFF4ADE80).withValues(alpha: 0.45)
-                              : const Color(0xFFF87171).withValues(alpha: 0.45),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(
-                                      _restaurant!.isOpen
-                                          ? Icons.check_circle_rounded
-                                          : Icons.pause_circle_filled_rounded,
-                                      size: 15,
-                                      color: _restaurant!.isOpen
-                                          ? const Color(0xFF4ADE80)
-                                          : const Color(0xFFF87171),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(
-                                        _restaurant!.isOpen
-                                            ? 'STORE OPEN · Accepting Orders'
-                                            : 'STORE CLOSED · Menu View Only',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: _restaurant!.isOpen
-                                              ? const Color(0xFF86EFAC)
-                                              : const Color(0xFFFCA5A5),
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w900,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  _restaurant!.isOpen
-                                      ? 'Customers can browse your menu and place new orders.'
-                                      : 'Restaurant stays visible as Closed in Customer App; ongoing orders continue.',
-                                  style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 9.5,
-                                  ),
-                                ),
-                              ],
+                          Text(
+                            _restaurant?.name ?? 'Restaurant Partner Hub',
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w900,
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          ElevatedButton(
-                            onPressed: _isBusy
-                                ? null
-                                : () => _toggleStoreOpen(!_restaurant!.isOpen),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: _restaurant!.isOpen
-                                  ? const Color(0xFFDC2626)
-                                  : AppTheme.foodGreen,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 8),
-                              minimumSize: Size.zero,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                            child: Text(
-                              _restaurant!.isOpen ? 'Set Closed' : 'Set Open',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w900,
-                              ),
+                          Text(
+                            _restaurant != null
+                                ? '${_restaurant!.city} · Est. ${_restaurant!.deliveryTimeMins} mins'
+                                : 'Register or claim your restaurant',
+                            style: const TextStyle(
+                              color: AppTheme.foodYellow,
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 8,
-                      runSpacing: 6,
+                    if (_restaurant != null)
+                      Switch(
+                        value: _restaurant!.isOpen,
+                        activeThumbColor: AppTheme.foodYellow,
+                        onChanged: _isBusy ? null : _toggleStoreOpen,
+                      ),
+                  ],
+                ),
+                if (_restaurant != null) ...[
+                  if (widget.showInternalTabBar) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.25),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _subTabBtn(
+                              'orders',
+                              'Orders (${_orders.length})',
+                            ),
+                          ),
+                          Expanded(
+                            child: _subTabBtn(
+                              'menu',
+                              'Menu (${_menuItems.length})',
+                            ),
+                          ),
+                          Expanded(child: _subTabBtn('earnings', 'Earnings')),
+                          Expanded(child: _subTabBtn('settings', 'Store')),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.25),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: _restaurant!.isOpen
+                            ? const Color(0xFF4ADE80).withValues(alpha: 0.45)
+                            : const Color(0xFFF87171).withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: _restaurant!.approvalStatus == 'approved'
-                                ? const Color(0xFF166534)
-                                : (_restaurant!.approvalStatus == 'rejected' ||
-                                        _restaurant!.approvalStatus ==
-                                            'suspended')
-                                    ? const Color(0xFFDC2626)
-                                    : const Color(0xFFB45309),
-                            borderRadius: BorderRadius.circular(8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    _restaurant!.isOpen
+                                        ? Icons.check_circle_rounded
+                                        : Icons.pause_circle_filled_rounded,
+                                    size: 15,
+                                    color: _restaurant!.isOpen
+                                        ? const Color(0xFF4ADE80)
+                                        : const Color(0xFFF87171),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      _restaurant!.isOpen
+                                          ? 'STORE OPEN · Accepting Orders'
+                                          : 'STORE CLOSED · Menu View Only',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: _restaurant!.isOpen
+                                            ? const Color(0xFF86EFAC)
+                                            : const Color(0xFFFCA5A5),
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                _restaurant!.isOpen
+                                    ? 'Customers can browse your menu and place new orders.'
+                                    : 'Restaurant stays visible as Closed in Customer App; ongoing orders continue.',
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 9.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        ElevatedButton(
+                          onPressed: _isBusy
+                              ? null
+                              : () => _toggleStoreOpen(!_restaurant!.isOpen),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: _restaurant!.isOpen
+                                ? const Color(0xFFDC2626)
+                                : AppTheme.foodGreen,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            minimumSize: Size.zero,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
                           ),
                           child: Text(
-                            'Approval: ${_restaurant!.approvalStatus.toUpperCase()}',
+                            _restaurant!.isOpen ? 'Set Closed' : 'Set Open',
                             style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w900,
                             ),
                           ),
                         ),
-                        Row(
-                          children: ['OPEN', 'CLOSED', 'TEMPORARILY_UNAVAILABLE']
-                              .map((st) {
-                            final active = _restaurant!.storeStatus == st;
-                            final isApproved =
-                                _restaurant!.approvalStatus == 'approved';
-                            final blocked = st == 'OPEN' && !isApproved;
-                            final label = st == 'TEMPORARILY_UNAVAILABLE'
-                                ? 'Paused'
-                                : st;
-                            return Padding(
-                              padding: const EdgeInsets.only(left: 4),
-                              child: InkWell(
-                                onTap: _isBusy
-                                    ? null
-                                    : blocked
-                                        ? () => setState(() {
-                                              _statusMessage =
-                                                  'Store cannot open while approval status is ${_restaurant!.approvalStatus.toUpperCase()}.';
-                                            })
-                                        : () => _updateStoreStatus(st),
-                                child: Opacity(
-                                  opacity: blocked ? 0.45 : 1.0,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 8, vertical: 3),
-                                    decoration: BoxDecoration(
-                                      color: active
-                                          ? AppTheme.foodYellow
-                                          : Colors.white12,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      label,
-                                      style: TextStyle(
-                                        fontSize: 9,
-                                        fontWeight: FontWeight.bold,
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _restaurant!.approvalStatus == 'approved'
+                              ? const Color(0xFF166534)
+                              : (_restaurant!.approvalStatus == 'rejected' ||
+                                    _restaurant!.approvalStatus == 'suspended')
+                              ? const Color(0xFFDC2626)
+                              : const Color(0xFFB45309),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          'Approval: ${_restaurant!.approvalStatus.toUpperCase()}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      Row(
+                        children: ['OPEN', 'CLOSED', 'TEMPORARILY_UNAVAILABLE']
+                            .map((st) {
+                              final active = _restaurant!.storeStatus == st;
+                              final isApproved =
+                                  _restaurant!.approvalStatus == 'approved';
+                              final blocked = st == 'OPEN' && !isApproved;
+                              final label = st == 'TEMPORARILY_UNAVAILABLE'
+                                  ? 'Paused'
+                                  : st;
+                              return Padding(
+                                padding: const EdgeInsets.only(left: 4),
+                                child: InkWell(
+                                  onTap: _isBusy
+                                      ? null
+                                      : blocked
+                                      ? () => setState(() {
+                                          _statusMessage =
+                                              'Store cannot open while approval status is ${_restaurant!.approvalStatus.toUpperCase()}.';
+                                        })
+                                      : () => _updateStoreStatus(st),
+                                  child: Opacity(
+                                    opacity: blocked ? 0.45 : 1.0,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
                                         color: active
-                                            ? AppTheme.slate950
-                                            : Colors.white70,
+                                            ? AppTheme.foodYellow
+                                            : Colors.white12,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        label,
+                                        style: TextStyle(
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.bold,
+                                          color: active
+                                              ? AppTheme.slate950
+                                              : Colors.white70,
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                      ],
-                    ),
-                  ],
+                              );
+                            })
+                            .toList(),
+                      ),
+                    ],
+                  ),
                 ],
-              ),
+              ],
+            ),
           ),
           Padding(
             padding: const EdgeInsets.all(16),
@@ -887,68 +913,73 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
               children: [
                 if (_restaurant != null &&
                     _restaurant!.approvalStatus != 'approved') ...[
-                  Builder(builder: (ctx) {
-                    final dark = AppTheme.isDark(ctx);
-                    final isBad = _restaurant!.approvalStatus == 'rejected' ||
-                        _restaurant!.approvalStatus == 'suspended';
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: dark
-                            ? (isBad
-                                ? Colors.red.withValues(alpha: 0.16)
-                                : AppTheme.savingsOrange.withValues(alpha: 0.16))
-                            : (isBad
-                                ? const Color(0xFFFEF2F2)
-                                : const Color(0xFFFFFBEB)),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: isBad
-                              ? const Color(0xFFFCA5A5)
-                              : const Color(0xFFFDE68A),
+                  Builder(
+                    builder: (ctx) {
+                      final dark = AppTheme.isDark(ctx);
+                      final isBad =
+                          _restaurant!.approvalStatus == 'rejected' ||
+                          _restaurant!.approvalStatus == 'suspended';
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: dark
+                              ? (isBad
+                                    ? Colors.red.withValues(alpha: 0.16)
+                                    : AppTheme.savingsOrange.withValues(
+                                        alpha: 0.16,
+                                      ))
+                              : (isBad
+                                    ? const Color(0xFFFEF2F2)
+                                    : const Color(0xFFFFFBEB)),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: isBad
+                                ? const Color(0xFFFCA5A5)
+                                : const Color(0xFFFDE68A),
+                          ),
                         ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _restaurant!.approvalStatus == 'rejected'
-                                ? 'Application Rejected by Admin'
-                                : _restaurant!.approvalStatus == 'suspended'
-                                    ? 'Restaurant Account Suspended'
-                                    : 'Awaiting Admin Approval',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w900,
-                              color: dark
-                                  ? (isBad
-                                      ? const Color(0xFFFCA5A5)
-                                      : AppTheme.foodYellow)
-                                  : (isBad
-                                      ? const Color(0xFF991B1B)
-                                      : const Color(0xFF92400E)),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _restaurant!.approvalStatus == 'rejected'
+                                  ? 'Application Rejected by Admin'
+                                  : _restaurant!.approvalStatus == 'suspended'
+                                  ? 'Restaurant Account Suspended'
+                                  : 'Awaiting Admin Approval',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w900,
+                                color: dark
+                                    ? (isBad
+                                          ? const Color(0xFFFCA5A5)
+                                          : AppTheme.foodYellow)
+                                    : (isBad
+                                          ? const Color(0xFF991B1B)
+                                          : const Color(0xFF92400E)),
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            _restaurant!.rejectionReason?.trim().isNotEmpty ==
-                                    true
-                                ? 'Admin note: ${_restaurant!.rejectionReason}'
-                                : 'Store opening is locked until approved by GoDude Admin. Updates apply automatically in real time.',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: dark
-                                  ? AppTheme.secondaryText(ctx)
-                                  : (isBad
-                                      ? const Color(0xFF7F1D1D)
-                                      : const Color(0xFF78350F)),
+                            const SizedBox(height: 4),
+                            Text(
+                              _restaurant!.rejectionReason?.trim().isNotEmpty ==
+                                      true
+                                  ? 'Admin note: ${_restaurant!.rejectionReason}'
+                                  : 'Store opening is locked until approved by GoDude Admin. Updates apply automatically in real time.',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: dark
+                                    ? AppTheme.secondaryText(ctx)
+                                    : (isBad
+                                          ? const Color(0xFF7F1D1D)
+                                          : const Color(0xFF78350F)),
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                 ],
                 if (_statusMessage != null)
                   Container(
@@ -957,19 +988,21 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                     decoration: BoxDecoration(
                       color: AppTheme.isDark(context)
                           ? AppTheme.foodGreen.withValues(alpha: 0.16)
-                          : const Color(0xFFF0FDF4),
+                          : AppTheme.brandSoftMint,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                          color: AppTheme.foodGreen.withValues(alpha: 0.4)),
+                        color: AppTheme.foodGreen.withValues(alpha: 0.4),
+                      ),
                     ),
                     child: Text(
                       _statusMessage!,
                       style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.isDark(context)
-                              ? const Color(0xFF86EFAC)
-                              : const Color(0xFF166534)),
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.isDark(context)
+                            ? const Color(0xFF86EFAC)
+                            : const Color(0xFF166534),
+                      ),
                     ),
                   ),
                 if (_restaurant == null) ...[
@@ -1043,42 +1076,48 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.my_location, size: 16),
-                label: Text(_gpsLat != null
-                    ? 'GPS Locked (${_gpsLat!.toStringAsFixed(4)}, ${_gpsLng!.toStringAsFixed(4)})'
-                    : 'Use Current GPS Location'),
+                label: Text(
+                  _gpsLat != null
+                      ? 'GPS Locked (${_gpsLat!.toStringAsFixed(4)}, ${_gpsLng!.toStringAsFixed(4)})'
+                      : 'Use Current GPS Location',
+                ),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: _nameController,
                 decoration: const InputDecoration(
-                    labelText: 'Restaurant Name',
-                    border: OutlineInputBorder(),
-                    isDense: true),
+                  labelText: 'Restaurant Name',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: _cityController,
                 decoration: const InputDecoration(
-                    labelText: 'City (auto-detected via GPS)',
-                    border: OutlineInputBorder(),
-                    isDense: true),
+                  labelText: 'City (auto-detected via GPS)',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: _addressController,
                 decoration: const InputDecoration(
-                    labelText: 'Street Address',
-                    border: OutlineInputBorder(),
-                    isDense: true),
+                  labelText: 'Street Address',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: _phoneController,
                 keyboardType: TextInputType.phone,
                 decoration: const InputDecoration(
-                    labelText: 'Contact Phone',
-                    border: OutlineInputBorder(),
-                    isDense: true),
+                  labelText: 'Contact Phone',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
               ),
               const SizedBox(height: 10),
               Row(
@@ -1088,9 +1127,10 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                       controller: _radiusController,
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(
-                          labelText: 'Delivery Radius (km)',
-                          border: OutlineInputBorder(),
-                          isDense: true),
+                        labelText: 'Delivery Radius (km)',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -1099,9 +1139,10 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                       controller: _minOrderController,
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(
-                          labelText: 'Min Order (LKR)',
-                          border: OutlineInputBorder(),
-                          isDense: true),
+                        labelText: 'Min Order (LKR)',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
                     ),
                   ),
                 ],
@@ -1110,9 +1151,10 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
               TextField(
                 controller: _taglineController,
                 decoration: const InputDecoration(
-                    labelText: 'Tagline (optional)',
-                    border: OutlineInputBorder(),
-                    isDense: true),
+                  labelText: 'Tagline (optional)',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
               ),
               const SizedBox(height: 12),
               ElevatedButton(
@@ -1134,45 +1176,53 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
             style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900),
           ),
           const SizedBox(height: 8),
-          ..._claimable.map((r) => Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppTheme.cardSurface(context),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppTheme.subtleBorder(context)),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(r['name'] as String,
-                              style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppTheme.primaryText(context))),
-                          Text('${r['city']} · ${r['address']}',
-                              style: TextStyle(
-                                  fontSize: 11,
-                                  color: AppTheme.mutedText(context))),
-                        ],
-                      ),
+          ..._claimable.map(
+            (r) => Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppTheme.cardSurface(context),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppTheme.subtleBorder(context)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          r['name'] as String,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.primaryText(context),
+                          ),
+                        ),
+                        Text(
+                          '${r['city']} · ${r['address']}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppTheme.mutedText(context),
+                          ),
+                        ),
+                      ],
                     ),
-                    ElevatedButton(
-                      onPressed: _isBusy
-                          ? null
-                          : () => _claimExistingRestaurant(r['id'] as String),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.darkNavy,
-                        foregroundColor: Colors.white,
-                      ),
-                      child: const Text('Manage'),
+                  ),
+                  ElevatedButton(
+                    onPressed: _isBusy
+                        ? null
+                        : () => _claimExistingRestaurant(r['id'] as String),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.darkNavy,
+                      foregroundColor: Colors.white,
                     ),
-                  ],
-                ),
-              )),
+                    child: const Text('Manage'),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
       ],
     );
@@ -1207,23 +1257,28 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
           height: 32,
           child: ListView(
             scrollDirection: Axis.horizontal,
-            children: [
-              ('all', 'All'),
-              ('Confirmed', 'New'),
-              ('Preparing', 'Preparing'),
-              ('Ready for Pickup', 'Ready'),
-              ('Cancelled', 'Cancelled'),
-            ].map((entry) {
-              final active = _orderFilter == entry.$1;
-              return Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: ChoiceChip(
-                  label: Text(entry.$2, style: const TextStyle(fontSize: 11)),
-                  selected: active,
-                  onSelected: (_) => setState(() => _orderFilter = entry.$1),
-                ),
-              );
-            }).toList(),
+            children:
+                [
+                  ('all', 'All'),
+                  ('Confirmed', 'New'),
+                  ('Preparing', 'Preparing'),
+                  ('Ready for Pickup', 'Ready'),
+                  ('Cancelled', 'Cancelled'),
+                ].map((entry) {
+                  final active = _orderFilter == entry.$1;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(
+                        entry.$2,
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      selected: active,
+                      onSelected: (_) =>
+                          setState(() => _orderFilter = entry.$1),
+                    ),
+                  );
+                }).toList(),
           ),
         ),
         const SizedBox(height: 10),
@@ -1239,7 +1294,9 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
               'No food orders in this status. New customer orders appear here in real time.',
               textAlign: TextAlign.center,
               style: TextStyle(
-                  fontSize: 12, color: AppTheme.mutedText(context)),
+                fontSize: 12,
+                color: AppTheme.mutedText(context),
+              ),
             ),
           )
         else
@@ -1262,56 +1319,72 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(o.id,
-                          style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w900,
-                              color: AppTheme.primaryBlue)),
+                      Text(
+                        o.id,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w900,
+                          color: AppTheme.primaryBlue,
+                        ),
+                      ),
                       Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
                         decoration: BoxDecoration(
                           color: AppTheme.isDark(context)
                               ? AppTheme.foodGreen.withValues(alpha: 0.20)
                               : const Color(0xFFDCFCE7),
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: Text(o.status,
-                            style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: AppTheme.isDark(context)
-                                    ? const Color(0xFF86EFAC)
-                                    : const Color(0xFF166534))),
+                        child: Text(
+                          o.status,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.isDark(context)
+                                ? const Color(0xFF86EFAC)
+                                : const Color(0xFF166534),
+                          ),
+                        ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 6),
-                  Text(o.subtitle,
-                      style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.primaryText(context))),
-                  Text('Deliver to: ${o.destinationAddress}',
-                      style: TextStyle(
-                          fontSize: 11,
-                          color: AppTheme.secondaryText(context))),
+                  Text(
+                    o.subtitle,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.primaryText(context),
+                    ),
+                  ),
+                  Text(
+                    'Deliver to: ${o.destinationAddress}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: AppTheme.secondaryText(context),
+                    ),
+                  ),
                   const SizedBox(height: 6),
                   Text(
                     'Total: LKR ${formatLKR(o.totalPaidLKR)} · ${o.paymentMethod}',
                     style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: AppTheme.primaryText(context)),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.primaryText(context),
+                    ),
                   ),
                   if (o.driverOrRider != null) ...[
                     const SizedBox(height: 6),
                     Text(
                       'Assigned Driver: ${o.driverOrRider!.name} (${o.driverOrRider!.vehicleName} · ${o.driverOrRider!.plateNumber})',
                       style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.primaryBlue),
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.primaryBlue,
+                      ),
                     ),
                   ],
                   const SizedBox(height: 10),
@@ -1321,15 +1394,19 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                         const Text(
                           'Prep mins:',
                           style: TextStyle(
-                              fontSize: 11, fontWeight: FontWeight.bold),
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                         const SizedBox(width: 6),
                         for (final mins in [10, 15, 20, 30])
                           Padding(
                             padding: const EdgeInsets.only(right: 4),
                             child: ChoiceChip(
-                              label: Text('$mins',
-                                  style: const TextStyle(fontSize: 10)),
+                              label: Text(
+                                '$mins',
+                                style: const TextStyle(fontSize: 10),
+                              ),
                               selected: _selectedPrepMins == mins,
                               onSelected: (_) =>
                                   setState(() => _selectedPrepMins = mins),
@@ -1346,13 +1423,14 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                             onPressed: _isBusy
                                 ? null
                                 : () => _advanceOrderStatus(
-                                      o.id,
-                                      'Preparing',
-                                      estimatedPrepTimeMins: _selectedPrepMins,
-                                    ),
+                                    o.id,
+                                    'Preparing',
+                                    estimatedPrepTimeMins: _selectedPrepMins,
+                                  ),
                             style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.foodGreen,
-                                foregroundColor: Colors.white),
+                              backgroundColor: AppTheme.foodGreen,
+                              foregroundColor: Colors.white,
+                            ),
                             child: Text('Accept (${_selectedPrepMins}m prep)'),
                           ),
                         ),
@@ -1380,10 +1458,13 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                             onPressed: _isBusy
                                 ? null
                                 : () => _advanceOrderStatus(
-                                    o.id, 'Ready for Pickup'),
+                                    o.id,
+                                    'Ready for Pickup',
+                                  ),
                             style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.primaryBlue,
-                                foregroundColor: Colors.white),
+                              backgroundColor: AppTheme.primaryBlue,
+                              foregroundColor: Colors.white,
+                            ),
                             child: const Text('Mark Ready for Pickup'),
                           ),
                         ),
@@ -1442,8 +1523,10 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text('Menu Items',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
+            const Text(
+              'Menu Items',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900),
+            ),
             ElevatedButton.icon(
               onPressed: () {
                 setState(() {
@@ -1462,8 +1545,9 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                 });
               },
               style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.foodGreen,
-                  foregroundColor: Colors.white),
+                backgroundColor: AppTheme.foodGreen,
+                foregroundColor: Colors.white,
+              ),
               icon: Icon(_showAddDish ? Icons.close : Icons.add, size: 16),
               label: Text(_showAddDish ? 'Cancel' : 'Add Dish'),
             ),
@@ -1484,39 +1568,52 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                 TextField(
                   controller: _dishNameController,
                   decoration: const InputDecoration(
-                      labelText: 'Dish Name', isDense: true),
+                    labelText: 'Dish Name',
+                    isDense: true,
+                  ),
                 ),
                 TextField(
                   controller: _dishCategoryController,
                   decoration: const InputDecoration(
-                      labelText: 'Category', isDense: true),
+                    labelText: 'Category',
+                    isDense: true,
+                  ),
                 ),
                 TextField(
                   controller: _dishDescController,
                   decoration: const InputDecoration(
-                      labelText: 'Description', isDense: true),
+                    labelText: 'Description',
+                    isDense: true,
+                  ),
                 ),
                 TextField(
                   controller: _dishPriceController,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
-                      labelText: 'Price (LKR)', isDense: true),
+                    labelText: 'Price (LKR)',
+                    isDense: true,
+                  ),
                 ),
                 TextField(
                   controller: _dishPromoPriceController,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
-                      labelText: 'Promo Price (LKR, optional)', isDense: true),
+                    labelText: 'Promo Price (LKR, optional)',
+                    isDense: true,
+                  ),
                 ),
                 const SizedBox(height: 10),
                 ElevatedButton(
                   onPressed: _isBusy ? null : _saveMenuItem,
                   style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.darkNavy,
-                      foregroundColor: Colors.white),
-                  child: Text(_editingDishId != null
-                      ? 'Update Dish'
-                      : 'Save Dish to Menu'),
+                    backgroundColor: AppTheme.darkNavy,
+                    foregroundColor: Colors.white,
+                  ),
+                  child: Text(
+                    _editingDishId != null
+                        ? 'Update Dish'
+                        : 'Save Dish to Menu',
+                  ),
                 ),
               ],
             ),
@@ -1540,16 +1637,20 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(item['name'] as String,
-                          style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              color: AppTheme.primaryText(context))),
+                      Text(
+                        item['name'] as String,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.primaryText(context),
+                        ),
+                      ),
                       Text(
                         '${item['category']} · LKR ${formatLKR((item['priceLKR'] as num?) ?? 0)}${promo != null ? " (Promo LKR ${formatLKR(promo)})" : ""}',
                         style: TextStyle(
-                            fontSize: 11,
-                            color: AppTheme.secondaryText(context)),
+                          fontSize: 11,
+                          color: AppTheme.secondaryText(context),
+                        ),
                       ),
                     ],
                   ),
@@ -1573,18 +1674,21 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                           item['category'] as String? ?? '';
                       _dishDescController.text =
                           item['description'] as String? ?? '';
-                      _dishPriceController.text =
-                          '${item['priceLKR'] ?? ''}';
-                      _dishPromoPriceController.text =
-                          promo != null ? '$promo' : '';
+                      _dishPriceController.text = '${item['priceLKR'] ?? ''}';
+                      _dishPromoPriceController.text = promo != null
+                          ? '$promo'
+                          : '';
                       _showAddDish = true;
                     });
                   },
                 ),
                 IconButton(
                   tooltip: 'Delete Dish',
-                  icon: const Icon(Icons.delete_outline,
-                      size: 18, color: Colors.red),
+                  icon: const Icon(
+                    Icons.delete_outline,
+                    size: 18,
+                    color: Colors.red,
+                  ),
                   onPressed: _isBusy
                       ? null
                       : () => _deleteMenuItem(item['id'] as String),
@@ -1658,8 +1762,10 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                     ),
                   ),
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFFEF3C7),
                       borderRadius: BorderRadius.circular(12),
@@ -1718,8 +1824,10 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                   ),
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
                       color: rest.approvalStatus == 'approved'
                           ? const Color(0xFFDCFCE7)
@@ -1748,8 +1856,10 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                   ),
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
                       color: rest.isOpen
                           ? const Color(0xFFDCFCE7)
@@ -1808,42 +1918,48 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
               Text(
                 'Business Details, Coverage & Delivery Settings',
                 style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w900,
-                    color: AppTheme.primaryText(context)),
+                  fontSize: 14,
+                  fontWeight: FontWeight.w900,
+                  color: AppTheme.primaryText(context),
+                ),
               ),
               const SizedBox(height: 10),
               OutlinedButton.icon(
                 onPressed: _detectingGps ? null : _detectGpsForRestaurant,
                 icon: const Icon(Icons.my_location, size: 16),
-                label: Text(_gpsLat != null
-                    ? 'Update GPS (${_gpsLat!.toStringAsFixed(4)}, ${_gpsLng!.toStringAsFixed(4)})'
-                    : 'Detect Current GPS Coordinates'),
+                label: Text(
+                  _gpsLat != null
+                      ? 'Update GPS (${_gpsLat!.toStringAsFixed(4)}, ${_gpsLng!.toStringAsFixed(4)})'
+                      : 'Detect Current GPS Coordinates',
+                ),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: _addressController,
                 decoration: const InputDecoration(
-                    labelText: 'Street Address',
-                    border: OutlineInputBorder(),
-                    isDense: true),
+                  labelText: 'Street Address',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: _cityController,
                 decoration: const InputDecoration(
-                    labelText: 'City',
-                    border: OutlineInputBorder(),
-                    isDense: true),
+                  labelText: 'City',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: _phoneController,
                 keyboardType: TextInputType.phone,
                 decoration: const InputDecoration(
-                    labelText: 'Business Contact Phone',
-                    border: OutlineInputBorder(),
-                    isDense: true),
+                  labelText: 'Business Contact Phone',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
               ),
               const SizedBox(height: 10),
               Row(
@@ -1853,9 +1969,10 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                       controller: _radiusController,
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(
-                          labelText: 'Delivery Radius (km)',
-                          border: OutlineInputBorder(),
-                          isDense: true),
+                        labelText: 'Delivery Radius (km)',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -1864,9 +1981,10 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                       controller: _minOrderController,
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(
-                          labelText: 'Min Order (LKR)',
-                          border: OutlineInputBorder(),
-                          isDense: true),
+                        labelText: 'Min Order (LKR)',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
                     ),
                   ),
                 ],
@@ -1876,9 +1994,10 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                 controller: _prepTimeController,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
-                    labelText: 'Default Prep Time (mins)',
-                    border: OutlineInputBorder(),
-                    isDense: true),
+                  labelText: 'Default Prep Time (mins)',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
               ),
               const SizedBox(height: 12),
               ElevatedButton(
@@ -1906,21 +2025,19 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
     final grossSalesLKR = (weekly['grossSalesLKR'] as num?)?.toInt() ?? 0;
     final commissionLKR = (weekly['commissionLKR'] as num?)?.toInt() ?? 0;
     final ordersCount = (weekly['ordersCount'] as num?)?.toInt() ?? 0;
-    final todayOrdersCount =
-        (weekly['todayOrdersCount'] as num?)?.toInt() ?? 0;
-    final todayEarningsLKR =
-        (weekly['todayEarningsLKR'] as num?)?.toInt() ?? 0;
-    final allTimeOrders =
-        (weekly['totalOrdersAllTime'] as num?)?.toInt() ?? 0;
+    final todayOrdersCount = (weekly['todayOrdersCount'] as num?)?.toInt() ?? 0;
+    final todayEarningsLKR = (weekly['todayEarningsLKR'] as num?)?.toInt() ?? 0;
+    final allTimeOrders = (weekly['totalOrdersAllTime'] as num?)?.toInt() ?? 0;
     final commissionPct =
         (_earningsData?['commissionPct'] as num?)?.toDouble() ?? 15.0;
-    final dailyBars = (_earningsData?['weeklyEarnings'] is Map
-            ? ((_earningsData!['weeklyEarnings'] as Map)['dailyBars']
-                    as List<dynamic>? ??
-                const [])
-            : const [])
-        .map((e) => Map<String, dynamic>.from(e as Map))
-        .toList();
+    final dailyBars =
+        (_earningsData?['weeklyEarnings'] is Map
+                ? ((_earningsData!['weeklyEarnings'] as Map)['dailyBars']
+                          as List<dynamic>? ??
+                      const [])
+                : const [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
     final breakdown =
         (_earningsData?['orderBreakdown'] as List<dynamic>? ?? const [])
             .map((e) => Map<String, dynamic>.from(e as Map))
@@ -1971,8 +2088,9 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                     ),
                   ),
                   IconButton(
-                    onPressed:
-                        _loadingEarnings ? null : _refreshMerchantEarnings,
+                    onPressed: _loadingEarnings
+                        ? null
+                        : _refreshMerchantEarnings,
                     icon: _loadingEarnings
                         ? const SizedBox(
                             width: 16,
@@ -2051,14 +2169,21 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
               _earnStatRow('Today Orders', '$todayOrdersCount orders'),
               const SizedBox(height: 6),
               _earnStatRow(
-                  'Today Net Earnings', 'LKR ${formatLKR(todayEarningsLKR)}'),
+                'Today Net Earnings',
+                'LKR ${formatLKR(todayEarningsLKR)}',
+              ),
               const SizedBox(height: 6),
               _earnStatRow('Weekly Completed Orders', '$ordersCount orders'),
               const SizedBox(height: 6),
-              _earnStatRow('Gross Food Sales', 'LKR ${formatLKR(grossSalesLKR)}'),
+              _earnStatRow(
+                'Gross Food Sales',
+                'LKR ${formatLKR(grossSalesLKR)}',
+              ),
               const SizedBox(height: 6),
               _earnStatRow(
-                  'Platform Commission', 'LKR ${formatLKR(commissionLKR)}'),
+                'Platform Commission',
+                'LKR ${formatLKR(commissionLKR)}',
+              ),
               const SizedBox(height: 6),
               _earnStatRow('All-Time Delivered Orders', '$allTimeOrders'),
             ],

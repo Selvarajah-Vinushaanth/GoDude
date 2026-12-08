@@ -238,6 +238,8 @@ List<Restaurant> filterRestaurantsByLocationCoverage(
             cuisineTags: r.cuisineTags,
             bannerColor: r.bannerColor,
             illustrationType: r.illustrationType,
+            logoUrl: r.logoUrl,
+            coverUrl: r.coverUrl,
           ),
         );
       }

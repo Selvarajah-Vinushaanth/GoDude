@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../l10n/app_localizations.dart';
 import '../theme/app_theme.dart';
 import '../components/glass_ui.dart';
@@ -11,9 +12,19 @@ class ProfileView extends StatefulWidget {
   final List<SavingsTransaction> transactions;
   final Future<void> Function(String fullName, String email) onUpdateProfile;
   final Future<void> Function(
-      String label, String addressLine, String city, String landmark) onAddAddress;
-  final Future<void> Function(String bankName, String branchName,
-      String accountHolder, String accountNumber) onAddBankAccount;
+    String label,
+    String addressLine,
+    String city,
+    String landmark,
+  )
+  onAddAddress;
+  final Future<void> Function(
+    String bankName,
+    String branchName,
+    String accountHolder,
+    String accountNumber,
+  )
+  onAddBankAccount;
   final VoidCallback? onOpenDriverMode;
   final VoidCallback? onOpenSavings;
   final VoidCallback? onOpenOffers;
@@ -259,17 +270,19 @@ class _ProfileViewState extends State<ProfileView> {
                   ),
                   TextField(
                     controller: _addressLineController,
-                    decoration: const InputDecoration(labelText: 'Address Line'),
+                    decoration: const InputDecoration(
+                      labelText: 'Address Line',
+                    ),
                   ),
                   TextField(
                     controller: _cityController,
-                    decoration:
-                        const InputDecoration(labelText: 'City / Area'),
+                    decoration: const InputDecoration(labelText: 'City / Area'),
                   ),
                   TextField(
                     controller: _landmarkController,
-                    decoration:
-                        const InputDecoration(labelText: 'Landmark (optional)'),
+                    decoration: const InputDecoration(
+                      labelText: 'Landmark (optional)',
+                    ),
                   ),
                   const SizedBox(height: 12),
                   ElevatedButton(
@@ -311,8 +324,8 @@ class _ProfileViewState extends State<ProfileView> {
                             addr.label == 'Home'
                                 ? Icons.home_outlined
                                 : addr.label == 'Work'
-                                    ? Icons.work_outline
-                                    : Icons.location_on_outlined,
+                                ? Icons.work_outline
+                                : Icons.location_on_outlined,
                             color: AppTheme.primaryBlue,
                             size: 20,
                           ),
@@ -321,15 +334,19 @@ class _ProfileViewState extends State<ProfileView> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(addr.label,
-                                    style: const TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.bold)),
+                                Text(
+                                  addr.label,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                                 Text(
                                   '${addr.addressLine}, ${addr.city}',
                                   style: TextStyle(
-                                      fontSize: 11,
-                                      color: AppTheme.mutedText(ctx)),
+                                    fontSize: 11,
+                                    color: AppTheme.mutedText(ctx),
+                                  ),
                                 ),
                               ],
                             ),
@@ -382,7 +399,10 @@ class _ProfileViewState extends State<ProfileView> {
                     TextButton.icon(
                       onPressed: () =>
                           setModalState(() => addingBank = !addingBank),
-                      icon: Icon(addingBank ? Icons.close : Icons.add, size: 16),
+                      icon: Icon(
+                        addingBank ? Icons.close : Icons.add,
+                        size: 16,
+                      ),
                       label: Text(addingBank ? 'Cancel' : 'Link Bank'),
                     ),
                   ],
@@ -391,7 +411,8 @@ class _ProfileViewState extends State<ProfileView> {
                   TextField(
                     controller: _bankNameController,
                     decoration: const InputDecoration(
-                        labelText: 'Bank Name (e.g. Commercial Bank)'),
+                      labelText: 'Bank Name (e.g. Commercial Bank)',
+                    ),
                   ),
                   TextField(
                     controller: _branchController,
@@ -399,14 +420,16 @@ class _ProfileViewState extends State<ProfileView> {
                   ),
                   TextField(
                     controller: _holderController,
-                    decoration:
-                        const InputDecoration(labelText: 'Account Holder Name'),
+                    decoration: const InputDecoration(
+                      labelText: 'Account Holder Name',
+                    ),
                   ),
                   TextField(
                     controller: _acctNumController,
                     keyboardType: TextInputType.number,
-                    decoration:
-                        const InputDecoration(labelText: 'Account Number'),
+                    decoration: const InputDecoration(
+                      labelText: 'Account Number',
+                    ),
                   ),
                   const SizedBox(height: 12),
                   ElevatedButton(
@@ -444,29 +467,39 @@ class _ProfileViewState extends State<ProfileView> {
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.account_balance,
-                              size: 20, color: AppTheme.primaryBlue),
+                          const Icon(
+                            Icons.account_balance,
+                            size: 20,
+                            color: AppTheme.primaryBlue,
+                          ),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(b.bankName,
-                                    style: const TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.bold)),
+                                Text(
+                                  b.bankName,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                                 Text(
                                   '${b.branchName} · ${b.accountNumberMasked}',
                                   style: TextStyle(
-                                      fontSize: 11,
-                                      color: AppTheme.mutedText(ctx)),
+                                    fontSize: 11,
+                                    color: AppTheme.mutedText(ctx),
+                                  ),
                                 ),
                               ],
                             ),
                           ),
                           if (b.isVerified)
-                            const Icon(Icons.check_circle,
-                                size: 16, color: AppTheme.foodGreen),
+                            const Icon(
+                              Icons.check_circle,
+                              size: 16,
+                              color: AppTheme.foodGreen,
+                            ),
                         ],
                       ),
                     ),
@@ -479,7 +512,9 @@ class _ProfileViewState extends State<ProfileView> {
                       widget.onOpenSavings!();
                     },
                     icon: const Icon(Icons.savings_outlined, size: 18),
-                    label: Text('View ${widget.savingsPct.round()}% Savings Ledger & Withdrawals'),
+                    label: Text(
+                      'View ${widget.savingsPct.round()}% Savings Ledger & Withdrawals',
+                    ),
                   ),
                 ],
               ],
@@ -589,7 +624,10 @@ class _ProfileViewState extends State<ProfileView> {
             const SizedBox(height: 8),
             Text(
               'GO dUDe is Sri Lanka\'s super app for passenger rides, return journeys, courier parcels, GoDude Eats food delivery, and automated ${widget.savingsPct.round()}% customer savings.',
-              style: TextStyle(fontSize: 12, color: AppTheme.secondaryText(ctx)),
+              style: TextStyle(
+                fontSize: 12,
+                color: AppTheme.secondaryText(ctx),
+              ),
             ),
             const SizedBox(height: 12),
             Text(
@@ -615,18 +653,24 @@ class _ProfileViewState extends State<ProfileView> {
   Widget build(BuildContext context) {
     final ledger = summarizeSavingsLedger(widget.transactions);
     final lifetimeSaved =
-        ledger.totalBalanceLKR + ledger.totalWithdrawnLKR + ledger.totalDonatedLKR;
+        ledger.totalBalanceLKR +
+        ledger.totalWithdrawnLKR +
+        ledger.totalDonatedLKR;
 
     final totalFoodOrders = widget.bookings
-        .where((b) => b.serviceType == 'Food Delivery' && b.status != 'Cancelled')
+        .where(
+          (b) => b.serviceType == 'Food Delivery' && b.status != 'Cancelled',
+        )
         .length;
 
     final totalRides = widget.bookings
-        .where((b) =>
-            (b.serviceType == 'Ride Booking' ||
-                b.serviceType == 'Parcel Delivery' ||
-                b.serviceType == 'Flexible Ride') &&
-            b.status != 'Cancelled')
+        .where(
+          (b) =>
+              (b.serviceType == 'Ride Booking' ||
+                  b.serviceType == 'Parcel Delivery' ||
+                  b.serviceType == 'Flexible Ride') &&
+              b.status != 'Cancelled',
+        )
         .length;
 
     return SingleChildScrollView(
@@ -695,7 +739,9 @@ class _ProfileViewState extends State<ProfileView> {
                             children: [
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 7, vertical: 2),
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
                                 decoration: BoxDecoration(
                                   color: Colors.white.withValues(alpha: 0.14),
                                   borderRadius: BorderRadius.circular(8),
@@ -746,13 +792,16 @@ class _ProfileViewState extends State<ProfileView> {
                     controller: _nameController,
                     cursorColor: AppTheme.skyBlue,
                     style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600),
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
                     decoration: InputDecoration(
                       labelText: 'Full Name',
-                      labelStyle:
-                          const TextStyle(color: AppTheme.skyBlue, fontSize: 11),
+                      labelStyle: const TextStyle(
+                        color: AppTheme.skyBlue,
+                        fontSize: 11,
+                      ),
                       filled: true,
                       fillColor: Colors.white.withValues(alpha: 0.14),
                       isDense: true,
@@ -766,13 +815,16 @@ class _ProfileViewState extends State<ProfileView> {
                     controller: _emailController,
                     cursorColor: AppTheme.skyBlue,
                     style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600),
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
                     decoration: InputDecoration(
                       labelText: 'Email',
-                      labelStyle:
-                          const TextStyle(color: AppTheme.skyBlue, fontSize: 11),
+                      labelStyle: const TextStyle(
+                        color: AppTheme.skyBlue,
+                        fontSize: 11,
+                      ),
                       filled: true,
                       fillColor: Colors.white.withValues(alpha: 0.14),
                       isDense: true,
@@ -807,7 +859,9 @@ class _ProfileViewState extends State<ProfileView> {
                   borderRadius: BorderRadius.circular(18),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 14),
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
                         colors: [
@@ -835,7 +889,9 @@ class _ProfileViewState extends State<ProfileView> {
                             children: [
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 14, vertical: 7),
+                                  horizontal: 14,
+                                  vertical: 7,
+                                ),
                                 decoration: BoxDecoration(
                                   color: Colors.white,
                                   borderRadius: BorderRadius.circular(20),
@@ -944,7 +1000,9 @@ class _ProfileViewState extends State<ProfileView> {
                 Container(
                   margin: const EdgeInsets.only(bottom: 10),
                   padding: const EdgeInsets.symmetric(
-                      horizontal: 14, vertical: 10),
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
                   decoration: BoxDecoration(
                     color: AppTheme.cardSurface(context),
                     borderRadius: BorderRadius.circular(16),
@@ -1099,8 +1157,10 @@ class _ProfileViewState extends State<ProfileView> {
                 ),
                 if (badgeLabel != null) ...[
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFDC2626),
                       borderRadius: BorderRadius.circular(12),
@@ -1116,8 +1176,11 @@ class _ProfileViewState extends State<ProfileView> {
                   ),
                   const SizedBox(width: 10),
                 ],
-                Icon(Icons.chevron_right_rounded,
-                    size: 20, color: AppTheme.mutedText(context)),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: AppTheme.mutedText(context),
+                ),
               ],
             ),
           ),
@@ -1142,9 +1205,10 @@ class _ProfileViewState extends State<ProfileView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label,
-              style:
-                  TextStyle(fontSize: 10, color: AppTheme.mutedText(context))),
+          Text(
+            label,
+            style: TextStyle(fontSize: 10, color: AppTheme.mutedText(context)),
+          ),
           const SizedBox(height: 2),
           Text(
             value,
@@ -1154,9 +1218,10 @@ class _ProfileViewState extends State<ProfileView> {
               color: color,
             ),
           ),
-          Text(sub,
-              style:
-                  TextStyle(fontSize: 9, color: AppTheme.mutedText(context))),
+          Text(
+            sub,
+            style: TextStyle(fontSize: 9, color: AppTheme.mutedText(context)),
+          ),
         ],
       ),
     );

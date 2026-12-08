@@ -23,8 +23,8 @@ class _ParcelDropEntry {
     this.location,
     this.contactName = '',
     this.contactPhone = '',
-  })  : note = '',
-        proofOfDelivery = false;
+  }) : note = '',
+       proofOfDelivery = false;
 
   bool get hasLocation => location != null;
   bool get hasContact =>
@@ -45,8 +45,9 @@ const List<String> _kParcelItemTypes = [
 ];
 
 extension _ParcelPickMeFlows on _PickDropViewState {
-  Color _parcelCanvasBg(BuildContext context) =>
-      AppTheme.isDark(context) ? const Color(0xFF0B1322) : const Color(0xFFF5F6F8);
+  Color _parcelCanvasBg(BuildContext context) => AppTheme.isDark(context)
+      ? AppTheme.brandDeepTeal
+      : AppTheme.slate100;
 
   bool get _isParcelPickupComplete =>
       _senderNameController.text.trim().length >= 2 &&
@@ -83,7 +84,8 @@ extension _ParcelPickMeFlows on _PickDropViewState {
         if (_senderNameController.text.trim().isEmpty && userName.isNotEmpty) {
           _senderNameController.text = userName;
         }
-        if (_senderPhoneController.text.trim().isEmpty && userPhone.isNotEmpty) {
+        if (_senderPhoneController.text.trim().isEmpty &&
+            userPhone.isNotEmpty) {
           _senderPhoneController.text = userPhone;
         }
         _parcelPayerSide = 'sender';
@@ -140,32 +142,35 @@ extension _ParcelPickMeFlows on _PickDropViewState {
       return;
     }
     _updateState(() => _isSearchingParcelStop = true);
-    _parcelStopSearchDebounce = Timer(const Duration(milliseconds: 220), () async {
-      try {
-        if (widget.apiClient != null) {
-          final res = await widget.apiClient!.searchLocations(q);
-          if (!mounted) return;
-          _updateState(() {
-            _parcelStopSearchResults = res;
-            _isSearchingParcelStop = false;
-          });
-          return;
-        }
-      } catch (_) {}
-      if (!mounted) return;
-      final lower = q.toLowerCase();
-      _updateState(() {
-        _parcelStopSearchResults = widget.locations
-            .where(
-              (l) =>
-                  l.name.toLowerCase().contains(lower) ||
-                  l.city.toLowerCase().contains(lower) ||
-                  l.address.toLowerCase().contains(lower),
-            )
-            .toList();
-        _isSearchingParcelStop = false;
-      });
-    });
+    _parcelStopSearchDebounce = Timer(
+      const Duration(milliseconds: 220),
+      () async {
+        try {
+          if (widget.apiClient != null) {
+            final res = await widget.apiClient!.searchLocations(q);
+            if (!mounted) return;
+            _updateState(() {
+              _parcelStopSearchResults = res;
+              _isSearchingParcelStop = false;
+            });
+            return;
+          }
+        } catch (_) {}
+        if (!mounted) return;
+        final lower = q.toLowerCase();
+        _updateState(() {
+          _parcelStopSearchResults = widget.locations
+              .where(
+                (l) =>
+                    l.name.toLowerCase().contains(lower) ||
+                    l.city.toLowerCase().contains(lower) ||
+                    l.address.toLowerCase().contains(lower),
+              )
+              .toList();
+          _isSearchingParcelStop = false;
+        });
+      },
+    );
   }
 
   void _openParcelConfirmAddress(SriLankaLocation loc) {
@@ -199,7 +204,8 @@ extension _ParcelPickMeFlows on _PickDropViewState {
           name: 'Pinned (${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)})',
           area: _originLoc.area,
           city: _originLoc.city,
-          address: 'Pinned (${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)})',
+          address:
+              'Pinned (${lat.toStringAsFixed(4)}, ${lng.toStringAsFixed(4)})',
           lat: lat,
           lng: lng,
         );
@@ -263,7 +269,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: dark
-              ? const [Color(0xFF2B1C10), Color(0xFF0B1322)]
+              ? const [Color(0xFF2B1C10), AppTheme.brandDeepTeal]
               : const [Color(0xFFFAEBD8), Color(0xFFFFFBF5)],
         ),
       ),
@@ -297,15 +303,19 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                         height: 82,
                         decoration: BoxDecoration(
                           gradient: const LinearGradient(
-                            colors: [Color(0xFFF59E0B), Color(0xFFEA580C)],
+                            colors: [
+                              AppTheme.brandTeal,
+                              AppTheme.brandTealDark,
+                            ],
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
                           ),
                           borderRadius: BorderRadius.circular(22),
                           boxShadow: [
                             BoxShadow(
-                              color: const Color(0xFFEA580C)
-                                  .withValues(alpha: 0.28),
+                              color: AppTheme.brandTealDark.withValues(
+                                alpha: 0.28,
+                              ),
                               blurRadius: 18,
                               offset: const Offset(0, 8),
                             ),
@@ -382,7 +392,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                       child: Icon(
                                         Icons.bolt_rounded,
                                         size: 16,
-                                        color: Color(0xFF7C3AED),
+                                        color: AppTheme.brandTealDark,
                                       ),
                                     ),
                                   ],
@@ -453,14 +463,15 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                     width: 48,
                                     height: 48,
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF10B981)
-                                          .withValues(alpha: 0.14),
+                                      color: AppTheme.brandTeal.withValues(
+                                        alpha: 0.14,
+                                      ),
                                       borderRadius: BorderRadius.circular(14),
                                     ),
                                     child: const Icon(
                                       Icons.local_shipping_rounded,
                                       size: 26,
-                                      color: Color(0xFF059669),
+                                      color: AppTheme.brandTealDark,
                                     ),
                                   ),
                                   const SizedBox(width: 14),
@@ -489,9 +500,9 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                             Container(
                                               padding:
                                                   const EdgeInsets.symmetric(
-                                                horizontal: 7,
-                                                vertical: 2,
-                                              ),
+                                                    horizontal: 7,
+                                                    vertical: 2,
+                                                  ),
                                               decoration: BoxDecoration(
                                                 color: const Color(0xFFEF4444),
                                                 borderRadius:
@@ -549,7 +560,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                   Icon(
                                     Icons.verified_outlined,
                                     size: 16,
-                                    color: Color(0xFF6EE7B7),
+                                    color: AppTheme.skyBlue,
                                   ),
                                   SizedBox(width: 8),
                                   Expanded(
@@ -721,7 +732,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                     children: [
                                       const CircleAvatar(
                                         radius: 13,
-                                        backgroundColor: Color(0xFF1E3A5F),
+                                        backgroundColor: AppTheme.brandDeepTeal,
                                         child: Icon(
                                           Icons.arrow_upward_rounded,
                                           size: 15,
@@ -854,8 +865,9 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                       onPressed: _parcelDrops.length < 3
                                           ? () {
                                               _updateState(() {
-                                                _parcelDrops
-                                                    .add(_ParcelDropEntry());
+                                                _parcelDrops.add(
+                                                  _ParcelDropEntry(),
+                                                );
                                               });
                                               _openParcelStopDetails(
                                                 _parcelDrops.length - 1,
@@ -987,11 +999,12 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                       Expanded(
                                         child: _payerChoiceCard(
                                           side: 'sender',
-                                          name: _senderNameController.text
+                                          name:
+                                              _senderNameController.text
                                                   .trim()
                                                   .isNotEmpty
                                               ? _senderNameController.text
-                                                  .trim()
+                                                    .trim()
                                               : 'Sender',
                                           phone: _senderPhoneController.text
                                               .trim(),
@@ -1019,8 +1032,9 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                             decoration: BoxDecoration(
                               color: const Color(0xFFFEF2F2),
                               borderRadius: BorderRadius.circular(10),
-                              border:
-                                  Border.all(color: const Color(0xFFFECACA)),
+                              border: Border.all(
+                                color: const Color(0xFFFECACA),
+                              ),
                             ),
                             child: Text(
                               _errorMsg!,
@@ -1056,11 +1070,11 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                             }
                           : null,
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFFCD36A),
+                        backgroundColor: AppTheme.brandSunshine,
                         foregroundColor: Colors.black,
                         disabledBackgroundColor: dark
                             ? Colors.white.withValues(alpha: 0.12)
-                            : const Color(0xFFE5E7EB),
+                            : AppTheme.slate200,
                         disabledForegroundColor: AppTheme.mutedText(context),
                         elevation: 0,
                         shape: RoundedRectangleBorder(
@@ -1158,14 +1172,16 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                   key: const ValueKey('parcel_dir_send_btn'),
                                   label: 'Send',
                                   bgColor: dark
-                                      ? const Color(0xFF1E3A5F)
-                                          .withValues(alpha: 0.35)
-                                      : const Color(0xFFF3F5F8),
+                                      ? AppTheme.brandDeepTeal.withValues(
+                                          alpha: 0.35,
+                                        )
+                                      : AppTheme.slate100,
                                   borderColor: dark
-                                      ? const Color(0xFF3B82F6)
-                                          .withValues(alpha: 0.4)
-                                      : const Color(0xFFD1D5DB),
-                                  badgeColor: const Color(0xFF1E3A5F),
+                                      ? AppTheme.brandTeal.withValues(
+                                          alpha: 0.4,
+                                        )
+                                      : AppTheme.slate300,
+                                  badgeColor: AppTheme.brandDeepTeal,
                                   arrowIcon: Icons.arrow_upward_rounded,
                                   onTap: () => _selectParcelDirection('send'),
                                 ),
@@ -1176,11 +1192,12 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                   key: const ValueKey('parcel_dir_receive_btn'),
                                   label: 'Receive',
                                   bgColor: dark
-                                      ? const Color(0xFFF58220)
-                                          .withValues(alpha: 0.18)
+                                      ? AppTheme.brandTeal.withValues(
+                                          alpha: 0.18,
+                                        )
                                       : const Color(0xFFFFF8EE),
-                                  borderColor: const Color(0xFFFCD36A),
-                                  badgeColor: const Color(0xFFF58220),
+                                  borderColor: AppTheme.brandSunshine,
+                                  badgeColor: AppTheme.brandTeal,
                                   arrowIcon: Icons.arrow_downward_rounded,
                                   onTap: () =>
                                       _selectParcelDirection('receive'),
@@ -1272,7 +1289,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
           children: [
             const CircleAvatar(
               radius: 13,
-              backgroundColor: Color(0xFFF58220),
+              backgroundColor: AppTheme.brandTeal,
               child: Icon(
                 Icons.arrow_downward_rounded,
                 size: 15,
@@ -1406,13 +1423,13 @@ extension _ParcelPickMeFlows on _PickDropViewState {
     final active = _parcelPayerSide == side;
     return Material(
       color: active
-          ? const Color(0xFFF58220).withValues(alpha: 0.08)
+          ? AppTheme.brandTeal.withValues(alpha: 0.08)
           : AppTheme.softSurface(context),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(
           color: active
-              ? const Color(0xFF1F2937)
+              ? AppTheme.brandDeepTeal
               : AppTheme.subtleBorder(context),
           width: active ? 1.8 : 1,
         ),
@@ -1430,7 +1447,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                     : Icons.radio_button_unchecked_rounded,
                 size: 18,
                 color: active
-                    ? const Color(0xFFF58220)
+                    ? AppTheme.brandTeal
                     : AppTheme.mutedText(context),
               ),
               const SizedBox(width: 8),
@@ -1506,8 +1523,9 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                     Icons.arrow_back_rounded,
                     color: AppTheme.primaryText(context),
                   ),
-                  onPressed: () =>
-                      _updateState(() => _parcelStep = _ParcelFlowStep.parcelHub),
+                  onPressed: () => _updateState(
+                    () => _parcelStep = _ParcelFlowStep.parcelHub,
+                  ),
                 ),
               ),
             ),
@@ -1525,8 +1543,8 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                           CircleAvatar(
                             radius: 14,
                             backgroundColor: isPickup
-                                ? const Color(0xFF1E3A5F)
-                                : const Color(0xFFF58220),
+                                ? AppTheme.brandDeepTeal
+                                : AppTheme.brandTeal,
                             child: Icon(
                               isPickup
                                   ? Icons.arrow_upward_rounded
@@ -1628,7 +1646,8 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                               Icons.chevron_right_rounded,
                               color: AppTheme.mutedText(context),
                             ),
-                            onTap: () => _openSetContactFlow(isPickup: isPickup),
+                            onTap: () =>
+                                _openSetContactFlow(isPickup: isPickup),
                           ),
                         ],
                       ),
@@ -1674,9 +1693,8 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                               Icons.chevron_right_rounded,
                               color: AppTheme.mutedText(context),
                             ),
-                            onTap: () => _openParcelNoteWeightSheet(
-                              isPickup: isPickup,
-                            ),
+                            onTap: () =>
+                                _openParcelNoteWeightSheet(isPickup: isPickup),
                           ),
                           if (!isPickup) ...[
                             Divider(
@@ -1695,11 +1713,9 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                               ),
                               trailing: Checkbox(
                                 value: podChecked,
-                                activeColor: const Color(0xFFF58220),
-                                onChanged: (val) => _toggleProofOfDelivery(
-                                  drop!,
-                                  val ?? false,
-                                ),
+                                activeColor: AppTheme.brandTeal,
+                                onChanged: (val) =>
+                                    _toggleProofOfDelivery(drop!, val ?? false),
                               ),
                               onTap: () =>
                                   _toggleProofOfDelivery(drop!, !podChecked),
@@ -1754,11 +1770,11 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                         }
                       : null,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFFCD36A),
+                    backgroundColor: AppTheme.brandSunshine,
                     foregroundColor: Colors.black,
                     disabledBackgroundColor: dark
                         ? Colors.white.withValues(alpha: 0.12)
-                        : const Color(0xFFE5E7EB),
+                        : AppTheme.slate200,
                     disabledForegroundColor: AppTheme.mutedText(context),
                     elevation: 0,
                     shape: RoundedRectangleBorder(
@@ -1767,7 +1783,10 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                   ),
                   child: const Text(
                     'Done',
-                    style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900),
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w900,
+                    ),
                   ),
                 ),
               ),
@@ -1778,7 +1797,10 @@ extension _ParcelPickMeFlows on _PickDropViewState {
     );
   }
 
-  Future<void> _toggleProofOfDelivery(_ParcelDropEntry drop, bool checked) async {
+  Future<void> _toggleProofOfDelivery(
+    _ParcelDropEntry drop,
+    bool checked,
+  ) async {
     _updateState(() => drop.proofOfDelivery = checked);
     if (!checked || !mounted) return;
     // Show PickMe POD info bottom sheet (Video 00:54)
@@ -1800,11 +1822,11 @@ extension _ParcelPickMeFlows on _PickDropViewState {
               const Center(
                 child: CircleAvatar(
                   radius: 34,
-                  backgroundColor: Color(0xFFFFF3E0),
+                  backgroundColor: AppTheme.brandSoftMint,
                   child: Icon(
                     Icons.assignment_turned_in_rounded,
                     size: 36,
-                    color: Color(0xFFF58220),
+                    color: AppTheme.brandTeal,
                   ),
                 ),
               ),
@@ -1825,7 +1847,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                   key: const ValueKey('parcel_pod_okay_btn'),
                   onPressed: () => Navigator.of(ctx).pop(),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFFCD36A),
+                    backgroundColor: AppTheme.brandSunshine,
                     foregroundColor: Colors.black,
                     elevation: 0,
                     shape: RoundedRectangleBorder(
@@ -1860,73 +1882,73 @@ extension _ParcelPickMeFlows on _PickDropViewState {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
           child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 38,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppTheme.subtleBorder(ctx),
-                    borderRadius: BorderRadius.circular(2),
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 38,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppTheme.subtleBorder(ctx),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Set Contact',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w900,
-                  color: AppTheme.primaryText(ctx),
+                const SizedBox(height: 12),
+                Text(
+                  'Set Contact',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w900,
+                    color: AppTheme.primaryText(ctx),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              if (userName.isNotEmpty || userPhone.isNotEmpty)
+                const SizedBox(height: 12),
+                if (userName.isNotEmpty || userPhone.isNotEmpty)
+                  ListTile(
+                    key: const ValueKey('parcel_contact_set_as_you'),
+                    leading: const Icon(Icons.person_outline_rounded),
+                    title: const Text(
+                      'Set as you',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text('$userName · $userPhone'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.of(ctx).pop('self'),
+                  ),
+                if (_recentParcelContacts.isNotEmpty) ...[
+                  Divider(height: 1, color: AppTheme.subtleBorder(ctx)),
+                  for (int i = 0; i < _recentParcelContacts.length; i++)
+                    ListTile(
+                      leading: const Icon(Icons.history_rounded),
+                      title: Text(
+                        _recentParcelContacts[i]['name'] ?? '',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(_recentParcelContacts[i]['phone'] ?? ''),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => Navigator.of(ctx).pop('recent:$i'),
+                    ),
+                ],
+                Divider(height: 1, color: AppTheme.subtleBorder(ctx)),
                 ListTile(
-                  key: const ValueKey('parcel_contact_set_as_you'),
-                  leading: const Icon(Icons.person_outline_rounded),
+                  key: const ValueKey('parcel_contact_create_new'),
+                  leading: const Icon(Icons.person_add_alt_1_outlined),
                   title: const Text(
-                    'Set as you',
+                    'Create new contact',
                     style: TextStyle(fontWeight: FontWeight.w700),
                   ),
-                  subtitle: Text('$userName · $userPhone'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.of(ctx).pop('self'),
+                  trailing: const Icon(Icons.add_rounded),
+                  onTap: () => Navigator.of(ctx).pop('new'),
                 ),
-              if (_recentParcelContacts.isNotEmpty) ...[
-                Divider(height: 1, color: AppTheme.subtleBorder(ctx)),
-                for (int i = 0; i < _recentParcelContacts.length; i++)
-                  ListTile(
-                    leading: const Icon(Icons.history_rounded),
-                    title: Text(
-                      _recentParcelContacts[i]['name'] ?? '',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    subtitle: Text(_recentParcelContacts[i]['phone'] ?? ''),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () => Navigator.of(ctx).pop('recent:$i'),
-                  ),
               ],
-              Divider(height: 1, color: AppTheme.subtleBorder(ctx)),
-              ListTile(
-                key: const ValueKey('parcel_contact_create_new'),
-                leading: const Icon(Icons.person_add_alt_1_outlined),
-                title: const Text(
-                  'Create new contact',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                trailing: const Icon(Icons.add_rounded),
-                onTap: () => Navigator.of(ctx).pop('new'),
-              ),
-            ],
+            ),
           ),
         ),
-      ),
       ),
     );
     if (choice == null || !mounted) return;
@@ -1975,8 +1997,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
           padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
           child: Material(
             color: AppTheme.cardSurface(ctx),
-            borderRadius:
-                const BorderRadius.vertical(top: Radius.circular(24)),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
             clipBehavior: Clip.antiAlias,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
@@ -2047,15 +2068,14 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                           }
                           if (p.length < 9) {
                             setModalState(
-                              () => err =
-                                  'Enter a valid 10-digit Sri Lankan phone number.',
+                              () => err = 'Enter a valid 10-digit Sri Lankan phone number.',
                             );
                             return;
                           }
                           Navigator.of(ctx).pop((n, p));
                         },
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFFFCD36A),
+                          backgroundColor: AppTheme.brandSunshine,
                           foregroundColor: Colors.black,
                           elevation: 0,
                           shape: RoundedRectangleBorder(
@@ -2182,7 +2202,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                     child: ElevatedButton(
                       onPressed: () => Navigator.of(ctx).pop(true),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFFCD36A),
+                        backgroundColor: AppTheme.brandSunshine,
                         foregroundColor: Colors.black,
                         elevation: 0,
                         shape: RoundedRectangleBorder(
@@ -2211,8 +2231,8 @@ extension _ParcelPickMeFlows on _PickDropViewState {
         if (isPickup) {
           _parcelPickupNote = _parcelNoteModalCtrl.text.trim();
         } else if (_editingParcelStopIdx < _parcelDrops.length) {
-          _parcelDrops[_editingParcelStopIdx].note =
-              _parcelNoteModalCtrl.text.trim();
+          _parcelDrops[_editingParcelStopIdx].note = _parcelNoteModalCtrl.text
+              .trim();
         }
       });
     }
@@ -2237,91 +2257,91 @@ extension _ParcelPickMeFlows on _PickDropViewState {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
               child: SafeArea(
-            top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Select item type',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w900,
-                    color: AppTheme.primaryText(ctx),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Flexible(
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: _kParcelItemTypes.length,
-                    itemBuilder: (ctx, i) {
-                      final type = _kParcelItemTypes[i];
-                      final checked = tempSelected.contains(type);
-                      return CheckboxListTile(
-                        dense: true,
-                        controlAffinity: ListTileControlAffinity.leading,
-                        activeColor: const Color(0xFFF58220),
-                        value: checked,
-                        title: Text(
-                          type,
-                          style: TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.primaryText(ctx),
-                          ),
-                        ),
-                        onChanged: (val) {
-                          setModalState(() {
-                            if (val == true) {
-                              tempSelected.add(type);
-                            } else {
-                              tempSelected.remove(type);
-                            }
-                          });
-                        },
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  height: 50,
-                  child: ElevatedButton(
-                    key: const ValueKey('parcel_item_type_next_btn'),
-                    onPressed: tempSelected.isEmpty
-                        ? null
-                        : () => Navigator.of(ctx).pop(tempSelected),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFFCD36A),
-                      foregroundColor: Colors.black,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(26),
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Select item type',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w900,
+                        color: AppTheme.primaryText(ctx),
                       ),
                     ),
-                    child: const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          'Next',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w900,
+                    const SizedBox(height: 10),
+                    Flexible(
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: _kParcelItemTypes.length,
+                        itemBuilder: (ctx, i) {
+                          final type = _kParcelItemTypes[i];
+                          final checked = tempSelected.contains(type);
+                          return CheckboxListTile(
+                            dense: true,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            activeColor: AppTheme.brandTeal,
+                            value: checked,
+                            title: Text(
+                              type,
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.primaryText(ctx),
+                              ),
+                            ),
+                            onChanged: (val) {
+                              setModalState(() {
+                                if (val == true) {
+                                  tempSelected.add(type);
+                                } else {
+                                  tempSelected.remove(type);
+                                }
+                              });
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      height: 50,
+                      child: ElevatedButton(
+                        key: const ValueKey('parcel_item_type_next_btn'),
+                        onPressed: tempSelected.isEmpty
+                            ? null
+                            : () => Navigator.of(ctx).pop(tempSelected),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.brandSunshine,
+                          foregroundColor: Colors.black,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(26),
                           ),
                         ),
-                        SizedBox(width: 6),
-                        Icon(Icons.arrow_forward_rounded, size: 18),
-                      ],
+                        child: const Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              'Next',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                            SizedBox(width: 6),
+                            Icon(Icons.arrow_forward_rounded, size: 18),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
-        ),
-        ),
         ),
       ),
     );
@@ -2390,7 +2410,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                   filled: true,
                   fillColor: dark
                       ? Colors.white.withValues(alpha: 0.08)
-                      : const Color(0xFFF3F4F6),
+                      : AppTheme.slate100,
                   prefixIcon: Icon(
                     Icons.search_rounded,
                     color: AppTheme.primaryText(context),
@@ -2415,43 +2435,45 @@ extension _ParcelPickMeFlows on _PickDropViewState {
             Expanded(
               child: query.isNotEmpty
                   ? (_isSearchingParcelStop
-                      ? const Center(child: CircularProgressIndicator())
-                      : ListView.separated(
-                          itemCount: _parcelStopSearchResults.length,
-                          separatorBuilder: (_, _) => Divider(
-                            height: 1,
-                            color: AppTheme.subtleBorder(context),
-                          ),
-                          itemBuilder: (ctx, i) {
-                            final loc = _parcelStopSearchResults[i];
-                            return ListTile(
-                              leading: const CircleAvatar(
-                                radius: 17,
-                                backgroundColor: Color(0xFFFFF3E0),
-                                child: Icon(
-                                  Icons.location_on_rounded,
-                                  size: 19,
-                                  color: Color(0xFFF58220),
+                        ? const Center(child: CircularProgressIndicator())
+                        : ListView.separated(
+                            itemCount: _parcelStopSearchResults.length,
+                            separatorBuilder: (_, _) => Divider(
+                              height: 1,
+                              color: AppTheme.subtleBorder(context),
+                            ),
+                            itemBuilder: (ctx, i) {
+                              final loc = _parcelStopSearchResults[i];
+                              return ListTile(
+                                leading: const CircleAvatar(
+                                  radius: 17,
+                                  backgroundColor: AppTheme.brandSoftMint,
+                                  child: Icon(
+                                    Icons.location_on_rounded,
+                                    size: 19,
+                                    color: AppTheme.brandTeal,
+                                  ),
                                 ),
-                              ),
-                              title: Text(
-                                loc.name,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 14,
+                                title: Text(
+                                  loc.name,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 14,
+                                  ),
                                 ),
-                              ),
-                              subtitle: Text(
-                                loc.address,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 12),
-                              ),
-                              trailing: const Icon(Icons.chevron_right_rounded),
-                              onTap: () => _openParcelConfirmAddress(loc),
-                            );
-                          },
-                        ))
+                                subtitle: Text(
+                                  loc.address,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                                trailing: const Icon(
+                                  Icons.chevron_right_rounded,
+                                ),
+                                onTap: () => _openParcelConfirmAddress(loc),
+                              );
+                            },
+                          ))
                   : ListView(
                       padding: const EdgeInsets.only(bottom: 24),
                       children: [
@@ -2470,7 +2492,9 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                             child: Column(
                               children: [
                                 ListTile(
-                                  leading: const Icon(Icons.my_location_rounded),
+                                  leading: const Icon(
+                                    Icons.my_location_rounded,
+                                  ),
                                   title: const Text(
                                     'Your current location',
                                     style: TextStyle(
@@ -2478,8 +2502,9 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
-                                  trailing:
-                                      const Icon(Icons.chevron_right_rounded),
+                                  trailing: const Icon(
+                                    Icons.chevron_right_rounded,
+                                  ),
                                   onTap: () =>
                                       _openParcelConfirmAddress(_originLoc),
                                 ),
@@ -2496,8 +2521,9 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
-                                  trailing:
-                                      const Icon(Icons.chevron_right_rounded),
+                                  trailing: const Icon(
+                                    Icons.chevron_right_rounded,
+                                  ),
                                   onTap: () =>
                                       _openParcelConfirmAddress(_destLoc),
                                 ),
@@ -2506,8 +2532,9 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                   color: AppTheme.subtleBorder(context),
                                 ),
                                 ListTile(
-                                  leading:
-                                      const Icon(Icons.favorite_border_rounded),
+                                  leading: const Icon(
+                                    Icons.favorite_border_rounded,
+                                  ),
                                   title: const Text(
                                     'Saved Addresses',
                                     style: TextStyle(
@@ -2552,7 +2579,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                           ),
                           color: dark
                               ? Colors.white.withValues(alpha: 0.04)
-                              : const Color(0xFFF3F4F6),
+                              : AppTheme.slate100,
                           child: Text(
                             'Recent locations (${_parcelStopSearchResults.take(6).length})',
                             style: TextStyle(
@@ -2566,11 +2593,11 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                           ListTile(
                             leading: const CircleAvatar(
                               radius: 17,
-                              backgroundColor: Color(0xFFFFF3E0),
+                              backgroundColor: AppTheme.brandSoftMint,
                               child: Icon(
                                 Icons.history_rounded,
                                 size: 19,
-                                color: Color(0xFFF58220),
+                                color: AppTheme.brandTeal,
                               ),
                             ),
                             title: Text(
@@ -2632,6 +2659,8 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                 _resolveParcelConfirmPin(c.lat, c.lng),
                           )
                         : gmap.GoogleMap(
+                            style: GodudeMapTheme.styleOf(context),
+                            buildingsEnabled: false,
                             initialCameraPosition: gmap.CameraPosition(
                               target: gmap.LatLng(loc.lat, loc.lng),
                               zoom: 16.5,
@@ -2682,7 +2711,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                           color: Colors.white,
                           shape: BoxShape.circle,
                           border: Border.all(
-                            color: const Color(0xFFF58220),
+                            color: AppTheme.brandTeal,
                             width: 4.5,
                           ),
                           boxShadow: const [
@@ -2698,7 +2727,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                           width: 10,
                           height: 10,
                           decoration: const BoxDecoration(
-                            color: Color(0xFFF58220),
+                            color: AppTheme.brandTeal,
                             shape: BoxShape.circle,
                           ),
                         ),
@@ -2724,8 +2753,10 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                     child: _buildFloatingCircleButton(
                       icon: Icons.my_location_rounded,
                       tooltip: 'Current location',
-                      onTap: () =>
-                          _resolveParcelConfirmPin(_originLoc.lat, _originLoc.lng),
+                      onTap: () => _resolveParcelConfirmPin(
+                        _originLoc.lat,
+                        _originLoc.lng,
+                      ),
                     ),
                   ),
                 ],
@@ -2737,8 +2768,9 @@ extension _ParcelPickMeFlows on _PickDropViewState {
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
               decoration: BoxDecoration(
                 color: AppTheme.cardSurface(context),
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(22)),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(22),
+                ),
                 boxShadow: const [
                   BoxShadow(
                     color: Colors.black12,
@@ -2766,7 +2798,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                       children: [
                         const Icon(
                           Icons.location_on_rounded,
-                          color: Color(0xFFF58220),
+                          color: AppTheme.brandTeal,
                           size: 24,
                         ),
                         const SizedBox(width: 10),
@@ -2807,7 +2839,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                         key: const ValueKey('parcel_confirm_address_btn'),
                         onPressed: _confirmParcelStopAddress,
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF1F3B5C),
+                          backgroundColor: AppTheme.brandDeepTeal,
                           foregroundColor: Colors.white,
                           elevation: 0,
                           shape: RoundedRectangleBorder(
@@ -2865,6 +2897,8 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                             nearbyDrivers: _nearbyDrivers,
                           )
                         : gmap.GoogleMap(
+                            style: GodudeMapTheme.styleOf(context),
+                            buildingsEnabled: false,
                             initialCameraPosition: gmap.CameraPosition(
                               target: gmap.LatLng(
                                 (_originLoc.lat + _destLoc.lat) / 2,
@@ -2876,32 +2910,28 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                 _pickupGpsStatus == GpsFixStatus.ok,
                             myLocationButtonEnabled: false,
                             zoomControlsEnabled: false,
-                            polylines: {
-                              gmap.Polyline(
-                                polylineId:
-                                    const gmap.PolylineId('parcel_route'),
-                                color: const Color(0xFF111827),
-                                width: 4,
-                                points: (_serverEstimate != null &&
-                                        _serverEstimate!.polyline.isNotEmpty)
-                                    ? _serverEstimate!.polyline
+                            polylines: GodudeMapTheme.routeLine(
+                              id: 'parcel_route',
+                              color: AppTheme.brandTeal,
+                              width: 5,
+                              points:
+                                  (_serverEstimate != null &&
+                                      _serverEstimate!.polyline.isNotEmpty)
+                                  ? _serverEstimate!.polyline
                                         .map((c) => gmap.LatLng(c.lat, c.lng))
                                         .toList()
-                                    : [
-                                        gmap.LatLng(
-                                          _originLoc.lat,
-                                          _originLoc.lng,
-                                        ),
-                                        gmap.LatLng(
-                                          _destLoc.lat,
-                                          _destLoc.lng,
-                                        ),
-                                      ],
-                              ),
-                            },
+                                  : [
+                                      gmap.LatLng(
+                                        _originLoc.lat,
+                                        _originLoc.lng,
+                                      ),
+                                      gmap.LatLng(_destLoc.lat, _destLoc.lng),
+                                    ],
+                            ),
                             markers: {
                               gmap.Marker(
                                 markerId: const gmap.MarkerId('parcel_pickup'),
+                                icon: GodudeMapMarkers.pickup,
                                 position: gmap.LatLng(
                                   _originLoc.lat,
                                   _originLoc.lng,
@@ -2913,6 +2943,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                               ),
                               gmap.Marker(
                                 markerId: const gmap.MarkerId('parcel_drop'),
+                                icon: GodudeMapMarkers.drop,
                                 position: gmap.LatLng(
                                   _destLoc.lat,
                                   _destLoc.lng,
@@ -2962,7 +2993,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                     badgeText: _parcelDrops.length > 1
                                         ? 'Drop (${_parcelDrops.length})'
                                         : 'Drop',
-                                    badgeColor: const Color(0xFFF58220),
+                                    badgeColor: AppTheme.brandTeal,
                                     address: _destLoc.name,
                                     onTap: () => _openParcelStopDetails(0),
                                   ),
@@ -2982,8 +3013,9 @@ extension _ParcelPickMeFlows on _PickDropViewState {
             Container(
               decoration: BoxDecoration(
                 color: dark ? AppTheme.cardSurface(context) : Colors.white,
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(24)),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(24),
+                ),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.14),
@@ -3015,29 +3047,26 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                 (pEst?['compatible'] as bool?) ?? true;
                             final totalLkr =
                                 (pEst?['totalFareLKR'] as num?)?.toInt() ??
-                                    calculatePointToPointFare(
-                                      v,
-                                      _routeMetrics.distanceKm,
-                                      true,
-                                      _activeSavingsPct,
-                                    ).totalFareLKR;
+                                calculatePointToPointFare(
+                                  v,
+                                  _routeMetrics.distanceKm,
+                                  true,
+                                  _activeSavingsPct,
+                                ).totalFareLKR;
                             final savLkr =
                                 (pEst?['savingsCreditLKR'] as num?)?.toInt() ??
-                                    (totalLkr * _activeSavingsPct / 100)
-                                        .round();
+                                (totalLkr * _activeSavingsPct / 100).round();
                             final etaMins =
                                 (pEst?['etaMins'] as num?)?.toInt() ??
-                                    (v.id == VehicleTypeId.bike
-                                        ? 4
-                                        : (v.id == VehicleTypeId.tuktuk
-                                            ? 2
-                                            : 5));
+                                (v.id == VehicleTypeId.bike
+                                    ? 4
+                                    : (v.id == VehicleTypeId.tuktuk ? 2 : 5));
 
                             return GestureDetector(
                               onTap: compatible
                                   ? () => _updateState(
-                                        () => _selectedVehicleId = v.id,
-                                      )
+                                      () => _selectedVehicleId = v.id,
+                                    )
                                   : null,
                               child: Opacity(
                                 opacity: compatible ? 1.0 : 0.45,
@@ -3050,16 +3079,17 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                   decoration: BoxDecoration(
                                     color: selected
                                         ? (dark
-                                            ? Colors.white
-                                                .withValues(alpha: 0.10)
-                                            : const Color(0xFFF3F4F6))
+                                              ? Colors.white.withValues(
+                                                  alpha: 0.10,
+                                                )
+                                              : AppTheme.slate100)
                                         : AppTheme.cardSurface(context),
                                     borderRadius: BorderRadius.circular(14),
                                     border: Border.all(
                                       color: selected
                                           ? (dark
-                                              ? Colors.white
-                                              : const Color(0xFF111827))
+                                                ? Colors.white
+                                                : AppTheme.brandDeepTeal)
                                           : AppTheme.subtleBorder(context),
                                       width: selected ? 1.8 : 1,
                                     ),
@@ -3104,8 +3134,9 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                             _parcelMaxWeightShort(v),
                                             style: TextStyle(
                                               fontSize: 10.5,
-                                              color:
-                                                  AppTheme.mutedText(context),
+                                              color: AppTheme.mutedText(
+                                                context,
+                                              ),
                                             ),
                                           ),
                                         ],
@@ -3132,10 +3163,10 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                           GestureDetector(
                                             onTap: () =>
                                                 _showVehicleFareInfoDialog(
-                                              v,
-                                              totalLkr,
-                                              savLkr,
-                                            ),
+                                                  v,
+                                                  totalLkr,
+                                                  savLkr,
+                                                ),
                                             child: const Icon(
                                               Icons.info_outline_rounded,
                                               size: 13,
@@ -3162,8 +3193,9 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                               style: TextStyle(
                                                 fontSize: 10.5,
                                                 fontWeight: FontWeight.w700,
-                                                color:
-                                                    AppTheme.mutedText(context),
+                                                color: AppTheme.mutedText(
+                                                  context,
+                                                ),
                                               ),
                                             ),
                                           ),
@@ -3209,7 +3241,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                         const Icon(
                                           Icons.payments_outlined,
                                           size: 19,
-                                          color: Color(0xFF16A34A),
+                                          color: AppTheme.brandTeal,
                                         ),
                                         const SizedBox(width: 6),
                                         Flexible(
@@ -3220,8 +3252,9 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                             style: TextStyle(
                                               fontSize: 13.5,
                                               fontWeight: FontWeight.w800,
-                                              color:
-                                                  AppTheme.primaryText(context),
+                                              color: AppTheme.primaryText(
+                                                context,
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -3261,7 +3294,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                                     .trim()
                                                     .isNotEmpty
                                                 ? _ridePromoController.text
-                                                    .trim()
+                                                      .trim()
                                                 : 'Add Promo',
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
@@ -3296,7 +3329,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                               height: 24,
                               child: Checkbox(
                                 value: _parcelTermsAccepted,
-                                activeColor: const Color(0xFF1F3B5C),
+                                activeColor: AppTheme.brandDeepTeal,
                                 onChanged: (v) => _updateState(
                                   () => _parcelTermsAccepted = v ?? false,
                                 ),
@@ -3335,8 +3368,8 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                         height: 52,
                         child: ElevatedButton(
                           key: const ValueKey('pickdrop_review_booking_btn'),
-                          onPressed: (!_parcelTermsAccepted ||
-                                  _isConfirmingPayment)
+                          onPressed:
+                              (!_parcelTermsAccepted || _isConfirmingPayment)
                               ? null
                               : () {
                                   final err = _validateParcelForm();
@@ -3352,8 +3385,8 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                   });
                                 },
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFFFCD36A),
-                            foregroundColor: const Color(0xFF111827),
+                            backgroundColor: AppTheme.brandSunshine,
+                            foregroundColor: AppTheme.brandDeepTeal,
                             elevation: 0,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(28),
@@ -3399,7 +3432,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                     height: 28,
                     child: CircularProgressIndicator(
                       strokeWidth: 3,
-                      color: Color(0xFF1F3B5C),
+                      color: AppTheme.brandDeepTeal,
                     ),
                   ),
                 ),

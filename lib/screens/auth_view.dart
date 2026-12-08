@@ -333,10 +333,10 @@ class _AuthViewState extends State<AuthView> {
           foregroundColor: AppTheme.primaryText(context),
           side: BorderSide(
             color: selected
-                ? const Color(0xFFD97706)
+                ? AppTheme.brandSunshine
                 : (dark
                       ? Colors.white.withValues(alpha: 0.25)
-                      : const Color(0xFFD1D5DB)),
+                      : AppTheme.slate300),
             width: selected ? 1.6 : 1.2,
           ),
           shape: RoundedRectangleBorder(
@@ -469,7 +469,7 @@ class _AuthViewState extends State<AuthView> {
   Widget _buildWelcomeStep(BuildContext context) {
     final dark = AppTheme.isDark(context);
     return Scaffold(
-      backgroundColor: dark ? AppTheme.darkPhoneBg : const Color(0xFFF3F4F6),
+      backgroundColor: dark ? AppTheme.darkPhoneBg : Colors.white,
       body: Column(
         children: [
           // Top hero visual (approx 46% screen)
@@ -570,7 +570,7 @@ class _AuthViewState extends State<AuthView> {
                                 setState(() => _step = _AuthStep.phone),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: _brandYellow,
-                              foregroundColor: const Color(0xFF1F2937),
+                              foregroundColor: AppTheme.brandDeepTeal,
                               elevation: 0,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(28),
@@ -800,7 +800,7 @@ class _AuthViewState extends State<AuthView> {
                               borderSide: BorderSide(
                                 color: dark
                                     ? Colors.white.withValues(alpha: 0.35)
-                                    : const Color(0xFF1F2937),
+                                    : AppTheme.slate300,
                                 width: 1.5,
                               ),
                             ),
@@ -809,7 +809,7 @@ class _AuthViewState extends State<AuthView> {
                               borderSide: BorderSide(
                                 color: dark
                                     ? Colors.white.withValues(alpha: 0.35)
-                                    : const Color(0xFF1F2937),
+                                    : AppTheme.slate300,
                                 width: 1.5,
                               ),
                             ),
@@ -818,8 +818,8 @@ class _AuthViewState extends State<AuthView> {
                               borderSide: BorderSide(
                                 color: dark
                                     ? _brandYellow
-                                    : const Color(0xFF111827),
-                                width: 1.8,
+                                    : AppTheme.brandTeal,
+                                width: 2,
                               ),
                             ),
                           ),
@@ -841,7 +841,7 @@ class _AuthViewState extends State<AuthView> {
                             ? _brandYellow
                             : _brandYellowSoft,
                         foregroundColor: hasPhone
-                            ? const Color(0xFF111827)
+                            ? AppTheme.brandDeepTeal
                             : const Color(0xFFB59E7A),
                         elevation: 0,
                         shape: RoundedRectangleBorder(
@@ -853,7 +853,7 @@ class _AuthViewState extends State<AuthView> {
                               width: 22,
                               height: 22,
                               child: CircularProgressIndicator(
-                                color: Color(0xFF111827),
+                                color: AppTheme.brandDeepTeal,
                                 strokeWidth: 2.2,
                               ),
                             )
@@ -1110,7 +1110,7 @@ class _AuthViewState extends State<AuthView> {
                                   color: isCurrent
                                       ? (dark
                                             ? _brandYellow
-                                            : const Color(0xFF1F2937))
+                                            : AppTheme.brandDeepTeal)
                                       : AppTheme.subtleBorder(context),
                                   width: isCurrent ? 1.8 : 1.2,
                                 ),
@@ -1232,7 +1232,7 @@ class _AuthViewState extends State<AuthView> {
                         backgroundColor: digits.length == 6
                             ? _brandYellow
                             : _brandYellowSoft,
-                        foregroundColor: const Color(0xFF111827),
+                        foregroundColor: AppTheme.brandDeepTeal,
                         elevation: 0,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(28),
@@ -1243,7 +1243,7 @@ class _AuthViewState extends State<AuthView> {
                               width: 22,
                               height: 22,
                               child: CircularProgressIndicator(
-                                color: Color(0xFF111827),
+                                color: AppTheme.brandDeepTeal,
                                 strokeWidth: 2.2,
                               ),
                             )
@@ -1340,7 +1340,7 @@ class _AuthViewState extends State<AuthView> {
                       onPressed: _isBusy ? null : _handleCompleteProfile,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: _brandYellow,
-                        foregroundColor: const Color(0xFF111827),
+                        foregroundColor: AppTheme.brandDeepTeal,
                         elevation: 0,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(28),
@@ -1351,7 +1351,7 @@ class _AuthViewState extends State<AuthView> {
                               width: 22,
                               height: 22,
                               child: CircularProgressIndicator(
-                                color: Color(0xFF111827),
+                                color: AppTheme.brandDeepTeal,
                                 strokeWidth: 2.2,
                               ),
                             )

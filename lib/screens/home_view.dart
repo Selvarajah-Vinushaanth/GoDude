@@ -23,6 +23,7 @@ class HomeView extends StatefulWidget {
   final bool isDetectingGps;
   final List<Restaurant> restaurants;
   final List<FoodItem> foodItems;
+  final Map<String, String> appImages;
   final List<ActivityBooking> activeBookings;
   final int totalBalanceLKR;
   final int currentMonthSavedLKR;
@@ -56,6 +57,7 @@ class HomeView extends StatefulWidget {
     this.isDetectingGps = false,
     required this.restaurants,
     this.foodItems = const [],
+    this.appImages = const {},
     required this.activeBookings,
     required this.totalBalanceLKR,
     required this.currentMonthSavedLKR,
@@ -272,6 +274,14 @@ class _HomeViewState extends State<HomeView> {
         .toSet()
         .take(8)
         .toList();
+  }
+
+  /// Photo of the first menu item with this name (empty when none has one).
+  String _quickFoodImage(String dish) {
+    for (final f in widget.foodItems) {
+      if (f.name == dish && f.imageUrl.isNotEmpty) return f.imageUrl;
+    }
+    return '';
   }
 
   @override
@@ -878,6 +888,7 @@ class _HomeViewState extends State<HomeView> {
                       actionLabel:
                           '${LocaleController.instance.tr('service_food_sub')} →',
                       icon: Icons.restaurant,
+                      imageUrl: widget.appImages['home.service.food'] ?? '',
                       accentColor: AppTheme.brandTeal,
                       onTap: () =>
                           widget.onOpenService(ActiveServiceView.foods),
@@ -893,6 +904,7 @@ class _HomeViewState extends State<HomeView> {
                       actionLabel:
                           '${LocaleController.instance.tr('service_pickdrop_sub')} →',
                       icon: Icons.local_shipping,
+                      imageUrl: widget.appImages['home.service.parcel'] ?? '',
                       accentColor: AppTheme.brandTeal,
                       onTap: () => widget.onOpenService(
                         ActiveServiceView.pickdrop,
@@ -911,6 +923,7 @@ class _HomeViewState extends State<HomeView> {
                       actionLabel:
                           '${LocaleController.instance.tr('service_ride_sub')} →',
                       icon: Icons.directions_car,
+                      imageUrl: widget.appImages['home.service.ride'] ?? '',
                       accentColor: AppTheme.brandTeal,
                       onTap: () => widget.onOpenService(
                         ActiveServiceView.pickdrop,
@@ -929,6 +942,7 @@ class _HomeViewState extends State<HomeView> {
                       actionLabel:
                           '${LocaleController.instance.tr('service_savings_sub')} →',
                       icon: Icons.savings,
+                      imageUrl: widget.appImages['home.service.savings'] ?? '',
                       accentColor: AppTheme.brandSunshine,
                       onTap: () =>
                           widget.onOpenService(ActiveServiceView.savings),
@@ -986,7 +1000,12 @@ class _HomeViewState extends State<HomeView> {
                           ),
                           borderRadius: BorderRadius.circular(17),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            padding: EdgeInsets.fromLTRB(
+                              _quickFoodImage(dish).isEmpty ? 14 : 5,
+                              0,
+                              14,
+                              0,
+                            ),
                             decoration: BoxDecoration(
                               color: AppTheme.cardSurface(context),
                               borderRadius: BorderRadius.circular(17),
@@ -1002,13 +1021,30 @@ class _HomeViewState extends State<HomeView> {
                               ],
                             ),
                             alignment: Alignment.center,
-                            child: Text(
-                              dish,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: AppTheme.primaryText(context),
-                              ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (_quickFoodImage(dish).isNotEmpty) ...[
+                                  ClipOval(
+                                    child: SizedBox(
+                                      width: 24,
+                                      height: 24,
+                                      child: AppNetworkImage(
+                                        url: _quickFoodImage(dish),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                ],
+                                Text(
+                                  dish,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppTheme.primaryText(context),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         );
@@ -2164,6 +2200,7 @@ class _HomeViewState extends State<HomeView> {
     required VoidCallback onTap,
     Color accentColor = AppTheme.brandTeal,
     bool darkText = false,
+    String imageUrl = '',
   }) {
     final textColor = darkText ? AppTheme.brandDeepTeal : Colors.white;
     final iconColor = darkText
@@ -2171,7 +2208,9 @@ class _HomeViewState extends State<HomeView> {
               ? AppTheme.brandDeepTeal
               : accentColor)
         : Colors.white;
-    final badgeFill = darkText
+    final badgeFill = imageUrl.isNotEmpty
+        ? Colors.white.withValues(alpha: 0.9)
+        : darkText
         ? (accentColor == AppTheme.brandSunshine
               ? AppTheme.brandSunshine.withValues(alpha: 0.35)
               : AppTheme.brandTeal.withValues(alpha: 0.14))
@@ -2205,6 +2244,36 @@ class _HomeViewState extends State<HomeView> {
         ),
         child: Stack(
           children: [
+            if (imageUrl.isNotEmpty)
+              Positioned.fill(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: FractionallySizedBox(
+                    widthFactor: 0.55,
+                    heightFactor: 1,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        AppNetworkImage(url: imageUrl),
+                        // Fade the photo into the card so the title stays readable.
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.centerLeft,
+                              end: Alignment.centerRight,
+                              colors: [
+                                gradient.first,
+                                gradient.first.withValues(alpha: 0.0),
+                              ],
+                              stops: const [0.0, 0.7],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             Positioned(
               right: -18,
               top: -18,

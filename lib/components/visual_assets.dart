@@ -96,6 +96,46 @@ class FoodIllustrationConfig {
   });
 }
 
+/// Network picture served by the backend (relative `/api/media/...` URLs are
+/// resolved against the API host). Fades in over whatever is behind it and
+/// shows nothing if the URL is empty, unreachable or running under tests.
+class AppNetworkImage extends StatelessWidget {
+  final String url;
+  final BoxFit fit;
+
+  const AppNetworkImage({super.key, required this.url, this.fit = BoxFit.cover});
+
+  @override
+  Widget build(BuildContext context) {
+    final resolved = FoodIllustration.resolveImageUrl(url);
+    final automatedTest = WidgetsBinding.instance.runtimeType
+        .toString()
+        .contains('AutomatedTest');
+    if (resolved == null || automatedTest) return const SizedBox.shrink();
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final dpr = MediaQuery.devicePixelRatioOf(context);
+        final w = constraints.hasBoundedWidth ? constraints.maxWidth : 400.0;
+        return Image.network(
+          resolved,
+          fit: fit,
+          cacheWidth: (w * dpr).clamp(64, 1200).round(),
+          gaplessPlayback: true,
+          frameBuilder: (context, child, frame, sync) {
+            if (sync) return child;
+            return AnimatedOpacity(
+              opacity: frame == null ? 0 : 1,
+              duration: const Duration(milliseconds: 220),
+              child: child,
+            );
+          },
+          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+        );
+      },
+    );
+  }
+}
+
 /// Food / restaurant picture. When [imageUrl] (served by the backend from the
 /// database-registered media) is available it is shown, fading in over the
 /// illustration; the vector illustration remains the placeholder while loading
@@ -370,7 +410,7 @@ class _VehiclePainter extends CustomPainter {
 
     if (type == VehicleTypeId.bike) {
       final wheelPaint = Paint()
-        ..color = const Color(0xFF1E293B)
+        ..color = AppTheme.slate800
         ..style = PaintingStyle.fill;
       final rimPaint = Paint()
         ..color = AppTheme.brandTeal
@@ -412,7 +452,7 @@ class _VehiclePainter extends CustomPainter {
         seatPaint,
       );
     } else if (type == VehicleTypeId.tuktuk) {
-      final wheelPaint = Paint()..color = const Color(0xFF1E293B);
+      final wheelPaint = Paint()..color = AppTheme.slate800;
       final rimPaint = Paint()
         ..color = const Color(0xFFF59E0B)
         ..style = PaintingStyle.stroke

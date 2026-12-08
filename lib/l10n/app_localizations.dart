@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 enum AppLanguage { en, ta, si }
@@ -277,12 +278,12 @@ class LanguageSwitcherChip extends StatelessWidget {
       decoration: BoxDecoration(
         color: darkBackground
             ? Colors.white.withValues(alpha: 0.14)
-            : const Color(0xFFF1F5F9),
+            : AppTheme.slate100,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: darkBackground
               ? Colors.white24
-              : const Color(0xFFE2E8F0),
+              : AppTheme.slate200,
         ),
       ),
       child: Row(
@@ -316,7 +317,7 @@ class LanguageSwitcherChip extends StatelessWidget {
             fontWeight: FontWeight.w800,
             color: active
                 ? (darkBackground ? const Color(0xFF0F172A) : Colors.white)
-                : (darkBackground ? Colors.white70 : const Color(0xFF475569)),
+                : (darkBackground ? Colors.white70 : AppTheme.slate600),
           ),
         ),
       ),

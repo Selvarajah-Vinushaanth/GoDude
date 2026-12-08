@@ -64,6 +64,10 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-*}
       PAYHERE_MERCHANT_ID: ${PAYHERE_MERCHANT_ID:-}
       PAYHERE_MERCHANT_SECRET: ${PAYHERE_MERCHANT_SECRET:-}
+      # Private GCS bucket for app images (read via the VM service account / ADC).
+      GCS_BUCKET: ${GCS_BUCKET:-}
+      # Demo rows (is_sample = TRUE) stay hidden unless explicitly enabled. Never in production.
+      ALLOW_SAMPLE_CONTENT: ${ALLOW_SAMPLE_CONTENT:-false}
       RUN_MIGRATIONS_ON_START: "true"
       RUN_SEED_ON_START: "true"
     ports:

@@ -94,6 +94,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
   List<Restaurant> _restaurants = [];
   List<FoodItem> _foodItems = [];
   List<FoodCategory> _foodCategories = [];
+  Map<String, String> _appImages = const {};
   List<CharityOrganization> _charities = [];
   List<PromotionalOffer> _offers = [];
   List<BusinessMembershipPlan> _membershipPlans = [];
@@ -208,6 +209,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
           _restaurants = List<Restaurant>.from(boot.restaurants);
           _foodItems = List<FoodItem>.from(boot.foodItems);
           _foodCategories = List<FoodCategory>.from(boot.foodCategories);
+          _appImages = Map<String, String>.from(boot.appImages);
           _charities = List<CharityOrganization>.from(boot.charities);
           _offers = List<PromotionalOffer>.from(boot.offers);
           _membershipPlans = List<BusinessMembershipPlan>.from(boot.membershipPlans);
@@ -258,6 +260,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         _restaurants = List<Restaurant>.from(boot.restaurants);
         _foodItems = List<FoodItem>.from(boot.foodItems);
         _foodCategories = List<FoodCategory>.from(boot.foodCategories);
+        _appImages = Map<String, String>.from(boot.appImages);
         _charities = List<CharityOrganization>.from(boot.charities);
         _offers = List<PromotionalOffer>.from(boot.offers);
         if (_appliedOffer != null &&
@@ -755,6 +758,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
         _restaurants = List<Restaurant>.from(boot.restaurants);
         _foodItems = List<FoodItem>.from(boot.foodItems);
         _foodCategories = List<FoodCategory>.from(boot.foodCategories);
+        _appImages = Map<String, String>.from(boot.appImages);
         _charities = List<CharityOrganization>.from(boot.charities);
         _offers = List<PromotionalOffer>.from(boot.offers);
         if (_appliedOffer != null &&
@@ -1647,6 +1651,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
     switch (_activeTab) {
       case MainTab.home:
         return HomeView(
+          appImages: _appImages,
           savingsPct: _headlineSavingsPct,
           currentLocation: _currentLocation,
           locations: _locations,

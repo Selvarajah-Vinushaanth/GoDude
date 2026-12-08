@@ -7988,7 +7988,7 @@ class _PickDropViewState extends State<PickDropView> {
                                   fontWeight: FontWeight.w700,
                                   color: AppTheme.isDark(context)
                                       ? Colors.white
-                                      : const Color(0xFF1E293B),
+                                      : AppTheme.slate800,
                                 ),
                               ),
                             ),

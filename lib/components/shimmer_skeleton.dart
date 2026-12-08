@@ -45,10 +45,10 @@ class _ShimmerBoxState extends State<ShimmerBox>
     final isDark = AppTheme.isDark(context);
     final baseColor = isDark
         ? Colors.white.withValues(alpha: 0.08)
-        : const Color(0xFFE2E8F0);
+        : AppTheme.slate200;
     final highlightColor = isDark
         ? Colors.white.withValues(alpha: 0.18)
-        : const Color(0xFFF1F5F9);
+        : AppTheme.slate100;
 
     return AnimatedBuilder(
       animation: _ctrl,

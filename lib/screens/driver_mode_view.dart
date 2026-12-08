@@ -2283,7 +2283,7 @@ class _DriverModeViewState extends State<DriverModeView> {
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
-              color: const Color(0xFF1F2937),
+              color: AppTheme.brandDeepTeal,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Text(

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { query } from '../db/pool.js';
-import { mapRestaurantForApi, RestaurantRow } from '../services/food.service.js';
+import { listFoodCategories, mapRestaurantForApi, RestaurantRow } from '../services/food.service.js';
+import { resolveImageUrl, sampleFilter } from '../services/media.service.js';
 import { isPromoOfferExpired } from '../services/pricing.service.js';
 import {
   reverseGeocodeSriLanka,
@@ -23,6 +24,7 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
       deliveryCfgRes,
       rideCfgRes,
       parcelCfgRes,
+      foodCategories,
     ] = await Promise.all([
       query(
         `SELECT id, name, area, city, address, lat, lng
@@ -34,7 +36,7 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
       query('SELECT * FROM vehicle_types ORDER BY base_fare_lkr ASC'),
       query<RestaurantRow>(
         `SELECT * FROM restaurants
-         WHERE approval_status = 'approved'
+         WHERE approval_status = 'approved' AND ${sampleFilter('restaurants')}
          ORDER BY is_open DESC, rating DESC, review_count DESC`
       ),
       query(
@@ -44,6 +46,7 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
          WHERE fi.is_available = TRUE
            AND fi.is_deleted = FALSE
            AND r.approval_status = 'approved'
+           AND ${sampleFilter('fi')} AND ${sampleFilter('r')}
          ORDER BY fi.is_popular DESC, fi.name ASC`
       ),
       query('SELECT * FROM food_addons WHERE is_available = TRUE'),
@@ -65,6 +68,7 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
       query<{ platform_commission_pct?: string | number; savings_pct?: string | number }>(
         `SELECT platform_commission_pct, savings_pct FROM parcel_config WHERE id = 'default' LIMIT 1`
       ).catch(() => ({ rows: [] as Array<{ platform_commission_pct?: string | number; savings_pct?: string | number }> })),
+      listFoodCategories(),
     ]);
 
     const addonsByItem = new Map<string, Array<{ id: string; label: string; priceLKR: number }>>();
@@ -104,6 +108,7 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
         maxParcelCount: Number(v.max_parcel_count ?? 3),
         supportsParcel: Boolean(v.supports_parcel ?? true),
       })),
+      foodCategories,
       restaurants: restaurantsRes.rows
         .map((r) => mapRestaurantForApi(r))
         .sort((a, b) => (a.isOpen === b.isOpen ? 0 : a.isOpen ? -1 : 1)),
@@ -124,7 +129,7 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
         prepTimeMins: Number(f.prep_time_mins),
         calories: Number(f.calories),
         illustrationType: f.illustration_type,
-        imageUrl: f.image_url ?? '',
+        imageUrl: resolveImageUrl(f.image_object_path, f.image_url),
         minAddons: Number(f.min_addons ?? 0),
         maxAddons: Number(f.max_addons ?? 10),
         availableAddons: addonsByItem.get(f.id as string) ?? [],

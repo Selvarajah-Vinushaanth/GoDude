@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import '../services/app_config.dart';
 import '../types/godude.dart';
 import '../theme/app_theme.dart';
+import 'map_theme.dart';
 
 class GoDudeBrandLogo extends StatelessWidget {
   final String size; // 'sm' | 'md' | 'lg'
@@ -95,17 +96,40 @@ class FoodIllustrationConfig {
   });
 }
 
+/// Food / restaurant picture. When [imageUrl] (served by the backend from the
+/// database-registered media) is available it is shown, fading in over the
+/// illustration; the vector illustration remains the placeholder while loading
+/// and the fallback if the image is missing or fails to load.
 class FoodIllustration extends StatelessWidget {
   final String type;
+  final String imageUrl;
   final double? width;
   final double? height;
 
   const FoodIllustration({
     super.key,
     required this.type,
+    this.imageUrl = '',
     this.width,
     this.height,
   });
+
+  /// Relative `/api/media/...` URLs are resolved against the configured API host.
+  static String? resolveImageUrl(String url) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return null;
+    if (trimmed.startsWith('/')) {
+      try {
+        return '${AppConfig.apiBaseUrl}$trimmed';
+      } on StateError {
+        return null; // API host not configured: keep the illustration.
+      }
+    }
+    if (trimmed.startsWith('https://') || trimmed.startsWith('http://')) {
+      return trimmed;
+    }
+    return null;
+  }
 
   static final Map<String, FoodIllustrationConfig> _configs = {
     'kottu': const FoodIllustrationConfig(
@@ -183,6 +207,10 @@ class FoodIllustration extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cfg = _configs[type] ?? _configs['kottu']!;
+    final resolved = resolveImageUrl(imageUrl);
+    final automatedTest = WidgetsBinding.instance.runtimeType
+        .toString()
+        .contains('AutomatedTest');
 
     return Container(
       width: width,
@@ -194,8 +222,38 @@ class FoodIllustration extends StatelessWidget {
           end: Alignment.bottomRight,
         ),
       ),
-      child: CustomPaint(
-        painter: _FoodPainter(cfg: cfg),
+      // passthrough keeps the painter's sizing identical to the old widget.
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          CustomPaint(painter: _FoodPainter(cfg: cfg)),
+          if (resolved != null && !automatedTest)
+            Positioned.fill(
+              child: LayoutBuilder(
+              builder: (context, constraints) {
+                // Decode near display size to keep memory low on long menus.
+                final dpr = MediaQuery.devicePixelRatioOf(context);
+                final w = constraints.hasBoundedWidth ? constraints.maxWidth : 400;
+                final cacheWidth = (w * dpr).clamp(64, 1200).round();
+                return Image.network(
+                  resolved,
+                  fit: BoxFit.cover,
+                  cacheWidth: cacheWidth,
+                  gaplessPlayback: true,
+                  frameBuilder: (context, child, frame, sync) {
+                    if (sync) return child;
+                    return AnimatedOpacity(
+                      opacity: frame == null ? 0 : 1,
+                      duration: const Duration(milliseconds: 220),
+                      child: child,
+                    );
+                  },
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                );
+              },
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -705,60 +763,72 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
     ];
     final vp = _computeStaticViewport(viewportPts);
 
-    final queryBuf = StringBuffer()
-      ..write(
-        'https://maps.googleapis.com/maps/api/staticmap'
-        '?center=${vp.centerLat.toStringAsFixed(5)},${vp.centerLng.toStringAsFixed(5)}'
-        '&zoom=${vp.zoom}&size=640x320&scale=2&maptype=roadmap',
-      )
-      ..write(
-        '&markers=${Uri.encodeComponent('color:0x0284C7|label:P|${originLatLng.latitude.toStringAsFixed(5)},${originLatLng.longitude.toStringAsFixed(5)}')}',
-      );
+    // Built per layout size so the image is requested at the size it is shown
+    // (sharp, and tap-to-coordinate maths stays exact).
+    String buildMapUrl(int imgW, int imgH) {
+      final queryBuf = StringBuffer()
+        ..write(
+          'https://maps.googleapis.com/maps/api/staticmap'
+          '?center=${vp.centerLat.toStringAsFixed(5)},${vp.centerLng.toStringAsFixed(5)}'
+          '&zoom=${vp.zoom}&size=${imgW}x$imgH&scale=2&maptype=roadmap'
+          '${GodudeMapTheme.staticStyleQuery(dark: AppTheme.isDark(context))}',
+        )
+        ..write(
+          '&markers=${Uri.encodeComponent('color:0x008C95|label:P|${originLatLng.latitude.toStringAsFixed(5)},${originLatLng.longitude.toStringAsFixed(5)}')}',
+        );
 
-    if (destLatLng != null && !isFlexibleMode) {
-      queryBuf.write(
-        '&markers=${Uri.encodeComponent('color:0xF97316|label:D|${destLatLng.latitude.toStringAsFixed(5)},${destLatLng.longitude.toStringAsFixed(5)}')}',
-      );
-    }
-    if (liveDriverPosition != null) {
-      queryBuf.write(
-        '&markers=${Uri.encodeComponent('color:0x10B981|label:R|${liveDriverPosition.lat.toStringAsFixed(5)},${liveDriverPosition.lng.toStringAsFixed(5)}')}',
-      );
-    } else if (nearbyDrivers.isNotEmpty) {
-      final drvCoords = nearbyDrivers
-          .take(6)
-          .map((d) => '${d.lat.toStringAsFixed(5)},${d.lng.toStringAsFixed(5)}')
-          .join('|');
-      queryBuf.write(
-        '&markers=${Uri.encodeComponent('size:small|color:0x06B6D4|$drvCoords')}',
-      );
-    }
+      if (destLatLng != null && !isFlexibleMode) {
+        queryBuf.write(
+          '&markers=${Uri.encodeComponent('color:0xFFC107|label:D|${destLatLng.latitude.toStringAsFixed(5)},${destLatLng.longitude.toStringAsFixed(5)}')}',
+        );
+      }
+      if (liveDriverPosition != null) {
+        queryBuf.write(
+          '&markers=${Uri.encodeComponent('color:0x003B40|label:R|${liveDriverPosition.lat.toStringAsFixed(5)},${liveDriverPosition.lng.toStringAsFixed(5)}')}',
+        );
+      } else if (nearbyDrivers.isNotEmpty) {
+        final drvCoords = nearbyDrivers
+            .take(6)
+            .map((d) => '${d.lat.toStringAsFixed(5)},${d.lng.toStringAsFixed(5)}')
+            .join('|');
+        queryBuf.write(
+          '&markers=${Uri.encodeComponent('size:small|color:0x008C95|$drvCoords')}',
+        );
+      }
 
-    if (polyPoints.length >= 2) {
-      final enc = _encodeGooglePolyline(polyPoints);
-      queryBuf.write(
-        '&path=${Uri.encodeComponent('color:0x0284C7FF|weight:5|enc:$enc')}',
-      );
+      if (polyPoints.length >= 2) {
+        final enc = _encodeGooglePolyline(polyPoints);
+        queryBuf.write(
+          '&path=${Uri.encodeComponent('color:0x008C95FF|weight:5|enc:$enc')}',
+        );
+      }
+      if (returnPolyPoints.length >= 2) {
+        final enc = _encodeGooglePolyline(returnPolyPoints);
+        queryBuf.write(
+          '&path=${Uri.encodeComponent('color:0x10B981DD|weight:4|enc:$enc')}',
+        );
+      }
+      if (driverLegPoints.length >= 2) {
+        final enc = _encodeGooglePolyline(driverLegPoints);
+        queryBuf.write(
+          '&path=${Uri.encodeComponent('color:0x003B40FF|weight:4|enc:$enc')}',
+        );
+      }
+      queryBuf.write('&key=${Uri.encodeComponent(key)}');
+      return queryBuf.toString();
     }
-    if (returnPolyPoints.length >= 2) {
-      final enc = _encodeGooglePolyline(returnPolyPoints);
-      queryBuf.write(
-        '&path=${Uri.encodeComponent('color:0x10B981DD|weight:4|enc:$enc')}',
-      );
-    }
-    if (driverLegPoints.length >= 2) {
-      final enc = _encodeGooglePolyline(driverLegPoints);
-      queryBuf.write(
-        '&path=${Uri.encodeComponent('color:0x16A34AFF|weight:4|enc:$enc')}',
-      );
-    }
-    queryBuf.write('&key=${Uri.encodeComponent(key)}');
-    final mapUrl = queryBuf.toString();
 
     return LayoutBuilder(
       builder: (ctx, constraints) {
         final w = constraints.maxWidth > 0 ? constraints.maxWidth : 380.0;
         final h = constraints.maxHeight > 0 ? constraints.maxHeight : 220.0;
+        // Static Maps allows at most 640x640 (x2 with scale=2). Round to 40px
+        // steps so resizing does not trigger a new request on every pixel.
+        final imgW = ((w / 40).ceil() * 40).clamp(120, 640);
+        final imgH = ((h / 40).ceil() * 40).clamp(120, 640);
+        final mapUrl = buildMapUrl(imgW, imgH);
+        // BoxFit.cover scale between the requested image and the widget.
+        final coverScale = math.max(w / imgW, h / imgH);
 
         LatLngCoord pixelToCoord(Offset localPos) {
           // Reverse Web Mercator projection around static map center & zoom
@@ -770,8 +840,8 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
                   math.log((1 + sinLat) / (1 - sinLat)) / (4 * math.pi)) *
               scale;
 
-          final dx = localPos.dx - (w / 2);
-          final dy = localPos.dy - (h / 2);
+          final dx = (localPos.dx - (w / 2)) / coverScale;
+          final dy = (localPos.dy - (h / 2)) / coverScale;
           final worldX = worldCenterX + dx;
           final worldY = worldCenterY + dy;
 
@@ -980,7 +1050,14 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
       final targetLng =
           widget.isTripActive && dest != null ? dest.lng : widget.origin.lng;
       final dKey = _pairKey(drv.lat, drv.lng, targetLat, targetLng);
-      if (_googleRoadCache.containsKey(dKey)) {
+      // Online with no trip, the driver *is* the origin: there is no leg to
+      // route, so do not spend a Routes API call on every GPS fix.
+      final legIsNegligible =
+          (drv.lat - targetLat).abs() < 0.0003 &&
+          (drv.lng - targetLng).abs() < 0.0003;
+      if (legIsNegligible) {
+        _fetchedDriverRoad = null;
+      } else if (_googleRoadCache.containsKey(dKey)) {
         _fetchedDriverRoad = _googleRoadCache[dKey];
       } else {
         _fetchGoogleRoutePolyline(drv.lat, drv.lng, targetLat, targetLng).then((
@@ -1159,35 +1236,25 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
             : originLatLng);
 
     final mapPolylines = <gmap.Polyline>{
-      if (polyPoints.length >= 2)
-        gmap.Polyline(
-          polylineId: const gmap.PolylineId('outbound_outline'),
-          points: polyPoints,
-          width: 7,
-          color: AppTheme.darkNavy.withValues(alpha: 0.45),
-        ),
-      if (polyPoints.length >= 2)
-        gmap.Polyline(
-          polylineId: const gmap.PolylineId('outbound_route'),
-          points: polyPoints,
-          width: 5,
-          color: AppTheme.primaryBlue,
-        ),
-      if (returnPolyPoints.length >= 2)
-        gmap.Polyline(
-          polylineId: const gmap.PolylineId('return_route'),
-          points: returnPolyPoints,
-          width: 4,
-          color: AppTheme.foodGreen,
-          patterns: [gmap.PatternItem.dash(18), gmap.PatternItem.gap(10)],
-        ),
-      if (driverLegPoints.length >= 2)
-        gmap.Polyline(
-          polylineId: const gmap.PolylineId('driver_leg'),
-          points: driverLegPoints,
-          width: 4,
-          color: AppTheme.foodGreen,
-        ),
+      ...GodudeMapTheme.routeLine(
+        id: 'outbound_route',
+        points: polyPoints,
+        color: AppTheme.brandTeal,
+        width: 5,
+      ),
+      ...GodudeMapTheme.routeLine(
+        id: 'return_route',
+        points: returnPolyPoints,
+        color: AppTheme.foodGreen,
+        width: 4,
+        patterns: [gmap.PatternItem.dash(18), gmap.PatternItem.gap(10)],
+      ),
+      ...GodudeMapTheme.routeLine(
+        id: 'driver_leg',
+        points: driverLegPoints,
+        color: AppTheme.brandDeepTeal,
+        width: 4,
+      ),
     };
 
     final mapCircles = <gmap.Circle>{
@@ -1203,13 +1270,13 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
               (widget.demandZones[i]['lng'] as num).toDouble(),
             ),
             radius: 1400,
-            fillColor: Colors.deepOrange.withValues(
+            fillColor: AppTheme.brandSunshine.withValues(
               alpha: ((widget.demandZones[i]['intensity'] as num?)
                           ?.toDouble() ??
                       0.5)
                   .clamp(0.14, 0.32),
             ),
-            strokeColor: Colors.deepOrange.withValues(alpha: 0.55),
+            strokeColor: AppTheme.brandSunshine.withValues(alpha: 0.75),
             strokeWidth: 1,
           ),
     };
@@ -1226,9 +1293,8 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
               (widget.demandZones[i]['lat'] as num).toDouble(),
               (widget.demandZones[i]['lng'] as num).toDouble(),
             ),
-            icon: gmap.BitmapDescriptor.defaultMarkerWithHue(
-              gmap.BitmapDescriptor.hueRed,
-            ),
+            icon: GodudeMapMarkers.demand,
+            anchor: kMapCenterAnchor,
             infoWindow: gmap.InfoWindow(
               title:
                   '${widget.demandZones[i]['waitRangeLabel'] ?? 'Demand'} · ${widget.demandZones[i]['area'] ?? ''}',
@@ -1239,18 +1305,14 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
       gmap.Marker(
         markerId: const gmap.MarkerId('pickup'),
         position: originLatLng,
-        icon: gmap.BitmapDescriptor.defaultMarkerWithHue(
-          gmap.BitmapDescriptor.hueAzure,
-        ),
+        icon: GodudeMapMarkers.pickup,
         infoWindow: gmap.InfoWindow(title: 'Pickup · ${origin.name}'),
       ),
       if (destLatLng != null && !isFlexibleMode)
         gmap.Marker(
           markerId: const gmap.MarkerId('dropoff'),
           position: destLatLng,
-          icon: gmap.BitmapDescriptor.defaultMarkerWithHue(
-            gmap.BitmapDescriptor.hueOrange,
-          ),
+          icon: GodudeMapMarkers.drop,
           infoWindow: gmap.InfoWindow(
             title: '${widget.isReturnTrip ? 'Stop' : 'Destination'} · ${destination?.name ?? ""}',
           ),
@@ -1265,9 +1327,7 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
             widget.returnDestination!.lat,
             widget.returnDestination!.lng,
           ),
-          icon: gmap.BitmapDescriptor.defaultMarkerWithHue(
-            gmap.BitmapDescriptor.hueGreen,
-          ),
+          icon: GodudeMapMarkers.returnDrop,
           infoWindow: gmap.InfoWindow(
             title: 'Final Drop · ${widget.returnDestination!.name}',
           ),
@@ -1277,9 +1337,9 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
           markerId: gmap.MarkerId('drv-${d.driverId}'),
           position: gmap.LatLng(d.lat, d.lng),
           rotation: d.heading,
-          icon: gmap.BitmapDescriptor.defaultMarkerWithHue(
-            gmap.BitmapDescriptor.hueCyan,
-          ),
+          icon: GodudeMapMarkers.driver,
+          anchor: kMapCenterAnchor,
+          flat: true,
           infoWindow: gmap.InfoWindow(
             title: '${d.vehicleName} (${d.etaMins} min)',
           ),
@@ -1291,9 +1351,9 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
             liveDriverPosition.lat,
             liveDriverPosition.lng,
           ),
-          icon: gmap.BitmapDescriptor.defaultMarkerWithHue(
-            gmap.BitmapDescriptor.hueGreen,
-          ),
+          icon: GodudeMapMarkers.driver,
+          anchor: kMapCenterAnchor,
+          flat: true,
           infoWindow: gmap.InfoWindow(title: 'Live ${vehicleType.name}'),
         ),
     };
@@ -1349,6 +1409,9 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
           else
             Positioned.fill(
               child: gmap.GoogleMap(
+                style: GodudeMapTheme.styleOf(context),
+                buildingsEnabled: false,
+                indoorViewEnabled: false,
                 initialCameraPosition: gmap.CameraPosition(
                   target: centerLatLng,
                   zoom: destLatLng != null && !isFlexibleMode ? 13.6 : 15.0,
@@ -1368,7 +1431,7 @@ class _LiveRouteMapState extends State<LiveRouteMap> {
                 myLocationButtonEnabled: false,
                 zoomControlsEnabled: false,
                 mapToolbarEnabled: false,
-                compassEnabled: true,
+                compassEnabled: false,
                 onCameraMoveStarted: () {
                   if (!_programmaticCameraMove) {
                     _userInteractedWithCamera = true;
@@ -1607,7 +1670,7 @@ class _VectorFallbackPainter extends CustomPainter {
     canvas.drawLine(const Offset(140, 0), const Offset(220, 180), roadPaint);
 
     final routePaint = Paint()
-      ..color = const Color(0xFF0284C7)
+      ..color = AppTheme.brandTeal
       ..strokeWidth = 4
       ..strokeCap = StrokeCap.round
       ..style = PaintingStyle.stroke;
@@ -1619,16 +1682,16 @@ class _VectorFallbackPainter extends CustomPainter {
     canvas.drawPath(routePath, routePaint);
 
     canvas.drawCircle(
-        const Offset(96, 128), 8, Paint()..color = const Color(0xFF0284C7));
+        const Offset(96, 128), 8, Paint()..color = AppTheme.brandTeal);
     if (!isFlexibleMode) {
       canvas.drawCircle(
-          const Offset(308, 115), 8, Paint()..color = const Color(0xFFEA580C));
+          const Offset(308, 115), 8, Paint()..color = AppTheme.brandSunshine);
     }
     final clamped = math.max(10.0, math.min(92.0, progressPercent));
     final riderX = 96.0 + (clamped / 100.0) * 200.0;
     final riderY = 115.0 - math.sin((clamped / 100.0) * math.pi) * 48.0;
     canvas.drawCircle(
-        Offset(riderX, riderY), 7, Paint()..color = const Color(0xFF0F172A));
+        Offset(riderX, riderY), 7, Paint()..color = AppTheme.brandDeepTeal);
   }
 
   @override

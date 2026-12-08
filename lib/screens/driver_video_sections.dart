@@ -3,6 +3,7 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import '../components/glass_ui.dart';
 
 import '../components/visual_assets.dart';
@@ -24,7 +25,7 @@ class DriverBlueOnlineBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: const Color(0xFF1D4ED8),
+      color: AppTheme.brandTeal,
       child: InkWell(
         onTap: onReturnToDriving,
         child: SafeArea(
@@ -707,8 +708,10 @@ class _DriverEarningsTrendsViewState extends State<DriverEarningsTrendsView> {
                       shape: const CircleBorder(),
                       child: IconButton(
                         onPressed: widget.onBack,
-                        icon: Icon(Icons.arrow_back_rounded,
-                            color: AppTheme.primaryText(context)),
+                        icon: Icon(
+                          Icons.arrow_back_rounded,
+                          color: AppTheme.primaryText(context),
+                        ),
                       ),
                     ),
                     Material(
@@ -876,8 +879,9 @@ class _DriverEarningsTrendsViewState extends State<DriverEarningsTrendsView> {
                               ),
                               decoration: BoxDecoration(
                                 color: AppTheme.isDark(ctx)
-                                    ? AppTheme.savingsOrange
-                                        .withValues(alpha: 0.22)
+                                    ? AppTheme.savingsOrange.withValues(
+                                        alpha: 0.22,
+                                      )
                                     : const Color(0xFFFEF3C7),
                                 borderRadius: BorderRadius.circular(10),
                               ),
@@ -1034,9 +1038,10 @@ class _DriverEarningsTrendsViewState extends State<DriverEarningsTrendsView> {
                               decoration: BoxDecoration(
                                 color: isSel
                                     ? (AppTheme.isDark(ctx)
-                                        ? AppTheme.savingsOrange
-                                            .withValues(alpha: 0.20)
-                                        : const Color(0xFFFEF3C7))
+                                          ? AppTheme.savingsOrange.withValues(
+                                              alpha: 0.20,
+                                            )
+                                          : const Color(0xFFFEF3C7))
                                     : AppTheme.softSurface(ctx),
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
@@ -1195,9 +1200,12 @@ class _DriverSearchPlacesSheetState extends State<DriverSearchPlacesSheet> {
                     leading: CircleAvatar(
                       backgroundColor: AppTheme.isDark(ctx)
                           ? AppTheme.primaryBlue.withValues(alpha: 0.2)
-                          : const Color(0xFFEFF6FF),
-                      child: const Icon(Icons.location_on_rounded,
-                          color: AppTheme.primaryBlue, size: 20),
+                          : AppTheme.brandSoftMint,
+                      child: const Icon(
+                        Icons.location_on_rounded,
+                        color: AppTheme.primaryBlue,
+                        size: 20,
+                      ),
                     ),
                     title: Text(
                       loc.name,
@@ -1326,9 +1334,10 @@ class DriverInboxView extends StatelessWidget {
                           color: isRead
                               ? AppTheme.softSurface(ctx)
                               : (AppTheme.isDark(ctx)
-                                  ? AppTheme.primaryBlue
-                                      .withValues(alpha: 0.16)
-                                  : const Color(0xFFEFF6FF)),
+                                    ? AppTheme.primaryBlue.withValues(
+                                        alpha: 0.16,
+                                      )
+                                    : AppTheme.brandSoftMint),
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(
                             color: isRead
@@ -1497,14 +1506,14 @@ class DriverMenuView extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 12),
-                const GlassAppearanceCard(
-                  margin: EdgeInsets.only(bottom: 12),
-                ),
+                const GlassAppearanceCard(margin: EdgeInsets.only(bottom: 12)),
                 GlassCard(
                   enableBlur: true,
                   borderRadius: 18,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -1823,7 +1832,7 @@ void showDriverSafetyToolkitModal(
                       leading: CircleAvatar(
                         backgroundColor: AppTheme.isDark(ctx)
                             ? AppTheme.primaryBlue.withValues(alpha: 0.22)
-                            : const Color(0xFFEFF6FF),
+                            : AppTheme.brandSoftMint,
                         child: const Icon(
                           Icons.shield_rounded,
                           color: AppTheme.primaryBlue,

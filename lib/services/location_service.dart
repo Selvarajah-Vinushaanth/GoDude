@@ -1,11 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:geolocator/geolocator.dart';
-import 'package:http/http.dart' as http;
 
 import '../types/godude.dart';
 
@@ -179,48 +177,104 @@ class LocationService {
     }
   }
 
-  Future<GpsFix?> _desktopHostGeoFallback() async {
-    if (!_isDesktopHost || _isFlutterTest) return null;
+  /// Returns a usable fix without waiting for a fresh satellite lock whenever a
+  /// recent one is already known (shared cache, then the OS last-known
+  /// position). Use this on latency-sensitive paths such as going online; the
+  /// live stream or a background refresh corrects the position right after.
+  /// Falls back to [getCurrentFixDetailed] when service/permission checks fail
+  /// or nothing recent exists, so error reporting is unchanged.
+  Future<GpsFixResult> getFastFix({
+    Duration maxCachedAge = const Duration(minutes: 3),
+    Duration maxLastKnownAge = const Duration(minutes: 10),
+  }) async {
+    if (_isFlutterTest) return getCurrentFixDetailed();
     try {
-      final resp = await http
-          .get(Uri.parse('https://ipwho.is/'))
-          .timeout(const Duration(seconds: 4));
-      if (resp.statusCode == 200) {
-        final data = jsonDecode(resp.body) as Map<String, dynamic>;
-        final success = data['success'] == true;
-        final lat = (data['latitude'] as num?)?.toDouble();
-        final lng = (data['longitude'] as num?)?.toDouble();
-        if (success && lat != null && lng != null) {
-          // GeoIP lookup has ~15 km city accuracy; never treat it as high-precision GPS.
-          final fix = GpsFix(lat: lat, lng: lng, accuracyM: 15000);
-          if (fix.isValidCoordinate) return fix;
+      final results = await Future.wait<Object?>([
+        Geolocator.isLocationServiceEnabled(),
+        Geolocator.checkPermission(),
+      ]).timeout(const Duration(seconds: 2));
+      final enabled = results[0] as bool;
+      final permission = results[1] as LocationPermission;
+      final granted = permission == LocationPermission.always ||
+          permission == LocationPermission.whileInUse;
+      if (enabled && granted) {
+        final cached = _lastValidFix;
+        final cachedAt = _lastValidFixAt;
+        if (cached != null &&
+            cachedAt != null &&
+            DateTime.now().difference(cachedAt) <= maxCachedAge) {
+          return GpsFixResult(fix: cached, status: GpsFixStatus.ok);
+        }
+        final lastKnown = await Geolocator.getLastKnownPosition().timeout(
+          const Duration(seconds: 2),
+        );
+        if (lastKnown != null &&
+            DateTime.now().toUtc().difference(lastKnown.timestamp.toUtc()) <=
+                maxLastKnownAge &&
+            (lastKnown.accuracy.isNaN || lastKnown.accuracy <= 2500)) {
+          final fix = GpsFix(
+            lat: lastKnown.latitude,
+            lng: lastKnown.longitude,
+            heading: lastKnown.heading.isNaN ? 0 : lastKnown.heading,
+            speedKmh: lastKnown.speed.isNaN
+                ? 0
+                : (lastKnown.speed * 3.6).clamp(0, 180),
+            accuracyM: lastKnown.accuracy.isNaN ? 20 : lastKnown.accuracy,
+          );
+          if (fix.isValidCoordinate) {
+            _lastValidFix = fix;
+            _lastValidFixAt = DateTime.now();
+            return GpsFixResult(fix: fix, status: GpsFixStatus.ok);
+          }
         }
       }
-    } catch (_) {}
-    return null;
+    } catch (_) {
+      // Any plugin/timeout problem: use the full lookup below.
+    }
+    return getCurrentFixDetailed();
+  }
+
+  // Desktop computers usually have no GPS and GeoClue/Windows/macOS can take
+  // seconds to give up. Remember a recent failure so every screen does not
+  // show a "Detecting GPS..." spinner again and again.
+  GpsFixResult? _desktopFailure;
+  DateTime? _desktopFailureAt;
+  static const Duration _desktopFailureMemory = Duration(seconds: 45);
+
+  GpsFixResult _desktopUnavailable() {
+    const res = GpsFixResult(
+      status: GpsFixStatus.pluginUnavailable,
+      errorMessage:
+          'Location is not available on this computer. Please choose your location manually.',
+    );
+    _desktopFailure = res;
+    _desktopFailureAt = DateTime.now();
+    return res;
   }
 
   Future<GpsFixResult> getCurrentFixDetailed() async {
     if (_isFlutterTest) {
       return const GpsFixResult(
         status: GpsFixStatus.pluginUnavailable,
-        errorMessage: 'GPS unavailable in test environment.',
+        errorMessage: 'Location is unavailable right now.',
       );
+    }
+    if (_isDesktopHost &&
+        _desktopFailure != null &&
+        _desktopFailureAt != null &&
+        DateTime.now().difference(_desktopFailureAt!) < _desktopFailureMemory) {
+      return _desktopFailure!;
     }
     try {
       bool? serviceEnabled;
       try {
         serviceEnabled = await Geolocator.isLocationServiceEnabled().timeout(
-          const Duration(seconds: 3),
+          Duration(seconds: _isDesktopHost ? 2 : 3),
         );
       } on MissingPluginException {
-        final hostFix = await _desktopHostGeoFallback();
-        if (hostFix != null) {
-          return GpsFixResult(fix: hostFix, status: GpsFixStatus.ok);
-        }
         return const GpsFixResult(
           status: GpsFixStatus.pluginUnavailable,
-          errorMessage: 'Native GPS plugin is not loaded in this desktop build. Run a full app restart (stop and run `flutter run`), or install the Android Partner APK on your phone.',
+          errorMessage: 'Location services are not available on this device. Please choose your location manually.',
         );
       } on UnimplementedError {
         serviceEnabled = true;
@@ -229,7 +283,7 @@ class LocationService {
       if (serviceEnabled == false) {
         return const GpsFixResult(
           status: GpsFixStatus.serviceDisabled,
-          errorMessage: 'Device GPS / Location Services are turned off. Please enable GPS to continue.',
+          errorMessage: 'Location services are turned off. Please turn on GPS to continue.',
         );
       }
 
@@ -245,7 +299,7 @@ class LocationService {
         if (permission == LocationPermission.deniedForever) {
           return const GpsFixResult(
             status: GpsFixStatus.permissionDeniedForever,
-            errorMessage: 'Location permission is permanently denied. Open App Settings to allow GPS.',
+            errorMessage: 'Location access is turned off for this app. Allow it in App Settings to continue.',
           );
         }
         final bool permissionGranted =
@@ -257,17 +311,13 @@ class LocationService {
           return const GpsFixResult(
             status: GpsFixStatus.permissionDenied,
             errorMessage:
-                'Location permission is required for live GPS dispatch.',
+                'Location permission is required to continue.',
           );
         }
       } on MissingPluginException {
-        final hostFix = await _desktopHostGeoFallback();
-        if (hostFix != null) {
-          return GpsFixResult(fix: hostFix, status: GpsFixStatus.ok);
-        }
         return const GpsFixResult(
           status: GpsFixStatus.pluginUnavailable,
-          errorMessage: 'Native GPS plugin is not loaded in this desktop build. Stop and rebuild with `flutter run`, or test on the Android Partner APK.',
+          errorMessage: 'Location services are not available on this device. Please choose your location manually.',
         );
       } on UnimplementedError {
         // Proceed to getCurrentPosition on platforms without runtime permission API
@@ -275,7 +325,7 @@ class LocationService {
 
       Position? pos;
       try {
-        final lookupTimeout = Duration(seconds: _isDesktopHost ? 4 : 10);
+        final lookupTimeout = Duration(seconds: _isDesktopHost ? 3 : 10);
         pos = await Geolocator.getCurrentPosition(
           locationSettings: LocationSettings(
             accuracy: _isDesktopHost
@@ -285,13 +335,9 @@ class LocationService {
           ),
         ).timeout(lookupTimeout);
       } on MissingPluginException {
-        final hostFix = await _desktopHostGeoFallback();
-        if (hostFix != null) {
-          return GpsFixResult(fix: hostFix, status: GpsFixStatus.ok);
-        }
         return const GpsFixResult(
           status: GpsFixStatus.pluginUnavailable,
-          errorMessage: 'Native GPS plugin is unavailable on this desktop session. Rebuild cleanly (`flutter clean && flutter run`) or use the Android Partner APK.',
+          errorMessage: 'Location services are not available on this device. Please choose your location manually.',
         );
       } catch (_) {
         // Fallback to fused network/Wi-Fi medium accuracy if indoor GPS timed out
@@ -307,7 +353,7 @@ class LocationService {
             pos = null;
           }
         }
-        if (pos == null) {
+        if (pos == null && !_isDesktopHost) {
           try {
             final lastKnown = await Geolocator.getLastKnownPosition()
                 .timeout(const Duration(seconds: 3));
@@ -333,14 +379,11 @@ class LocationService {
                 const Duration(minutes: 2)) {
           return GpsFixResult(fix: _lastValidFix, status: GpsFixStatus.ok);
         }
-        final hostFix = await _desktopHostGeoFallback();
-        if (hostFix != null) {
-          return GpsFixResult(fix: hostFix, status: GpsFixStatus.ok);
-        }
+        if (_isDesktopHost) return _desktopUnavailable();
         return const GpsFixResult(
           status: GpsFixStatus.timeout,
           errorMessage:
-              'Unable to acquire a GPS lock yet. Move outdoors or retry GPS.',
+              'We could not get your location yet. Move to an open area and try again.',
         );
       }
 
@@ -355,7 +398,7 @@ class LocationService {
       if (!fix.isValidCoordinate) {
         return const GpsFixResult(
           status: GpsFixStatus.timeout,
-          errorMessage: 'Received invalid (0,0) GPS reading. Please retry.',
+          errorMessage: 'We could not read your location. Please try again.',
         );
       }
 
@@ -363,21 +406,13 @@ class LocationService {
         _lastValidFix = fix;
         _lastValidFixAt = DateTime.now();
       }
+      _desktopFailure = null;
       return GpsFixResult(fix: fix, status: GpsFixStatus.ok);
     } catch (e) {
-      if (_isDesktopHost) {
-        final hostFix = await _desktopHostGeoFallback();
-        if (hostFix != null) {
-          return GpsFixResult(fix: hostFix, status: GpsFixStatus.ok);
-        }
-        return const GpsFixResult(
-          status: GpsFixStatus.pluginUnavailable,
-          errorMessage: 'Desktop GPS service is unavailable. Rebuild cleanly with `flutter clean && flutter run` or install the Android Partner APK.',
-        );
-      }
+      if (_isDesktopHost) return _desktopUnavailable();
       return GpsFixResult(
         status: GpsFixStatus.timeout,
-        errorMessage: 'GPS lookup failed: $e',
+        errorMessage: 'We could not get your location. Please try again.',
       );
     }
   }
@@ -390,10 +425,13 @@ class LocationService {
   Future<void> startLiveStream({
     required void Function(GpsFix fix) onFix,
     int distanceFilterMeters = 8,
+    bool permissionAlreadyVerified = false,
   }) async {
     await stopLiveStream();
-    final ok = await ensurePermission();
-    if (!ok) return;
+    if (!permissionAlreadyVerified) {
+      final ok = await ensurePermission();
+      if (!ok) return;
+    }
 
     try {
       _sub =
@@ -403,15 +441,18 @@ class LocationService {
               distanceFilter: distanceFilterMeters,
             ),
           ).listen((pos) {
-            onFix(
-              GpsFix(
-                lat: pos.latitude,
-                lng: pos.longitude,
-                heading: pos.heading.isNaN ? 0 : pos.heading,
-                speedKmh: pos.speed.isNaN ? 0 : (pos.speed * 3.6).clamp(0, 180),
-                accuracyM: pos.accuracy,
-              ),
+            final fix = GpsFix(
+              lat: pos.latitude,
+              lng: pos.longitude,
+              heading: pos.heading.isNaN ? 0 : pos.heading,
+              speedKmh: pos.speed.isNaN ? 0 : (pos.speed * 3.6).clamp(0, 180),
+              accuracyM: pos.accuracy,
             );
+            if (fix.isValidCoordinate && fix.accuracyM <= 2500) {
+              _lastValidFix = fix;
+              _lastValidFixAt = DateTime.now();
+            }
+            onFix(fix);
           }, onError: (_) {});
     } catch (_) {}
   }

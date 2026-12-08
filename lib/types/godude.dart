@@ -389,6 +389,8 @@ class Restaurant {
   final List<String> cuisineTags;
   final String bannerColor;
   final String illustrationType;
+  final String logoUrl;
+  final String coverUrl;
 
   const Restaurant({
     required this.id,
@@ -417,6 +419,8 @@ class Restaurant {
     required this.cuisineTags,
     required this.bannerColor,
     required this.illustrationType,
+    this.logoUrl = '',
+    this.coverUrl = '',
   });
 
   Map<String, dynamic> toJson() => {
@@ -446,6 +450,8 @@ class Restaurant {
         'cuisineTags': cuisineTags,
         'bannerColor': bannerColor,
         'illustrationType': illustrationType,
+        'logoUrl': logoUrl,
+        'coverUrl': coverUrl,
       };
 
   factory Restaurant.fromJson(Map<String, dynamic> json) => Restaurant(
@@ -480,6 +486,46 @@ class Restaurant {
             [],
         bannerColor: json['bannerColor'] as String? ?? '#0f172a',
         illustrationType: json['illustrationType'] as String? ?? 'kottu',
+        logoUrl: json['logoUrl'] as String? ?? '',
+        coverUrl: json['coverUrl'] as String? ?? '',
+      );
+}
+
+/// Picture for a restaurant: its own cover/logo from the database, otherwise
+/// the photo of one of its menu items. Empty when nothing has an image.
+String restaurantImageUrl(Restaurant r, Iterable<FoodItem> items) {
+  if (r.coverUrl.isNotEmpty) return r.coverUrl;
+  if (r.logoUrl.isNotEmpty) return r.logoUrl;
+  for (final f in items) {
+    if (f.restaurantId == r.id && f.imageUrl.isNotEmpty) return f.imageUrl;
+  }
+  return '';
+}
+
+/// A food category (name, search term and picture) managed in the database.
+class FoodCategory {
+  final String id;
+  final String name;
+  final String query;
+  final String illustrationType;
+  final String imageUrl;
+
+  const FoodCategory({
+    required this.id,
+    required this.name,
+    required this.query,
+    this.illustrationType = 'kottu',
+    this.imageUrl = '',
+  });
+
+  factory FoodCategory.fromJson(Map<String, dynamic> json) => FoodCategory(
+        id: json['id'] as String,
+        name: json['name'] as String,
+        query: (json['query'] as String?)?.trim().isNotEmpty == true
+            ? json['query'] as String
+            : json['name'] as String,
+        illustrationType: json['illustrationType'] as String? ?? 'kottu',
+        imageUrl: json['imageUrl'] as String? ?? '',
       );
 }
 

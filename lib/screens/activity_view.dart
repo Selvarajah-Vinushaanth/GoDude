@@ -1,6 +1,8 @@
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import '../components/visual_assets.dart';
 import '../services/api_client.dart';
 import '../theme/app_theme.dart';
@@ -16,7 +18,7 @@ class ActivityView extends StatefulWidget {
   final Future<void> Function(String bookingId)? onRetryDispatch;
   final void Function(String bookingId, int rating)? onRateBooking;
   final void Function(String bookingId, int rating, {int? restaurantRating})?
-      onRateFoodBooking;
+  onRateFoodBooking;
   final ValueChanged<ActivityBooking>? onReorderFoodOrder;
   final ValueChanged<ActivityBooking>? onRebookParcelOrder;
   final ValueChanged<ActivityBooking>? onOrderCreated;
@@ -161,8 +163,9 @@ class _ActivityViewState extends State<ActivityView> {
     }
 
     final activeCount = uniqueBookings.where(_isBookingActive).length;
-    final effectiveFilter =
-        (widget.isPartnerMode && _filter == 'active') ? 'all' : _filter;
+    final effectiveFilter = (widget.isPartnerMode && _filter == 'active')
+        ? 'all'
+        : _filter;
 
     final filtered = uniqueBookings.where((b) {
       if (effectiveFilter == 'active') return _isBookingActive(b);
@@ -184,97 +187,101 @@ class _ActivityViewState extends State<ActivityView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              widget.isPartnerMode
-                                  ? 'Partner Trip History'
-                                  : 'Activity Hub',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 18,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                            Text(
-                              widget.isPartnerMode
-                                  ? 'Completed & cancelled rides, parcels & deliveries'
-                                  : 'Live food deliveries, passenger rides & courier parcels',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: AppTheme.skyBlue,
-                                fontSize: 11,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (widget.onRefreshBookings != null)
-                            IconButton(
-                              tooltip: 'Refresh Live Status',
-                              onPressed: () => widget.onRefreshBookings!(),
-                              icon: const Icon(
-                                Icons.refresh,
-                                color: AppTheme.skyBlue,
-                                size: 20,
-                              ),
+                          Text(
+                            widget.isPartnerMode
+                                ? 'Partner Trip History'
+                                : 'Activity Hub',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w900,
                             ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFACC15).withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                  color: const Color(0xFFFACC15)
-                                      .withValues(alpha: 0.4)),
-                            ),
-                            child: Text(
-                              widget.isPartnerMode
-                                  ? '${uniqueBookings.length} Trips'
-                                  : '$activeCount Active',
-                              style: const TextStyle(
-                                color: AppTheme.foodYellow,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w900,
-                              ),
+                          ),
+                          Text(
+                            widget.isPartnerMode
+                                ? 'Completed & cancelled rides, parcels & deliveries'
+                                : 'Live food deliveries, passenger rides & courier parcels',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: AppTheme.skyBlue,
+                              fontSize: 11,
                             ),
                           ),
                         ],
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.25),
-                      borderRadius: BorderRadius.circular(16),
                     ),
-                    child: Row(
+                    const SizedBox(width: 8),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        _buildFilterTab('all', 'All (${uniqueBookings.length})'),
-                        if (!widget.isPartnerMode)
-                          _buildFilterTab('active', 'Active ($activeCount)'),
-                        _buildFilterTab('completed', 'Done'),
-                        _buildFilterTab('cancelled', 'Cancelled'),
+                        if (widget.onRefreshBookings != null)
+                          IconButton(
+                            tooltip: 'Refresh Live Status',
+                            onPressed: () => widget.onRefreshBookings!(),
+                            icon: const Icon(
+                              Icons.refresh,
+                              color: AppTheme.skyBlue,
+                              size: 20,
+                            ),
+                          ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFACC15)
+                                .withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: const Color(0xFFFACC15)
+                                  .withValues(alpha: 0.4),
+                            ),
+                          ),
+                          child: Text(
+                            widget.isPartnerMode
+                                ? '${uniqueBookings.length} Trips'
+                                : '$activeCount Active',
+                            style: const TextStyle(
+                              color: AppTheme.foodYellow,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
                       ],
                     ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.25),
+                    borderRadius: BorderRadius.circular(16),
                   ),
-                ],
-              ),
+                  child: Row(
+                    children: [
+                      _buildFilterTab('all', 'All (${uniqueBookings.length})'),
+                      if (!widget.isPartnerMode)
+                        _buildFilterTab('active', 'Active ($activeCount)'),
+                      _buildFilterTab('completed', 'Done'),
+                      _buildFilterTab('cancelled', 'Cancelled'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
 
           if (_contactToast != null)
@@ -290,17 +297,23 @@ class _ActivityViewState extends State<ActivityView> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Expanded(
-                    child: Text(_contactToast!,
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold)),
+                    child: Text(
+                      _contactToast!,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                   ),
                   IconButton(
                     constraints: const BoxConstraints(),
                     padding: EdgeInsets.zero,
-                    icon: const Icon(Icons.close,
-                        size: 16, color: Colors.white70),
+                    icon: const Icon(
+                      Icons.close,
+                      size: 16,
+                      color: Colors.white70,
+                    ),
                     onPressed: () => setState(() => _contactToast = null),
                   ),
                 ],
@@ -318,14 +331,16 @@ class _ActivityViewState extends State<ActivityView> {
                     decoration: BoxDecoration(
                       color: AppTheme.cardSurface(context),
                       borderRadius: BorderRadius.circular(20),
-                      border:
-                          Border.all(color: AppTheme.subtleBorder(context)),
+                      border: Border.all(color: AppTheme.subtleBorder(context)),
                     ),
                     alignment: Alignment.center,
                     child: Column(
                       children: [
-                        const Icon(Icons.assignment_outlined,
-                            size: 40, color: AppTheme.slate400),
+                        const Icon(
+                          Icons.assignment_outlined,
+                          size: 40,
+                          color: AppTheme.slate400,
+                        ),
                         const SizedBox(height: 10),
                         Text(
                           'No bookings found under this filter',
@@ -342,7 +357,9 @@ class _ActivityViewState extends State<ActivityView> {
                               : 'Your live ride and food delivery history will appear here.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                              fontSize: 11, color: AppTheme.mutedText(context)),
+                            fontSize: 11,
+                            color: AppTheme.mutedText(context),
+                          ),
                         ),
                         if (!widget.isPartnerMode) ...[
                           const SizedBox(height: 16),
@@ -350,8 +367,9 @@ class _ActivityViewState extends State<ActivityView> {
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               ElevatedButton(
-                                onPressed: () => widget
-                                    .onBookNewService(ActiveServiceView.foods),
+                                onPressed: () => widget.onBookNewService(
+                                  ActiveServiceView.foods,
+                                ),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: AppTheme.foodGreen,
                                   foregroundColor: Colors.white,
@@ -360,8 +378,9 @@ class _ActivityViewState extends State<ActivityView> {
                               ),
                               const SizedBox(width: 10),
                               ElevatedButton(
-                                onPressed: () => widget
-                                    .onBookNewService(ActiveServiceView.pickdrop),
+                                onPressed: () => widget.onBookNewService(
+                                  ActiveServiceView.pickdrop,
+                                ),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: AppTheme.primaryBlue,
                                   foregroundColor: Colors.white,
@@ -385,8 +404,8 @@ class _ActivityViewState extends State<ActivityView> {
                       final isActive = _isBookingActive(b);
                       final loc = widget.currentLocation;
                       final inferredCity = _inferBookingCity(b, loc?.city);
-                      final originPin = b.pickupLat != null &&
-                              b.pickupLng != null
+                      final originPin =
+                          b.pickupLat != null && b.pickupLng != null
                           ? SriLankaLocation(
                               id: 'pickup-${b.id}',
                               name: b.pickupAddress,
@@ -409,7 +428,8 @@ class _ActivityViewState extends State<ActivityView> {
                             )
                           : null;
 
-                      final driverPos = b.driverOrRider?.lat != null &&
+                      final driverPos =
+                          b.driverOrRider?.lat != null &&
                               b.driverOrRider?.lng != null
                           ? LatLngCoord(
                               lat: b.driverOrRider!.lat!,
@@ -453,12 +473,15 @@ class _ActivityViewState extends State<ActivityView> {
                                       if (b.isReturnTrip)
                                         Container(
                                           padding: const EdgeInsets.symmetric(
-                                              horizontal: 7, vertical: 2),
+                                            horizontal: 7,
+                                            vertical: 2,
+                                          ),
                                           decoration: BoxDecoration(
                                             color: AppTheme.primaryBlue
                                                 .withValues(alpha: 0.14),
-                                            borderRadius:
-                                                BorderRadius.circular(8),
+                                            borderRadius: BorderRadius.circular(
+                                              8,
+                                            ),
                                           ),
                                           child: const Text(
                                             '⇄ Return Trip',
@@ -515,16 +538,21 @@ class _ActivityViewState extends State<ActivityView> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      const Icon(Icons.circle,
-                                          size: 10, color: AppTheme.deepSky),
+                                      const Icon(
+                                        Icons.circle,
+                                        size: 10,
+                                        color: AppTheme.deepSky,
+                                      ),
                                       const SizedBox(width: 8),
                                       Expanded(
                                         child: Text(
                                           b.pickupAddress,
                                           style: TextStyle(
-                                              fontSize: 11,
-                                              color: AppTheme.secondaryText(
-                                                  context)),
+                                            fontSize: 11,
+                                            color: AppTheme.secondaryText(
+                                              context,
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -534,16 +562,19 @@ class _ActivityViewState extends State<ActivityView> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      const Icon(Icons.location_on,
-                                          size: 12,
-                                          color: AppTheme.savingsOrange),
+                                      const Icon(
+                                        Icons.location_on,
+                                        size: 12,
+                                        color: AppTheme.savingsOrange,
+                                      ),
                                       const SizedBox(width: 8),
                                       Expanded(
                                         child: Text(
                                           b.destinationAddress,
                                           style: const TextStyle(
-                                              fontSize: 11,
-                                              color: AppTheme.slate700),
+                                            fontSize: 11,
+                                            color: AppTheme.slate700,
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -554,9 +585,11 @@ class _ActivityViewState extends State<ActivityView> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        const Icon(Icons.u_turn_left_rounded,
-                                            size: 13,
-                                            color: AppTheme.primaryBlue),
+                                        const Icon(
+                                          Icons.u_turn_left_rounded,
+                                          size: 13,
+                                          color: AppTheme.primaryBlue,
+                                        ),
                                         const SizedBox(width: 8),
                                         Expanded(
                                           child: Column(
@@ -569,7 +602,8 @@ class _ActivityViewState extends State<ActivityView> {
                                                   fontSize: 11,
                                                   fontWeight: FontWeight.w700,
                                                   color: AppTheme.primaryText(
-                                                      context),
+                                                    context,
+                                                  ),
                                                 ),
                                               ),
                                               Text(
@@ -577,11 +611,16 @@ class _ActivityViewState extends State<ActivityView> {
                                                 style: TextStyle(
                                                   fontSize: 10,
                                                   color: AppTheme.mutedText(
-                                                      context),
+                                                    context,
+                                                  ),
                                                 ),
                                               ),
                                               Text(
-                                                '${b.returnMode == 'scheduled_return' ? 'Scheduled Return' : 'Wait & Return'} · Active Leg: ${b.currentLeg.toUpperCase()}${b.waitSeconds > 0 ? " · Waited ${(b.waitSeconds ~/ 60)}m ${b.waitSeconds % 60}s (LKR ${formatLKR(b.waitFeeLKR)})" : b.status == 'Waiting for Return' && b.waitStartedAt != null ? " · Driver Waiting Timer Active (LKR ${b.perMinWaitLKR}/min)" : ""}',
+                                                '${b.returnMode == 'scheduled_return' ? 'Scheduled Return' : 'Wait & Return'} · Active Leg: ${b.currentLeg.toUpperCase()}${b.waitSeconds > 0
+                                                    ? " · Waited ${(b.waitSeconds ~/ 60)}m ${b.waitSeconds % 60}s (LKR ${formatLKR(b.waitFeeLKR)})"
+                                                    : b.status == 'Waiting for Return' && b.waitStartedAt != null
+                                                    ? " · Driver Waiting Timer Active (LKR ${b.perMinWaitLKR}/min)"
+                                                    : ""}',
                                                 style: const TextStyle(
                                                   fontSize: 10,
                                                   fontWeight: FontWeight.bold,
@@ -607,7 +646,8 @@ class _ActivityViewState extends State<ActivityView> {
                                   color: AppTheme.softSurface(context),
                                   borderRadius: BorderRadius.circular(12),
                                   border: Border.all(
-                                      color: AppTheme.subtleBorder(context)),
+                                    color: AppTheme.subtleBorder(context),
+                                  ),
                                 ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -624,16 +664,16 @@ class _ActivityViewState extends State<ActivityView> {
                                     Text(
                                       'Sender: ${b.parcelDetails!['senderName']} (${b.parcelDetails!['senderPhone']})',
                                       style: TextStyle(
-                                          fontSize: 10,
-                                          color: AppTheme.secondaryText(
-                                              context)),
+                                        fontSize: 10,
+                                        color: AppTheme.secondaryText(context),
+                                      ),
                                     ),
                                     Text(
                                       'Recipient: ${b.parcelDetails!['recipientName']} (${b.parcelDetails!['recipientPhone']})',
                                       style: TextStyle(
-                                          fontSize: 10,
-                                          color: AppTheme.secondaryText(
-                                              context)),
+                                        fontSize: 10,
+                                        color: AppTheme.secondaryText(context),
+                                      ),
                                     ),
                                     if (b.parcelDetails!['failureReason'] !=
                                         null)
@@ -665,8 +705,10 @@ class _ActivityViewState extends State<ActivityView> {
                                         TextButton.icon(
                                           onPressed: () =>
                                               _loadParcelOtps(b.id),
-                                          icon: const Icon(Icons.lock_outline,
-                                              size: 14),
+                                          icon: const Icon(
+                                            Icons.lock_outline,
+                                            size: 14,
+                                          ),
                                           label: const Text(
                                             'View Pickup & Delivery OTPs',
                                             style: TextStyle(fontSize: 11),
@@ -687,7 +729,8 @@ class _ActivityViewState extends State<ActivityView> {
                                   color: AppTheme.softSurface(context),
                                   borderRadius: BorderRadius.circular(12),
                                   border: Border.all(
-                                      color: AppTheme.subtleBorder(context)),
+                                    color: AppTheme.subtleBorder(context),
+                                  ),
                                 ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -701,39 +744,40 @@ class _ActivityViewState extends State<ActivityView> {
                                       ),
                                     ),
                                     const SizedBox(height: 4),
-                                    ...b.foodLineItems.map(
-                                      (line) {
-                                        final qty =
-                                            (line['quantity'] as num?)?.toInt() ??
-                                                1;
-                                        final name =
-                                            line['name'] as String? ?? 'Item';
-                                        final portion =
-                                            line['portion'] as String? ??
-                                                'Regular';
-                                        final addonNames =
-                                            (line['addonNames'] as List<dynamic>? ??
-                                                    [])
-                                                .map((e) => e.toString())
-                                                .toList();
-                                        final lineTotal =
-                                            (line['lineTotalLKR'] as num?)
-                                                    ?.toInt() ??
-                                                0;
-                                        return Padding(
-                                          padding:
-                                              const EdgeInsets.only(bottom: 2),
-                                          child: Text(
-                                            '${qty}x $name ($portion)${addonNames.isNotEmpty ? " + ${addonNames.join(", ")}" : ""} · LKR ${formatLKR(lineTotal)}',
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              color:
-                                                  AppTheme.primaryText(context),
+                                    ...b.foodLineItems.map((line) {
+                                      final qty =
+                                          (line['quantity'] as num?)?.toInt() ??
+                                          1;
+                                      final name =
+                                          line['name'] as String? ?? 'Item';
+                                      final portion =
+                                          line['portion'] as String? ??
+                                          'Regular';
+                                      final addonNames =
+                                          (line['addonNames']
+                                                      as List<dynamic>? ??
+                                                  [])
+                                              .map((e) => e.toString())
+                                              .toList();
+                                      final lineTotal =
+                                          (line['lineTotalLKR'] as num?)
+                                              ?.toInt() ??
+                                          0;
+                                      return Padding(
+                                        padding: const EdgeInsets.only(
+                                          bottom: 2,
+                                        ),
+                                        child: Text(
+                                          '${qty}x $name ($portion)${addonNames.isNotEmpty ? " + ${addonNames.join(", ")}" : ""} · LKR ${formatLKR(lineTotal)}',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: AppTheme.primaryText(
+                                              context,
                                             ),
                                           ),
-                                        );
-                                      },
-                                    ),
+                                        ),
+                                      );
+                                    }),
                                     if (b.estimatedPrepMins > 0) ...[
                                       const SizedBox(height: 2),
                                       Text(
@@ -757,7 +801,8 @@ class _ActivityViewState extends State<ActivityView> {
                                   origin: originPin,
                                   destination: destPin,
                                   vehicleType: parseVehicleTypeId(
-                                      b.vehicleType ?? 'tuktuk'),
+                                    b.vehicleType ?? 'tuktuk',
+                                  ),
                                   distanceKm: b.distanceKm,
                                   etaMins: b.etaMins,
                                   isFlexibleMode: b.bookingMode == 'flexible',
@@ -778,7 +823,9 @@ class _ActivityViewState extends State<ActivityView> {
                                 Container(
                                   margin: const EdgeInsets.only(bottom: 8),
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 10, vertical: 8),
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  ),
                                   decoration: BoxDecoration(
                                     color: b.status == 'Arrived'
                                         ? const Color(0xFFDCFCE7)
@@ -791,8 +838,8 @@ class _ActivityViewState extends State<ActivityView> {
                                         b.status == 'Arrived'
                                             ? Icons.where_to_vote
                                             : b.status == 'On the Way'
-                                                ? Icons.navigation
-                                                : Icons.directions_car,
+                                            ? Icons.navigation
+                                            : Icons.directions_car,
                                         size: 16,
                                         color: b.status == 'Arrived'
                                             ? const Color(0xFF15803D)
@@ -803,15 +850,15 @@ class _ActivityViewState extends State<ActivityView> {
                                         child: Text(
                                           b.serviceType == 'Food Delivery'
                                               ? (b.status == 'Arrived'
-                                                  ? 'Rider Arrived at Restaurant · Picking up your food'
-                                                  : b.status == 'On the Way'
-                                                      ? 'Food Picked Up · On the way to you (ETA ~${b.etaMins} min)'
-                                                      : 'Rider Assigned · Heading to restaurant (ETA ~${b.etaMins} min)')
+                                                    ? 'Rider Arrived at Restaurant · Picking up your food'
+                                                    : b.status == 'On the Way'
+                                                    ? 'Food Picked Up · On the way to you (ETA ~${b.etaMins} min)'
+                                                    : 'Rider Assigned · Heading to restaurant (ETA ~${b.etaMins} min)')
                                               : (b.status == 'Arrived'
-                                                  ? 'Driver Arrived at Pickup! Please meet your driver.'
-                                                  : b.status == 'On the Way'
-                                                      ? 'Trip In Progress · Heading to destination (ETA ~${b.etaMins} min)'
-                                                      : 'Driver Assigned · Heading to pickup (ETA ~${b.etaMins} min)'),
+                                                    ? 'Driver Arrived at Pickup! Please meet your driver.'
+                                                    : b.status == 'On the Way'
+                                                    ? 'Trip In Progress · Heading to destination (ETA ~${b.etaMins} min)'
+                                                    : 'Driver Assigned · Heading to pickup (ETA ~${b.etaMins} min)'),
                                           style: TextStyle(
                                             fontSize: 11,
                                             fontWeight: FontWeight.w800,
@@ -828,15 +875,18 @@ class _ActivityViewState extends State<ActivityView> {
                                   padding: const EdgeInsets.all(10),
                                   decoration: BoxDecoration(
                                     color: AppTheme.isDark(context)
-                                        ? AppTheme.brandTeal
-                                            .withValues(alpha: 0.18)
+                                        ? AppTheme.brandTeal.withValues(
+                                            alpha: 0.18,
+                                          )
                                         : AppTheme.brandSoftMint,
                                     borderRadius: BorderRadius.circular(12),
                                     border: Border.all(
-                                        color: AppTheme.isDark(context)
-                                            ? AppTheme.brandTeal
-                                                .withValues(alpha: 0.35)
-                                            : const Color(0xFFAEE2E6)),
+                                      color: AppTheme.isDark(context)
+                                          ? AppTheme.brandTeal.withValues(
+                                              alpha: 0.35,
+                                            )
+                                          : const Color(0xFFAEE2E6),
+                                    ),
                                   ),
                                   child: Row(
                                     mainAxisAlignment:
@@ -850,25 +900,31 @@ class _ActivityViewState extends State<ActivityView> {
                                             Text(
                                               '${b.driverOrRider!.name} (${b.driverOrRider!.rating} ★)',
                                               style: TextStyle(
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: AppTheme.primaryText(
-                                                      context)),
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.bold,
+                                                color: AppTheme.primaryText(
+                                                  context,
+                                                ),
+                                              ),
                                             ),
                                             Text(
                                               '${b.driverOrRider!.vehicleName} · ${b.driverOrRider!.plateNumber}',
                                               style: TextStyle(
-                                                  fontSize: 10,
-                                                  color: AppTheme.secondaryText(
-                                                      context)),
+                                                fontSize: 10,
+                                                color: AppTheme.secondaryText(
+                                                  context,
+                                                ),
+                                              ),
                                             ),
                                           ],
                                         ),
                                       ),
                                       IconButton(
-                                        icon: const Icon(Icons.phone,
-                                            size: 18,
-                                            color: AppTheme.primaryBlue),
+                                        icon: const Icon(
+                                          Icons.phone,
+                                          size: 18,
+                                          color: AppTheme.primaryBlue,
+                                        ),
                                         onPressed: () {
                                           setState(() {
                                             _contactToast =
@@ -903,12 +959,12 @@ class _ActivityViewState extends State<ActivityView> {
                                                     b.status == 'Confirmed'
                                                 ? 'Waiting for restaurant to accept order...'
                                                 : b.searchRadiusKm != null &&
-                                                        b.searchRadiusKm! > 0
-                                                    ? 'Searching eligible drivers within ${b.searchRadiusKm!.toStringAsFixed(0)} km via WebSocket...'
-                                                    : b.serviceType ==
-                                                            'Food Delivery'
-                                                        ? 'Restaurant ${b.status.toLowerCase()} · Matching nearby delivery rider...'
-                                                        : 'Dispatching via WebSocket to nearby eligible drivers...'),
+                                                      b.searchRadiusKm! > 0
+                                                ? 'Searching eligible drivers within ${b.searchRadiusKm!.toStringAsFixed(0)} km via WebSocket...'
+                                                : b.serviceType ==
+                                                      'Food Delivery'
+                                                ? 'Restaurant ${b.status.toLowerCase()} · Matching nearby delivery rider...'
+                                                : 'Dispatching via WebSocket to nearby eligible drivers...'),
                                         style: TextStyle(
                                           fontSize: 11,
                                           fontWeight: FontWeight.bold,
@@ -923,20 +979,24 @@ class _ActivityViewState extends State<ActivityView> {
                                         ElevatedButton.icon(
                                           onPressed: () =>
                                               widget.onRetryDispatch!(b.id),
-                                          icon: const Icon(Icons.refresh,
-                                              size: 14),
+                                          icon: const Icon(
+                                            Icons.refresh,
+                                            size: 14,
+                                          ),
                                           label: const Text(
                                             'Retry Driver Search',
                                             style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.bold),
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
+                                            ),
                                           ),
                                           style: ElevatedButton.styleFrom(
                                             backgroundColor:
                                                 AppTheme.primaryBlue,
                                             foregroundColor: Colors.white,
                                             padding: const EdgeInsets.symmetric(
-                                                vertical: 8),
+                                              vertical: 8,
+                                            ),
                                           ),
                                         ),
                                       ],
@@ -958,7 +1018,8 @@ class _ActivityViewState extends State<ActivityView> {
                                           width: 14,
                                           height: 14,
                                           child: CircularProgressIndicator(
-                                              strokeWidth: 2),
+                                            strokeWidth: 2,
+                                          ),
                                         )
                                       : const Icon(
                                           Icons.copy_rounded,
@@ -974,9 +1035,11 @@ class _ActivityViewState extends State<ActivityView> {
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: AppTheme.primaryBlue,
                                     side: const BorderSide(
-                                        color: AppTheme.primaryBlue),
+                                      color: AppTheme.primaryBlue,
+                                    ),
                                     padding: const EdgeInsets.symmetric(
-                                        vertical: 10),
+                                      vertical: 10,
+                                    ),
                                     shape: RoundedRectangleBorder(
                                       borderRadius: BorderRadius.circular(12),
                                     ),
@@ -999,13 +1062,16 @@ class _ActivityViewState extends State<ActivityView> {
                                     foregroundColor: Colors.red,
                                     side: const BorderSide(color: Colors.red),
                                     padding: const EdgeInsets.symmetric(
-                                        vertical: 10),
+                                      vertical: 10,
+                                    ),
                                     shape: RoundedRectangleBorder(
                                       borderRadius: BorderRadius.circular(12),
                                     ),
                                   ),
-                                  child: const Text('Cancel & Refund',
-                                      style: TextStyle(fontSize: 11)),
+                                  child: const Text(
+                                    'Cancel & Refund',
+                                    style: TextStyle(fontSize: 11),
+                                  ),
                                 ),
                               ],
                             ],
@@ -1022,17 +1088,19 @@ class _ActivityViewState extends State<ActivityView> {
                                   mainAxisAlignment:
                                       MainAxisAlignment.spaceBetween,
                                   children: [
-                                    const Text('Rate Food & Kitchen:',
-                                        style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold)),
+                                    const Text(
+                                      'Rate Food & Kitchen:',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
                                     Row(
-                                      children:
-                                          List.generate(5, (starIdx) {
+                                      children: List.generate(5, (starIdx) {
                                         final stars = starIdx + 1;
                                         final picked =
                                             _selectedRestaurantRatings[b.id] ??
-                                                0;
+                                            0;
                                         return InkWell(
                                           onTap: () => setState(() {
                                             _selectedRestaurantRatings[b.id] =
@@ -1040,7 +1108,8 @@ class _ActivityViewState extends State<ActivityView> {
                                           }),
                                           child: Padding(
                                             padding: const EdgeInsets.symmetric(
-                                                horizontal: 3),
+                                              horizontal: 3,
+                                            ),
                                             child: Icon(
                                               stars <= picked
                                                   ? Icons.star
@@ -1061,12 +1130,14 @@ class _ActivityViewState extends State<ActivityView> {
                                     MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
-                                      b.serviceType == 'Food Delivery'
-                                          ? 'Rate Delivery Rider:'
-                                          : 'Rate Trip:',
-                                      style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold)),
+                                    b.serviceType == 'Food Delivery'
+                                        ? 'Rate Delivery Rider:'
+                                        : 'Rate Trip:',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
                                   Row(
                                     children: List.generate(5, (starIdx) {
                                       final stars = starIdx + 1;
@@ -1080,9 +1151,9 @@ class _ActivityViewState extends State<ActivityView> {
                                               b.id,
                                               stars,
                                               restaurantRating:
-                                                  _selectedRestaurantRatings[
-                                                          b.id] ??
-                                                      stars,
+                                                  _selectedRestaurantRatings[b
+                                                      .id] ??
+                                                  stars,
                                             );
                                           } else {
                                             widget.onRateBooking?.call(
@@ -1093,10 +1164,13 @@ class _ActivityViewState extends State<ActivityView> {
                                         },
                                         child: const Padding(
                                           padding: EdgeInsets.symmetric(
-                                              horizontal: 3),
-                                          child: Icon(Icons.star_border,
-                                              size: 20,
-                                              color: AppTheme.foodYellow),
+                                            horizontal: 3,
+                                          ),
+                                          child: Icon(
+                                            Icons.star_border,
+                                            size: 20,
+                                            color: AppTheme.foodYellow,
+                                          ),
                                         ),
                                       );
                                     }),
@@ -1127,8 +1201,10 @@ class _ActivityViewState extends State<ActivityView> {
                               const SizedBox(height: 10),
                               OutlinedButton.icon(
                                 onPressed: () => _handleOrderAgainPressed(b),
-                                icon: const Icon(Icons.local_shipping_outlined,
-                                    size: 15),
+                                icon: const Icon(
+                                  Icons.local_shipping_outlined,
+                                  size: 15,
+                                ),
                                 label: const Text('Rebook Parcel'),
                               ),
                             ],
@@ -1155,7 +1231,9 @@ class _ActivityViewState extends State<ActivityView> {
                                 if (widget.isPartnerMode)
                                   Container(
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 8, vertical: 3),
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
                                     decoration: BoxDecoration(
                                       color: AppTheme.chipSurface(context),
                                       borderRadius: BorderRadius.circular(8),
@@ -1172,7 +1250,9 @@ class _ActivityViewState extends State<ActivityView> {
                                 else
                                   Container(
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 8, vertical: 3),
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
                                     decoration: BoxDecoration(
                                       color: const Color(0xFFFFF7ED),
                                       borderRadius: BorderRadius.circular(8),
@@ -1309,7 +1389,8 @@ class _ActivityViewState extends State<ActivityView> {
         : null;
     final canPlace = preview['canPlaceOrder'] == true && estimate != null;
     final addrCtrl = TextEditingController(
-      text: preview['deliveryAddress'] as String? ?? original.destinationAddress,
+      text:
+          preview['deliveryAddress'] as String? ?? original.destinationAddress,
     );
     bool submitting = false;
 
@@ -1401,11 +1482,12 @@ class _ActivityViewState extends State<ActivityView> {
                         final created = await api.placeFoodOrder(
                           restaurantId: rest['id'] as String,
                           deliveryAddress: addrCtrl.text.trim(),
-                          deliveryLat:
-                              (preview['deliveryLat'] as num?)?.toDouble(),
-                          deliveryLng:
-                              (preview['deliveryLng'] as num?)?.toDouble(),
-                          paymentMethod: preview['paymentMethod'] as String? ??
+                          deliveryLat: (preview['deliveryLat'] as num?)
+                              ?.toDouble(),
+                          deliveryLng: (preview['deliveryLng'] as num?)
+                              ?.toDouble(),
+                          paymentMethod:
+                              preview['paymentMethod'] as String? ??
                               original.paymentMethod,
                           idempotencyKey:
                               'reorder-${original.id}-${DateTime.now().microsecondsSinceEpoch}',
@@ -1430,25 +1512,28 @@ class _ActivityViewState extends State<ActivityView> {
                                     availableAddons: const [],
                                   ),
                                   restaurantId: rest['id'] as String,
-                                  restaurantName:
-                                      rest['name'] as String? ?? '',
-                                  quantity:
-                                      ((it['quantity'] as num?) ?? 1).toInt(),
+                                  restaurantName: rest['name'] as String? ?? '',
+                                  quantity: ((it['quantity'] as num?) ?? 1)
+                                      .toInt(),
                                   portion:
                                       it['portion'] as String? ?? 'Regular',
-                                  spiceLevel: it['spiceLevel'] as String? ??
+                                  spiceLevel:
+                                      it['spiceLevel'] as String? ??
                                       'Medium Spicy',
-                                  selectedAddons: (it['addons'] as List<dynamic>? ??
-                                          [])
-                                      .map(
-                                        (a) => FoodCustomizationOption.fromJson(
-                                          Map<String, dynamic>.from(a as Map),
-                                        ),
-                                      )
-                                      .toList(),
+                                  selectedAddons:
+                                      (it['addons'] as List<dynamic>? ?? [])
+                                          .map(
+                                            (a) =>
+                                                FoodCustomizationOption.fromJson(
+                                                  Map<String, dynamic>.from(
+                                                    a as Map,
+                                                  ),
+                                                ),
+                                          )
+                                          .toList(),
                                   specialInstructions:
                                       it['specialInstructions'] as String? ??
-                                          '',
+                                      '',
                                   unitTotalLKR:
                                       ((it['currentUnitPriceLKR'] as num?) ?? 0)
                                           .toInt(),
@@ -1474,8 +1559,10 @@ class _ActivityViewState extends State<ActivityView> {
                         }
                         if (mounted) {
                           setState(
-                            () => _contactToast =
-                                e.toString().replaceFirst('Exception: ', ''),
+                            () => _contactToast = e.toString().replaceFirst(
+                              'Exception: ',
+                              '',
+                            ),
                           );
                         }
                       }
@@ -1494,8 +1581,9 @@ class _ActivityViewState extends State<ActivityView> {
     Map<String, dynamic> preview,
     ApiClient api,
   ) async {
-    final tpl =
-        Map<String, dynamic>.from(preview['parcelTemplate'] as Map? ?? {});
+    final tpl = Map<String, dynamic>.from(
+      preview['parcelTemplate'] as Map? ?? {},
+    );
     final est = preview['estimate'] is Map
         ? Map<String, dynamic>.from(preview['estimate'] as Map)
         : null;
@@ -1538,7 +1626,9 @@ class _ActivityViewState extends State<ActivityView> {
                 Text(
                   '${tpl['parcelCount']}x · ${tpl['weightKg']} kg',
                   style: const TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.bold),
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
                 const SizedBox(height: 4),
                 Text(
@@ -1600,10 +1690,11 @@ class _ActivityViewState extends State<ActivityView> {
                               tpl['destinationAddress'] as String,
                           destLat: (tpl['destLat'] as num).toDouble(),
                           destLng: (tpl['destLng'] as num).toDouble(),
-                          parcelCount:
-                              ((tpl['parcelCount'] as num?) ?? 1).toInt(),
+                          parcelCount: ((tpl['parcelCount'] as num?) ?? 1)
+                              .toInt(),
                           weightKg: (tpl['weightKg'] as num).toDouble(),
-                          paymentMethod: tpl['paymentMethod'] as String? ??
+                          paymentMethod:
+                              tpl['paymentMethod'] as String? ??
                               original.paymentMethod,
                           idempotencyKey:
                               'rebook-${original.id}-${DateTime.now().microsecondsSinceEpoch}',
@@ -1629,8 +1720,10 @@ class _ActivityViewState extends State<ActivityView> {
                         }
                         if (mounted) {
                           setState(
-                            () => _contactToast =
-                                e.toString().replaceFirst('Exception: ', ''),
+                            () => _contactToast = e.toString().replaceFirst(
+                              'Exception: ',
+                              '',
+                            ),
                           );
                         }
                       }
@@ -1680,7 +1773,7 @@ class _ActivityViewState extends State<ActivityView> {
       'Preparing',
       'Assigned',
       'On the Way',
-      'Done'
+      'Done',
     ];
 
     return Row(

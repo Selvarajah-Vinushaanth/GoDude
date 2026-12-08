@@ -3915,6 +3915,7 @@ void main() {
   );
 
   _registerDriverFullScreenAndDropOffTests();
+  _registerDriverOnlineOfflineSpeedTests();
 }
 
 class _DiscoveryFakeApiClient extends _FakeApiClient {
@@ -4196,6 +4197,232 @@ class _DropOffRaceFakeApiClient extends _FakeApiClient {
     }
     return const [];
   }
+}
+
+
+class _CountingLocationService extends _FakeLocationService {
+  int detailedCalls = 0;
+  int fastCalls = 0;
+
+  _CountingLocationService({required super.initialResult});
+
+  @override
+  Future<GpsFixResult> getCurrentFixDetailed() async {
+    detailedCalls++;
+    return initialResult;
+  }
+
+  @override
+  Future<GpsFixResult> getFastFix({
+    Duration maxCachedAge = const Duration(minutes: 3),
+    Duration maxLastKnownAge = const Duration(minutes: 10),
+  }) async {
+    fastCalls++;
+    return initialResult;
+  }
+}
+
+class _AvailabilityRecordingApiClient extends _UberDriverFakeApiClient {
+  final List<({bool isOnline, double? lat, double? lng})> calls = [];
+  Completer<void>? gate;
+  Object? failWith;
+
+  @override
+  Future<void> setDriverAvailability({
+    required bool isOnline,
+    double? lat,
+    double? lng,
+    double? accuracyM,
+  }) async {
+    calls.add((isOnline: isOnline, lat: lat, lng: lng));
+    if (gate != null) await gate!.future;
+    if (failWith != null) throw failWith!;
+  }
+}
+
+CustomerProfile _driverToggleProfile() => CustomerProfile(
+  id: 'usr-drv-toggle',
+  accountId: 'GD-DRV-78',
+  fullName: 'Nuwan Silva',
+  phone: '+94771112233',
+  email: 'nuwan@godude.lk',
+  role: 'driver',
+  memberSince: 'Nov 2026',
+  monthsActive: 1,
+  rating: 4.92,
+  selectedLocationId: 'loc-kollupitiya',
+  savedAddresses: const [],
+  bankAccounts: const [],
+  driverProfile: DriverProfileInfo(
+    id: 'drv-toggle-1',
+    vehicleType: VehicleTypeId.bike,
+    vehicleName: 'Honda Dio',
+    plateNumber: 'WP BGH-1234',
+    licenseNumber: 'B-8877665',
+    isOnline: false,
+    isAvailable: false,
+    isVerified: true,
+    vehicleApproved: true,
+    rating: 4.92,
+    totalTrips: 15,
+  ),
+);
+
+Future<void> _pumpDriverToggleView(
+  WidgetTester tester, {
+  required _AvailabilityRecordingApiClient api,
+  required _CountingLocationService loc,
+}) async {
+  tester.view.physicalSize = const Size(412, 900);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(() {
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: AppTheme.lightTheme,
+      home: Scaffold(
+        body: DriverModeView(
+          apiClient: api,
+          socketService: SocketService(),
+          locationService: loc,
+          profile: _driverToggleProfile(),
+          locations: _testLocations,
+          showTopNavBar: false,
+          onProfileUpdated: () {},
+          onBackHome: () {},
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+_CountingLocationService _toggleLocationService() => _CountingLocationService(
+  initialResult: const GpsFixResult(
+    fix: GpsFix(lat: 6.9147, lng: 79.8501, accuracyM: 12),
+    status: GpsFixStatus.ok,
+  ),
+);
+
+void _registerDriverOnlineOfflineSpeedTests() {
+  testWidgets(
+    'Driver goes online instantly (before the server answers) and keeps the same map instance',
+    (WidgetTester tester) async {
+      final api = _AvailabilityRecordingApiClient()..gate = Completer<void>();
+      final loc = _toggleLocationService();
+      addTearDown(loc.disposeFake);
+      await _pumpDriverToggleView(tester, api: api, loc: loc);
+
+      final mapStateOffline = tester.state(find.byType(LiveRouteMap));
+      expect(find.text("You're offline"), findsOneWidget);
+
+      await tester.tap(find.text('Go Online'));
+      // Server call is still pending: the UI must already be online.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(api.calls.single.isOnline, isTrue);
+      expect(api.calls.single.lat, 6.9147);
+      expect(find.text("You're online"), findsOneWidget);
+      expect(find.text('TODAY'), findsOneWidget);
+
+      // Only a quick fix lookup was needed; the Online switch used no slow lookup.
+      expect(loc.fastCalls, 1);
+
+      // The very same map State object moved into the full-screen layout.
+      expect(identical(tester.state(find.byType(LiveRouteMap)), mapStateOffline),
+          isTrue);
+
+      api.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text("You're online"), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Driver goes offline instantly with no GPS lookup, no coordinates, and the map is reused',
+    (WidgetTester tester) async {
+      final api = _AvailabilityRecordingApiClient();
+      final loc = _toggleLocationService();
+      addTearDown(loc.disposeFake);
+      await _pumpDriverToggleView(tester, api: api, loc: loc);
+
+      await tester.tap(find.text('Go Online'));
+      await tester.pumpAndSettle();
+      expect(find.text("You're online"), findsOneWidget);
+      final mapStateOnline = tester.state(find.byType(LiveRouteMap));
+
+      loc.detailedCalls = 0;
+      loc.fastCalls = 0;
+      api.calls.clear();
+      api.gate = Completer<void>();
+
+      await tester.tap(find.byIcon(Icons.home_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Go Offline'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      // UI is offline while the server request is still in flight.
+      expect(find.text('Go Online'), findsOneWidget);
+      expect(api.calls.single.isOnline, isFalse);
+      expect(api.calls.single.lat, isNull);
+      expect(api.calls.single.lng, isNull);
+      expect(loc.detailedCalls, 0);
+      expect(loc.fastCalls, 0);
+      expect(identical(tester.state(find.byType(LiveRouteMap)), mapStateOnline),
+          isTrue);
+
+      api.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Go Online'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Rejected Go Online rolls back to offline with the server message',
+    (WidgetTester tester) async {
+      final api = _AvailabilityRecordingApiClient()
+        ..failWith = Exception('Rest offline for 2 hr before going back online.');
+      final loc = _toggleLocationService();
+      addTearDown(loc.disposeFake);
+      await _pumpDriverToggleView(tester, api: api, loc: loc);
+
+      await tester.tap(find.text('Go Online'));
+      await tester.pumpAndSettle();
+
+      expect(find.text("You're online"), findsNothing);
+      expect(find.text('Go Online'), findsOneWidget);
+      expect(find.textContaining('Rest offline for 2 hr'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Go Online is blocked with a clear message when GPS is unavailable',
+    (WidgetTester tester) async {
+      final api = _AvailabilityRecordingApiClient();
+      final loc = _CountingLocationService(
+        initialResult: const GpsFixResult(
+          status: GpsFixStatus.serviceDisabled,
+          errorMessage: 'Location services are turned off. Please turn on GPS to continue.',
+        ),
+      );
+      addTearDown(loc.disposeFake);
+      await _pumpDriverToggleView(tester, api: api, loc: loc);
+
+      await tester.tap(find.text('Go Online'));
+      await tester.pumpAndSettle();
+
+      expect(api.calls, isEmpty);
+      expect(find.text("You're online"), findsNothing);
+      expect(find.textContaining('turn on GPS'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 void _registerDriverFullScreenAndDropOffTests() {

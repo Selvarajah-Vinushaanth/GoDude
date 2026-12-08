@@ -11,6 +11,7 @@ import { adminRouter } from './routes/admin.routes.js';
 import { bootstrapRouter } from './routes/bootstrap.routes.js';
 import { driverRouter } from './routes/driver.routes.js';
 import { foodsRouter } from './routes/foods.routes.js';
+import { mediaRouter } from './routes/media.routes.js';
 import { merchantRouter } from './routes/merchant.routes.js';
 import { offersRouter } from './routes/offers.routes.js';
 import { parcelRouter } from './routes/parcel.routes.js';
@@ -77,6 +78,7 @@ export function createApp() {
   });
 
   app.use('/api/auth', authLimiter, authRouter);
+  app.use('/api', mediaRouter); // has its own limiter; must precede the generic apiLimiter
   app.use('/api', apiLimiter);
   app.use('/api/driver', driverRouter);
   app.use('/api/merchant', merchantRouter);

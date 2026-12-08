@@ -9,6 +9,7 @@ import {
   getSocketIo,
 } from '../services/dispatch.service.js';
 import { mapRestaurantForApi, RestaurantRow } from '../services/food.service.js';
+import { resolveImageUrl } from '../services/media.service.js';
 import {
   assertValidGpsCoordinates,
   geocodeSriLankaAddress,
@@ -307,6 +308,9 @@ merchantRouter.patch('/restaurant', async (req: AuthenticatedRequest, res) => {
            contact_phone = COALESCE($9, contact_phone),
            logo_url = COALESCE($10, logo_url),
            cover_url = COALESCE($11, cover_url),
+           -- an explicitly supplied URL replaces any registered GCS image
+           logo_object_path = CASE WHEN COALESCE($10::text, '') <> '' THEN NULL ELSE logo_object_path END,
+           cover_object_path = CASE WHEN COALESCE($11::text, '') <> '' THEN NULL ELSE cover_object_path END,
            featured_promo = COALESCE($12, featured_promo),
            tagline = COALESCE($13, tagline),
            address = COALESCE($14, address),
@@ -419,7 +423,7 @@ merchantRouter.get('/menu', async (req: AuthenticatedRequest, res) => {
       prepTimeMins: Number(f.prep_time_mins),
       calories: Number(f.calories),
       illustrationType: f.illustration_type,
-      imageUrl: f.image_url ?? '',
+      imageUrl: resolveImageUrl(f.image_object_path, f.image_url),
       minAddons: Number(f.min_addons ?? 0),
       maxAddons: Number(f.max_addons ?? 10),
       isAvailable: Boolean(f.is_available),
@@ -507,7 +511,7 @@ merchantRouter.post('/menu', async (req: AuthenticatedRequest, res) => {
         prepTimeMins: Number(f.prep_time_mins),
         calories: Number(f.calories),
         illustrationType: f.illustration_type,
-        imageUrl: f.image_url ?? '',
+        imageUrl: resolveImageUrl(f.image_object_path, f.image_url),
         minAddons: Number(f.min_addons ?? 0),
         maxAddons: Number(f.max_addons ?? 10),
         isAvailable: Boolean(f.is_available),
@@ -553,6 +557,7 @@ merchantRouter.patch('/menu/:itemId', async (req: AuthenticatedRequest, res) => 
            prep_time_mins = COALESCE($12, fi.prep_time_mins),
            is_available = COALESCE($13, fi.is_available),
            image_url = COALESCE($14, fi.image_url),
+           image_object_path = CASE WHEN COALESCE($14::text, '') <> '' THEN NULL ELSE fi.image_object_path END,
            min_addons = COALESCE($15, fi.min_addons),
            max_addons = COALESCE($16, fi.max_addons),
            updated_at = NOW()
@@ -603,7 +608,7 @@ merchantRouter.patch('/menu/:itemId', async (req: AuthenticatedRequest, res) => 
         prepTimeMins: Number(f.prep_time_mins),
         calories: Number(f.calories),
         illustrationType: f.illustration_type,
-        imageUrl: f.image_url ?? '',
+        imageUrl: resolveImageUrl(f.image_object_path, f.image_url),
         minAddons: Number(f.min_addons ?? 0),
         maxAddons: Number(f.max_addons ?? 10),
         isAvailable: Boolean(f.is_available),

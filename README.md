@@ -12,7 +12,7 @@
 - **Ride-Hailing & Courier (`Pick & Drop`):**
   - **Point-to-Point Rides & Parcels:** Bike, Three-Wheeler (Tuk-Tuk), and AC Sedan Car tiers with server-authoritative LKR fares.
   - **Flexible GPS-Metered Rides:** Open-destination metered trips with real-time GPS distance tracking and live running fare over WebSockets.
-  - **Interactive OpenStreetMap (`flutter_map`) + OSRM:** Live pickup/dropoff pins, road polylines, ETA calculation, and nearby online drivers.
+  - **Interactive Google Maps (`google_maps_flutter`) with a custom GO dUDe map style:** Live pickup/dropoff pins, road polylines, ETA calculation, and nearby online drivers.
 - **Partner App — Driver Console:**
   - Register vehicle (`bike`, `tuktuk`, `car`), toggle Online/Offline, stream live GPS coordinates (`geolocator` → Socket.IO → Redis & PostGIS), accept ride dispatches, arrive, start metered trips, and complete rides.
 - **Partner App — Restaurant Console:**
@@ -30,7 +30,7 @@
 
 | Layer | Technology |
 | :--- | :--- |
-| **Mobile Apps** | Flutter (`godude_app` — `customer` & `partner` flavors), `flutter_map`, `geolocator`, `socket_io_client`, `http`, `shared_preferences` |
+| **Mobile Apps** | Flutter (`godude_app` — `customer` & `partner` flavors), `google_maps_flutter`, `geolocator`, `socket_io_client`, `http`, `shared_preferences` |
 | **Backend API & Realtime** | Node.js 22, TypeScript, Express, Socket.IO (`@socket.io/redis-adapter`), Zod, JWT |
 | **Database** | PostgreSQL 16 + PostGIS 3.4 (`GEOGRAPHY(Point, 4326)` + `GIST` spatial indexes) |
 | **Spatial Cache & Pub/Sub** | Redis 7 (`GEOADD` / Socket.IO adapter) |
@@ -57,7 +57,7 @@ GoDude-app/
 │   │   ├── db/migrations/      # PostgreSQL + PostGIS schema, Sri Lanka catalog seed & merchant ownership
 │   │   ├── middleware/         # JWT auth middleware
 │   │   ├── routes/             # Auth, Bootstrap, Profile, Rides, Driver, Merchant, Foods, Savings, Offers, PayHere
-│   │   ├── services/           # Geo/OSRM/GPS filter, Pricing, Dispatch, Savings, Auth
+│   │   ├── services/           # Geo/Google Maps routing/GPS filter, Pricing, Dispatch, Savings, Auth
 │   │   └── websocket/          # Socket.IO real-time location & dispatch server
 │   ├── tests/                  # Unit & full E2E integration tests (PostGIS + Redis + Socket.IO)
 │   └── Dockerfile
@@ -90,7 +90,7 @@ NODE_ENV=development
 DATABASE_URL=postgres://godude:godude_dev_password@127.0.0.1:5433/godude
 REDIS_URL=redis://127.0.0.1:6379
 OTP_MODE=log
-OSRM_BASE_URL=https://router.project-osrm.org
+GOOGLE_MAPS_API_KEY=your_google_maps_platform_api_key
 CORS_ORIGINS=*
 ```
 

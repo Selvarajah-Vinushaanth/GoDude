@@ -21,6 +21,7 @@ class BootstrapPayload {
   final List<VehicleOption> vehicles;
   final List<Restaurant> restaurants;
   final List<FoodItem> foodItems;
+  final List<FoodCategory> foodCategories;
   final List<CharityOrganization> charities;
   final List<PromotionalOffer> offers;
   final List<BusinessMembershipPlan> membershipPlans;
@@ -33,6 +34,7 @@ class BootstrapPayload {
     required this.vehicles,
     required this.restaurants,
     required this.foodItems,
+    this.foodCategories = const [],
     required this.charities,
     required this.offers,
     required this.membershipPlans,
@@ -420,6 +422,9 @@ class ApiClient {
           .toList(),
       foodItems: (res['foodItems'] as List<dynamic>)
           .map((e) => FoodItem.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      foodCategories: (res['foodCategories'] as List<dynamic>? ?? const [])
+          .map((e) => FoodCategory.fromJson(e as Map<String, dynamic>))
           .toList(),
       charities: (res['charities'] as List<dynamic>)
           .map((e) => CharityOrganization.fromJson(e as Map<String, dynamic>))

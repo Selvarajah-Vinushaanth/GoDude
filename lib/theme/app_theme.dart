@@ -37,8 +37,8 @@ class ThemeController extends ChangeNotifier {
         next == ThemeMode.dark
             ? 'dark'
             : next == ThemeMode.system
-                ? 'system'
-                : 'light',
+            ? 'system'
+            : 'light',
       );
     } catch (_) {}
   }
@@ -64,8 +64,8 @@ class AppTheme {
   static const Color primaryBlue = brandTeal;
 
   // Service Accent Colors
-  static const Color foodGreen = Color(0xFF16A34A);
-  static const Color foodGreenLight = Color(0xFF22C55E);
+  static const Color foodGreen = brandTeal;
+  static const Color foodGreenLight = Color(0xFF33B5BC);
   static const Color foodYellow = brandSunshine;
 
   static const Color rideBlue = brandTeal;
@@ -141,21 +141,13 @@ class AppTheme {
       return const LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [
-          Color(0xFF021619),
-          Color(0xFF052B30),
-          Color(0xFF031E22),
-        ],
+        colors: [Color(0xFF021619), Color(0xFF052B30), Color(0xFF031E22)],
       );
     }
     return const LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: [
-        Color(0xFFF3FBFB),
-        brandSoftMint,
-        Color(0xFFF6FDFD),
-      ],
+      colors: [Color(0xFFF3FBFB), brandSoftMint, Color(0xFFF6FDFD)],
     );
   }
 
@@ -189,9 +181,7 @@ class AppTheme {
       dialogTheme: DialogThemeData(
         backgroundColor: Colors.white,
         elevation: 16,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       ),
       bottomSheetTheme: const BottomSheetThemeData(
         backgroundColor: Colors.white,
@@ -239,9 +229,7 @@ class AppTheme {
           fontWeight: FontWeight.w800,
         ),
         side: const BorderSide(color: slate300),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       listTileTheme: const ListTileThemeData(
         textColor: brandDeepTeal,
@@ -250,11 +238,19 @@ class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: Colors.white.withValues(alpha: 0.94),
-        labelStyle: const TextStyle(color: slate600, fontWeight: FontWeight.w600),
-        floatingLabelStyle: const TextStyle(color: brandTeal, fontWeight: FontWeight.w700),
+        labelStyle: const TextStyle(
+          color: slate600,
+          fontWeight: FontWeight.w600,
+        ),
+        floatingLabelStyle: const TextStyle(
+          color: brandTeal,
+          fontWeight: FontWeight.w700,
+        ),
         hintStyle: const TextStyle(color: slate400),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 13,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: slate200),
@@ -268,10 +264,7 @@ class AppTheme {
           borderSide: const BorderSide(color: brandTeal, width: 1.6),
         ),
       ),
-      dividerTheme: const DividerThemeData(
-        color: slate200,
-        thickness: 1,
-      ),
+      dividerTheme: const DividerThemeData(color: slate200, thickness: 1),
     );
   }
 
@@ -305,9 +298,7 @@ class AppTheme {
       dialogTheme: DialogThemeData(
         backgroundColor: navySurface,
         elevation: 16,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       ),
       bottomSheetTheme: const BottomSheetThemeData(
         backgroundColor: navySurface,
@@ -355,9 +346,7 @@ class AppTheme {
           fontWeight: FontWeight.w800,
         ),
         side: BorderSide(color: Colors.white.withValues(alpha: 0.24)),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       listTileTheme: const ListTileThemeData(
         textColor: Colors.white,
@@ -366,11 +355,19 @@ class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: brandDeepTeal.withValues(alpha: 0.80),
-        labelStyle: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w600),
-        floatingLabelStyle: const TextStyle(color: skyBlue, fontWeight: FontWeight.w700),
+        labelStyle: const TextStyle(
+          color: Colors.white70,
+          fontWeight: FontWeight.w600,
+        ),
+        floatingLabelStyle: const TextStyle(
+          color: skyBlue,
+          fontWeight: FontWeight.w700,
+        ),
         hintStyle: const TextStyle(color: Colors.white54),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 13,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.16)),

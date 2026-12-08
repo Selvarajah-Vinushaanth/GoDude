@@ -3,7 +3,7 @@ import http from 'node:http';
 import net from 'node:net';
 import { env } from './config/env.js';
 
-// Ensure IPv4-first outbound connections inside Docker bridge networks (OSRM, Nominatim, Google OAuth)
+// Ensure IPv4-first outbound connections inside Docker bridge networks (Google Maps APIs, Google OAuth)
 dns.setDefaultResultOrder('ipv4first');
 net.setDefaultAutoSelectFamily(false);
 import { closeRedis, initRedis } from './config/redis.js';

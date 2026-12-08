@@ -243,9 +243,16 @@ driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
       }
     }
 
+    // The city only labels an online driver. Going offline never needs it, and
+    // going online must not wait on a slow external geocoder: if it does not
+    // answer quickly the stored operating_city is kept (COALESCE below) and the
+    // live location updates refresh it afterwards.
     let derivedCity: string | null = null;
-    if (resolvedLat !== null && resolvedLng !== null) {
-      const geoPlace = await reverseGeocodeSriLanka(resolvedLat, resolvedLng).catch(() => null);
+    if (data.isOnline && resolvedLat !== null && resolvedLng !== null) {
+      const geoPlace = await Promise.race([
+        reverseGeocodeSriLanka(resolvedLat, resolvedLng).catch(() => null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+      ]);
       derivedCity = geoPlace?.city ?? null;
     }
 
@@ -402,6 +409,8 @@ driverRouter.patch('/availability', async (req: AuthenticatedRequest, res) => {
       });
     } else if (!data.isOnline) {
       await removeDriverFromGeoIndex(driver.id, driver.vehicle_type);
+      // Re-dispatching released bookings must finish before responding so the
+      // next driver already holds the offer when this driver sees "offline".
       for (const bId of releasedBookingIds) {
         await dispatchNextDriverForBooking(bId).catch(() => { });
       }

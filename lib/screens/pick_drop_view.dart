@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../components/booking_confirmation_screen.dart';
 import '../components/glass_ui.dart';
 import '../components/shimmer_skeleton.dart';
+import '../components/map_theme.dart';
 import '../components/visual_assets.dart';
 import '../services/api_client.dart';
 import '../services/location_service.dart';
@@ -156,13 +157,15 @@ class _PickDropViewState extends State<PickDropView> {
   // Return trip field semantics:
   // In Return trip: PICKUP (_originLoc) -> STOP (_stopLoc) -> DROP (_finalDropLoc, auto-populated from _originLoc!)
   String _tripType = 'one_way'; // 'one_way' | 'return'
-  String _returnMode = 'wait_and_return'; // 'wait_and_return' | 'scheduled_return'
+  String _returnMode =
+      'wait_and_return'; // 'wait_and_return' | 'scheduled_return'
   DateTime? _returnScheduledAt;
 
   LatLngCoord? _gpsOriginOverride;
   LatLngCoord? _customDestPin;
   SriLankaLocation? _customOriginLocation;
-  SriLankaLocation? _customDestLocation; // Drop (in One Way) or Stop (in Return Trip)
+  SriLankaLocation?
+  _customDestLocation; // Drop (in One Way) or Stop (in Return Trip)
   SriLankaLocation? _customReturnDestLocation; // Explicit Drop override in Return Trip (null => mirrors Pickup!)
   bool _hasManualOriginOverride = false;
   bool _returnDropOverriddenByUser = false;
@@ -214,12 +217,16 @@ class _PickDropViewState extends State<PickDropView> {
   // Parcel controllers (weight, count & contacts)
   final TextEditingController _senderNameController = TextEditingController();
   final TextEditingController _senderPhoneController = TextEditingController();
-  final TextEditingController _recipientNameController = TextEditingController();
-  final TextEditingController _recipientPhoneController = TextEditingController();
-  final TextEditingController _parcelWeightController =
-      TextEditingController(text: '2.0');
-  final TextEditingController _parcelCountController =
-      TextEditingController(text: '1');
+  final TextEditingController _recipientNameController =
+      TextEditingController();
+  final TextEditingController _recipientPhoneController =
+      TextEditingController();
+  final TextEditingController _parcelWeightController = TextEditingController(
+    text: '2.0',
+  );
+  final TextEditingController _parcelCountController = TextEditingController(
+    text: '1',
+  );
   Map<String, dynamic>? _parcelServerQuote;
   String? _receiptPickupOtp;
   String? _receiptDeliveryOtp;
@@ -247,7 +254,8 @@ class _PickDropViewState extends State<PickDropView> {
   }
 
   void _syncModalVisibility() {
-    final open = _isParcel ||
+    final open =
+        _isParcel ||
         _bookingMode == 'p2p' ||
         _showBookingConfirmation ||
         _completedBookingReceipt != null;
@@ -276,15 +284,17 @@ class _PickDropViewState extends State<PickDropView> {
     _isParcel = widget.initialIsParcel;
     _originId = widget.currentLocation.id;
     _destinationId = widget.locations
-        .firstWhere((l) => l.id != widget.currentLocation.id,
-            orElse: () => widget.locations.last)
+        .firstWhere(
+          (l) => l.id != widget.currentLocation.id,
+          orElse: () => widget.locations.last,
+        )
         .id;
-    _selectedVehicleId = (!_isParcel &&
-            widget.vehicles.any((v) => v.id == VehicleTypeId.tuktuk))
+    _selectedVehicleId =
+        (!_isParcel && widget.vehicles.any((v) => v.id == VehicleTypeId.tuktuk))
         ? VehicleTypeId.tuktuk
         : (widget.vehicles.isNotEmpty
-            ? widget.vehicles.first.id
-            : VehicleTypeId.bike);
+              ? widget.vehicles.first.id
+              : VehicleTypeId.bike);
     _paymentMethod = 'Cash';
     _senderNameController.text = widget.profile?.fullName ?? '';
     _senderPhoneController.text = widget.profile?.phone ?? '';
@@ -369,8 +379,8 @@ class _PickDropViewState extends State<PickDropView> {
       final liveMatch = (widget.activeRide?.id == _searchingBooking!.id)
           ? widget.activeRide
           : widget.recentBookings
-              .where((b) => b.id == _searchingBooking!.id)
-              .firstOrNull;
+                .where((b) => b.id == _searchingBooking!.id)
+                .firstOrNull;
       if (liveMatch != null &&
           (liveMatch.status != _searchingBooking!.status ||
               liveMatch.noDriverReason != _searchingBooking!.noDriverReason ||
@@ -392,22 +402,26 @@ class _PickDropViewState extends State<PickDropView> {
     }
     final oldLoc = oldWidget.currentLocation;
     final newLoc = widget.currentLocation;
-    final locationChanged = oldLoc.id != newLoc.id ||
+    final locationChanged =
+        oldLoc.id != newLoc.id ||
         (oldLoc.lat - newLoc.lat).abs() > 0.0001 ||
         (oldLoc.lng - newLoc.lng).abs() > 0.0001;
     if (locationChanged && !_hasManualOriginOverride) {
       setState(() {
         _originId = newLoc.id;
         // Never overwrite an explicitly selected drop-off/stop location when background GPS updates pickup!
-        final hasExplicitDrop = _hasSelectedStopOrDrop ||
+        final hasExplicitDrop =
+            _hasSelectedStopOrDrop ||
             _customDestLocation != null ||
             _customDestPin != null;
         if (!hasExplicitDrop &&
             _destinationId == _originId &&
             widget.locations.length > 1) {
           _destinationId = widget.locations
-              .firstWhere((l) => l.id != _originId,
-                  orElse: () => widget.locations.last)
+              .firstWhere(
+                (l) => l.id != _originId,
+                orElse: () => widget.locations.last,
+              )
               .id;
         }
         _syncPickupTextFromOrigin();
@@ -467,7 +481,9 @@ class _PickDropViewState extends State<PickDropView> {
     );
   }
 
-  Future<void> _autoDetectInitialGpsPickup({bool forceManualReset = false}) async {
+  Future<void> _autoDetectInitialGpsPickup({
+    bool forceManualReset = false,
+  }) async {
     final locSvc = widget.locationService;
     if (locSvc == null) return;
     if (_hasManualOriginOverride && !forceManualReset) return;
@@ -492,14 +508,13 @@ class _PickDropViewState extends State<PickDropView> {
         setState(() {
           if (res.status == GpsFixStatus.permissionDenied ||
               res.status == GpsFixStatus.permissionDeniedForever) {
-            _pickupGpsNotice =
-                'Location permission denied. Search and enter your pickup location above or enable GPS.';
+            _pickupGpsNotice = 'Location permission denied. Search and enter your pickup location above or enable GPS.';
           } else if (res.status == GpsFixStatus.serviceDisabled) {
-            _pickupGpsNotice =
-                'Device GPS is off. Turn on Location Services or enter your pickup address manually.';
+            _pickupGpsNotice = 'Device GPS is off. Turn on Location Services or enter your pickup address manually.';
           } else if (forceManualReset) {
             _pickupGpsNotice =
-                res.errorMessage ?? 'Unable to lock GPS. Enter pickup manually.';
+                res.errorMessage ??
+                'Unable to lock GPS. Enter pickup manually.';
           }
         });
       }
@@ -762,9 +777,9 @@ class _PickDropViewState extends State<PickDropView> {
   }
 
   VehicleOption get _selectedVehicle => widget.vehicles.firstWhere(
-        (v) => v.id == _selectedVehicleId,
-        orElse: () => widget.vehicles.first,
-      );
+    (v) => v.id == _selectedVehicleId,
+    orElse: () => widget.vehicles.first,
+  );
 
   RouteMetricsResult get _routeMetrics {
     if (_serverEstimate != null) {
@@ -802,14 +817,16 @@ class _PickDropViewState extends State<PickDropView> {
       final pEst = _parcelEstForVehicle(_selectedVehicleId);
       if (pEst != null) {
         final handling = (pEst['parcelHandlingFeeLKR'] as num?)?.toInt() ?? 0;
-        final extra = ((pEst['weightSurchargeLKR'] as num?)?.toInt() ?? 0) +
+        final extra =
+            ((pEst['weightSurchargeLKR'] as num?)?.toInt() ?? 0) +
             ((pEst['extraParcelFeeLKR'] as num?)?.toInt() ?? 0);
         return PointToPointFareResult(
           baseFareLKR: (pEst['baseFareLKR'] as num?)?.toInt() ?? 0,
           distanceChargeLKR: (pEst['distanceChargeLKR'] as num?)?.toInt() ?? 0,
           parcelHandlingFeeLKR: handling + extra,
           totalFareLKR: (pEst['totalFareLKR'] as num?)?.toInt() ?? 0,
-          savingsAllocationLKR: (pEst['savingsCreditLKR'] as num?)?.toInt() ?? 0,
+          savingsAllocationLKR:
+              (pEst['savingsCreditLKR'] as num?)?.toInt() ?? 0,
         );
       }
     }
@@ -929,8 +946,7 @@ class _PickDropViewState extends State<PickDropView> {
         _customReturnDestLocation = null;
         _returnDropOverriddenByUser = false;
         _dropFieldController.text = _originLoc.name;
-        _stopFieldController.text =
-            _hasSelectedStopOrDrop ? _destLoc.name : '';
+        _stopFieldController.text = _hasSelectedStopOrDrop ? _destLoc.name : '';
         _activeField = _RideLocationField.stop;
         if (_showLocationStep) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -940,8 +956,7 @@ class _PickDropViewState extends State<PickDropView> {
       } else {
         _customReturnDestLocation = null;
         _returnDropOverriddenByUser = false;
-        _dropFieldController.text =
-            _hasSelectedStopOrDrop ? _destLoc.name : '';
+        _dropFieldController.text = _hasSelectedStopOrDrop ? _destLoc.name : '';
         _activeField = _RideLocationField.drop;
         if (_showLocationStep) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -981,23 +996,26 @@ class _PickDropViewState extends State<PickDropView> {
     });
 
     if (widget.apiClient != null) {
-      _inlineSearchDebounce = Timer(const Duration(milliseconds: 220), () async {
-        try {
-          final remote = await widget.apiClient!.searchLocations(q);
-          if (!mounted) return;
-          final seenIds = <String>{};
-          final merged = <SriLankaLocation>[];
-          for (final item in [...remote, ...localMatches]) {
-            if (seenIds.add(item.id)) merged.add(item);
+      _inlineSearchDebounce = Timer(
+        const Duration(milliseconds: 220),
+        () async {
+          try {
+            final remote = await widget.apiClient!.searchLocations(q);
+            if (!mounted) return;
+            final seenIds = <String>{};
+            final merged = <SriLankaLocation>[];
+            for (final item in [...remote, ...localMatches]) {
+              if (seenIds.add(item.id)) merged.add(item);
+            }
+            setState(() {
+              _inlineSuggestions = merged;
+              _isSearchingInline = false;
+            });
+          } catch (_) {
+            if (mounted) setState(() => _isSearchingInline = false);
           }
-          setState(() {
-            _inlineSuggestions = merged;
-            _isSearchingInline = false;
-          });
-        } catch (_) {
-          if (mounted) setState(() => _isSearchingInline = false);
-        }
-      });
+        },
+      );
     }
   }
 
@@ -1017,7 +1035,8 @@ class _PickDropViewState extends State<PickDropView> {
         break;
       }
     }
-    final matchesExactCatalogCoords = catalogMatch != null &&
+    final matchesExactCatalogCoords =
+        catalogMatch != null &&
         (catalogMatch.lat - picked.lat).abs() < 0.00015 &&
         (catalogMatch.lng - picked.lng).abs() < 0.00015;
 
@@ -1127,10 +1146,10 @@ class _PickDropViewState extends State<PickDropView> {
       final target = _isReturnTrip && _activeField == _RideLocationField.drop
           ? _RideLocationField.drop
           : (_isReturnTrip
-              ? (_activeField == _RideLocationField.pickup
-                  ? _RideLocationField.pickup
-                  : _RideLocationField.stop)
-              : _activeField);
+                ? (_activeField == _RideLocationField.pickup
+                      ? _RideLocationField.pickup
+                      : _RideLocationField.stop)
+                : _activeField);
       await _applySelectedLocation(loc, field: target);
       return;
     }
@@ -1160,10 +1179,12 @@ class _PickDropViewState extends State<PickDropView> {
               final res = widget.apiClient != null
                   ? await widget.apiClient!.searchLocations(q)
                   : widget.locations
-                      .where((l) =>
-                          l.name.toLowerCase().contains(q.toLowerCase()) ||
-                          l.city.toLowerCase().contains(q.toLowerCase()))
-                      .toList();
+                        .where(
+                          (l) =>
+                              l.name.toLowerCase().contains(q.toLowerCase()) ||
+                              l.city.toLowerCase().contains(q.toLowerCase()),
+                        )
+                        .toList();
               if (ctx.mounted) {
                 setModalState(() {
                   matches = res;
@@ -1225,11 +1246,17 @@ class _PickDropViewState extends State<PickDropView> {
                               label == 'Home' ? Icons.home : Icons.work,
                               color: AppTheme.primaryBlue,
                             ),
-                            title: Text(m.name,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.bold, fontSize: 13)),
-                            subtitle: Text('${m.address} · ${m.city}',
-                                style: const TextStyle(fontSize: 11)),
+                            title: Text(
+                              m.name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                              ),
+                            ),
+                            subtitle: Text(
+                              '${m.address} · ${m.city}',
+                              style: const TextStyle(fontSize: 11),
+                            ),
                             onTap: () => Navigator.of(ctx).pop(m),
                           );
                         },
@@ -1258,8 +1285,8 @@ class _PickDropViewState extends State<PickDropView> {
       final target = _isReturnTrip
           ? _RideLocationField.stop
           : (_activeField == _RideLocationField.pickup
-              ? _RideLocationField.pickup
-              : _RideLocationField.drop);
+                ? _RideLocationField.pickup
+                : _RideLocationField.drop);
       await _applySelectedLocation(selected, field: target);
     }
   }
@@ -1311,15 +1338,21 @@ class _PickDropViewState extends State<PickDropView> {
                     sa.label == 'Home'
                         ? Icons.home_outlined
                         : sa.label == 'Work'
-                            ? Icons.work_outline
-                            : Icons.favorite_border,
+                        ? Icons.work_outline
+                        : Icons.favorite_border,
                     color: AppTheme.primaryBlue,
                   ),
-                  title: Text(sa.label,
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 13)),
-                  subtitle: Text('${sa.addressLine}, ${sa.city}',
-                      style: const TextStyle(fontSize: 11)),
+                  title: Text(
+                    sa.label,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
+                  ),
+                  subtitle: Text(
+                    '${sa.addressLine}, ${sa.city}',
+                    style: const TextStyle(fontSize: 11),
+                  ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.of(ctx).pop(sa),
                 ),
@@ -1333,8 +1366,8 @@ class _PickDropViewState extends State<PickDropView> {
       final target = _isReturnTrip && _activeField == _RideLocationField.drop
           ? _RideLocationField.drop
           : (_isReturnTrip && _activeField != _RideLocationField.pickup
-              ? _RideLocationField.stop
-              : _activeField);
+                ? _RideLocationField.stop
+                : _activeField);
       await _applySelectedLocation(loc, field: target);
     }
   }
@@ -1343,29 +1376,29 @@ class _PickDropViewState extends State<PickDropView> {
   Future<void> _openSetLocationOnMapPicker({
     _RideLocationField? initialField,
   }) async {
-    _RideLocationField targetField = initialField ??
+    _RideLocationField targetField =
+        initialField ??
         (_isReturnTrip
             ? (_activeField == _RideLocationField.pickup
-                ? _RideLocationField.pickup
-                : _activeField == _RideLocationField.drop
-                    ? _RideLocationField.drop
-                    : _RideLocationField.stop)
+                  ? _RideLocationField.pickup
+                  : _activeField == _RideLocationField.drop
+                  ? _RideLocationField.drop
+                  : _RideLocationField.stop)
             : _activeField);
 
     SriLankaLocation currentSeed() {
       return switch (targetField) {
         _RideLocationField.pickup => _originLoc,
-        _RideLocationField.stop => _hasSelectedStopOrDrop ? _destLoc : _originLoc,
-        _RideLocationField.drop => _isReturnTrip
-            ? _returnDestLoc
-            : (_hasSelectedStopOrDrop ? _destLoc : _originLoc),
+        _RideLocationField.stop =>
+          _hasSelectedStopOrDrop ? _destLoc : _originLoc,
+        _RideLocationField.drop =>
+          _isReturnTrip
+              ? _returnDestLoc
+              : (_hasSelectedStopOrDrop ? _destLoc : _originLoc),
       };
     }
 
-    var pinCoord = LatLngCoord(
-      lat: currentSeed().lat,
-      lng: currentSeed().lng,
-    );
+    var pinCoord = LatLngCoord(lat: currentSeed().lat, lng: currentSeed().lng);
     var resolvedPlace = currentSeed();
     bool resolving = false;
     bool isDraggingMap = false;
@@ -1375,8 +1408,7 @@ class _PickDropViewState extends State<PickDropView> {
     gmap.GoogleMapController? modalMapCtrl;
 
     if (!mounted) return;
-    final confirmed = await showModalBottomSheet<
-        ({SriLankaLocation location, _RideLocationField field})>(
+    final confirmed = await showModalBottomSheet<({SriLankaLocation location, _RideLocationField field})>(
       context: context,
       isScrollControlled: true,
       enableDrag: false,
@@ -1394,11 +1426,12 @@ class _PickDropViewState extends State<PickDropView> {
               });
               geocodeDebounce?.cancel();
               if (widget.apiClient != null) {
-                geocodeDebounce =
-                    Timer(const Duration(milliseconds: 280), () async {
+                geocodeDebounce = Timer(const Duration(milliseconds: 280), () async {
                   try {
-                    final geo =
-                        await widget.apiClient!.reverseGeocode(lat, lng);
+                    final geo = await widget.apiClient!.reverseGeocode(
+                      lat,
+                      lng,
+                    );
                     if (ctx.mounted && seq == modalGeocodeSeq) {
                       setModalState(() {
                         // Lock coordinates to exact pinCoord so marker & address never jump
@@ -1488,17 +1521,18 @@ class _PickDropViewState extends State<PickDropView> {
                         else
                           Positioned.fill(
                             child: gmap.GoogleMap(
+                              style: GodudeMapTheme.styleOf(context),
+                              buildingsEnabled: false,
                               initialCameraPosition: gmap.CameraPosition(
-                                target:
-                                    gmap.LatLng(pinCoord.lat, pinCoord.lng),
+                                target: gmap.LatLng(pinCoord.lat, pinCoord.lng),
                                 zoom: 16.2,
                               ),
-                              gestureRecognizers: <Factory<
-                                  OneSequenceGestureRecognizer>>{
-                                Factory<OneSequenceGestureRecognizer>(
-                                  EagerGestureRecognizer.new,
-                                ),
-                              },
+                              gestureRecognizers:
+                                  <Factory<OneSequenceGestureRecognizer>>{
+                                    Factory<OneSequenceGestureRecognizer>(
+                                      EagerGestureRecognizer.new,
+                                    ),
+                                  },
                               scrollGesturesEnabled: true,
                               zoomGesturesEnabled: true,
                               rotateGesturesEnabled: true,
@@ -1556,7 +1590,9 @@ class _PickDropViewState extends State<PickDropView> {
                                 children: [
                                   Container(
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 14, vertical: 7),
+                                      horizontal: 14,
+                                      vertical: 7,
+                                    ),
                                     decoration: BoxDecoration(
                                       color: AppTheme.primaryBlue,
                                       borderRadius: BorderRadius.circular(20),
@@ -1591,7 +1627,9 @@ class _PickDropViewState extends State<PickDropView> {
                                       color: Colors.black,
                                       shape: BoxShape.circle,
                                       border: Border.all(
-                                          color: Colors.white, width: 3),
+                                        color: Colors.white,
+                                        width: 3,
+                                      ),
                                     ),
                                   ),
                                   const SizedBox(height: 36),
@@ -1611,8 +1649,10 @@ class _PickDropViewState extends State<PickDropView> {
                               CircleAvatar(
                                 backgroundColor: Colors.white,
                                 child: IconButton(
-                                  icon: const Icon(Icons.arrow_back,
-                                      color: AppTheme.slate900),
+                                  icon: const Icon(
+                                    Icons.arrow_back,
+                                    color: AppTheme.slate900,
+                                  ),
                                   onPressed: () => Navigator.of(ctx).pop(),
                                 ),
                               ),
@@ -1624,7 +1664,8 @@ class _PickDropViewState extends State<PickDropView> {
                                     children: [
                                       _mapTargetChip(
                                         label: 'Pickup',
-                                        selected: targetField ==
+                                        selected:
+                                            targetField ==
                                             _RideLocationField.pickup,
                                         onTap: () {
                                           modalGeocodeSeq++;
@@ -1634,14 +1675,18 @@ class _PickDropViewState extends State<PickDropView> {
                                                 _RideLocationField.pickup;
                                             final seed = currentSeed();
                                             pinCoord = LatLngCoord(
-                                                lat: seed.lat, lng: seed.lng);
+                                              lat: seed.lat,
+                                              lng: seed.lng,
+                                            );
                                             resolvedPlace = seed;
                                             resolving = false;
                                           });
                                           modalMapCtrl?.animateCamera(
                                             gmap.CameraUpdate.newLatLng(
                                               gmap.LatLng(
-                                                  pinCoord.lat, pinCoord.lng),
+                                                pinCoord.lat,
+                                                pinCoord.lng,
+                                              ),
                                             ),
                                           );
                                         },
@@ -1650,7 +1695,8 @@ class _PickDropViewState extends State<PickDropView> {
                                         const SizedBox(width: 6),
                                         _mapTargetChip(
                                           label: 'Stop',
-                                          selected: targetField ==
+                                          selected:
+                                              targetField ==
                                               _RideLocationField.stop,
                                           onTap: () {
                                             modalGeocodeSeq++;
@@ -1660,15 +1706,18 @@ class _PickDropViewState extends State<PickDropView> {
                                                   _RideLocationField.stop;
                                               final seed = currentSeed();
                                               pinCoord = LatLngCoord(
-                                                  lat: seed.lat,
-                                                  lng: seed.lng);
+                                                lat: seed.lat,
+                                                lng: seed.lng,
+                                              );
                                               resolvedPlace = seed;
                                               resolving = false;
                                             });
                                             modalMapCtrl?.animateCamera(
                                               gmap.CameraUpdate.newLatLng(
-                                                gmap.LatLng(pinCoord.lat,
-                                                    pinCoord.lng),
+                                                gmap.LatLng(
+                                                  pinCoord.lat,
+                                                  pinCoord.lng,
+                                                ),
                                               ),
                                             );
                                           },
@@ -1677,7 +1726,8 @@ class _PickDropViewState extends State<PickDropView> {
                                       const SizedBox(width: 6),
                                       _mapTargetChip(
                                         label: 'Drop',
-                                        selected: targetField ==
+                                        selected:
+                                            targetField ==
                                             _RideLocationField.drop,
                                         onTap: () {
                                           modalGeocodeSeq++;
@@ -1687,14 +1737,18 @@ class _PickDropViewState extends State<PickDropView> {
                                                 _RideLocationField.drop;
                                             final seed = currentSeed();
                                             pinCoord = LatLngCoord(
-                                                lat: seed.lat, lng: seed.lng);
+                                              lat: seed.lat,
+                                              lng: seed.lng,
+                                            );
                                             resolvedPlace = seed;
                                             resolving = false;
                                           });
                                           modalMapCtrl?.animateCamera(
                                             gmap.CameraUpdate.newLatLng(
                                               gmap.LatLng(
-                                                  pinCoord.lat, pinCoord.lng),
+                                                pinCoord.lat,
+                                                pinCoord.lng,
+                                              ),
                                             ),
                                           );
                                         },
@@ -1714,7 +1768,8 @@ class _PickDropViewState extends State<PickDropView> {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              if (!_isAutomatedTest && !_useDesktopStaticMap) ...[
+                              if (!_isAutomatedTest &&
+                                  !_useDesktopStaticMap) ...[
                                 Container(
                                   decoration: BoxDecoration(
                                     color: Colors.white,
@@ -1735,8 +1790,11 @@ class _PickDropViewState extends State<PickDropView> {
                                           minWidth: 40,
                                           minHeight: 40,
                                         ),
-                                        icon: const Icon(Icons.add,
-                                            size: 20, color: AppTheme.slate900),
+                                        icon: const Icon(
+                                          Icons.add,
+                                          size: 20,
+                                          color: AppTheme.slate900,
+                                        ),
                                         onPressed: () {
                                           skipNextCameraIdle = true;
                                           modalMapCtrl?.animateCamera(
@@ -1751,8 +1809,11 @@ class _PickDropViewState extends State<PickDropView> {
                                           minWidth: 40,
                                           minHeight: 40,
                                         ),
-                                        icon: const Icon(Icons.remove,
-                                            size: 20, color: AppTheme.slate900),
+                                        icon: const Icon(
+                                          Icons.remove,
+                                          size: 20,
+                                          color: AppTheme.slate900,
+                                        ),
                                         onPressed: () {
                                           skipNextCameraIdle = true;
                                           modalMapCtrl?.animateCamera(
@@ -1770,8 +1831,10 @@ class _PickDropViewState extends State<PickDropView> {
                                   backgroundColor: Colors.white,
                                   child: IconButton(
                                     tooltip: 'Use Live GPS',
-                                    icon: const Icon(Icons.my_location_rounded,
-                                        color: AppTheme.primaryBlue),
+                                    icon: const Icon(
+                                      Icons.my_location_rounded,
+                                      color: AppTheme.primaryBlue,
+                                    ),
                                     onPressed: () async {
                                       final fix = await widget.locationService!
                                           .getCurrentFix();
@@ -1800,8 +1863,9 @@ class _PickDropViewState extends State<PickDropView> {
                     padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
                     decoration: BoxDecoration(
                       color: AppTheme.cardSurface(ctx),
-                      borderRadius:
-                          const BorderRadius.vertical(top: Radius.circular(22)),
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(22),
+                      ),
                       boxShadow: const [
                         BoxShadow(
                           color: Color(0x18000000),
@@ -1904,10 +1968,7 @@ class _PickDropViewState extends State<PickDropView> {
     geocodeDebounce?.cancel();
 
     if (confirmed != null) {
-      await _applySelectedLocation(
-        confirmed.location,
-        field: confirmed.field,
-      );
+      await _applySelectedLocation(confirmed.location, field: confirmed.field);
     }
   }
 
@@ -1924,9 +1985,7 @@ class _PickDropViewState extends State<PickDropView> {
         decoration: BoxDecoration(
           color: selected ? AppTheme.primaryBlue : Colors.white,
           borderRadius: BorderRadius.circular(18),
-          boxShadow: const [
-            BoxShadow(color: Color(0x18000000), blurRadius: 6),
-          ],
+          boxShadow: const [BoxShadow(color: Color(0x18000000), blurRadius: 6)],
         ),
         child: Text(
           label,
@@ -1981,8 +2040,9 @@ class _PickDropViewState extends State<PickDropView> {
 
               if (widget.apiClient != null) {
                 try {
-                  final remote =
-                      await widget.apiClient!.searchLocations(raw.trim());
+                  final remote = await widget.apiClient!.searchLocations(
+                    raw.trim(),
+                  );
                   if (!ctx.mounted) return;
                   final seenIds = <String>{};
                   final merged = <SriLankaLocation>[];
@@ -2032,10 +2092,10 @@ class _PickDropViewState extends State<PickDropView> {
                               isReturnDropOverride
                                   ? 'Search Return Drop Location'
                                   : (isPickup
-                                      ? 'Search Pickup Location'
-                                      : (_isReturnTrip
-                                          ? 'Search Stop Destination'
-                                          : 'Search Drop-off Destination')),
+                                        ? 'Search Pickup Location'
+                                        : (_isReturnTrip
+                                              ? 'Search Stop Destination'
+                                              : 'Search Drop-off Destination')),
                               style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w900,
@@ -2055,8 +2115,7 @@ class _PickDropViewState extends State<PickDropView> {
                       autofocus: true,
                       onChanged: runSearch,
                       decoration: InputDecoration(
-                        hintText:
-                            'Type address, street, landmark, or business name...',
+                        hintText: 'Type address, street, landmark, or business name...',
                         prefixIcon: const Icon(Icons.search_rounded, size: 18),
                         suffixIcon: searching
                             ? const Padding(
@@ -2064,8 +2123,9 @@ class _PickDropViewState extends State<PickDropView> {
                                 child: SizedBox(
                                   width: 14,
                                   height: 14,
-                                  child:
-                                      CircularProgressIndicator(strokeWidth: 2),
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
                                 ),
                               )
                             : null,
@@ -2122,7 +2182,8 @@ class _PickDropViewState extends State<PickDropView> {
                               },
                             ),
                     ),
-                    if (suggestions.isEmpty && controller.text.trim().length >= 3)
+                    if (suggestions.isEmpty &&
+                        controller.text.trim().length >= 3)
                       OutlinedButton.icon(
                         onPressed: () {
                           final typed = controller.text.trim();
@@ -2158,11 +2219,15 @@ class _PickDropViewState extends State<PickDropView> {
       final field = isReturnDropOverride
           ? _RideLocationField.drop
           : (isPickup
-              ? _RideLocationField.pickup
-              : (_isReturnTrip
-                  ? _RideLocationField.stop
-                  : _RideLocationField.drop));
-      await _applySelectedLocation(picked, field: field, autoAdvanceToMap: false);
+                ? _RideLocationField.pickup
+                : (_isReturnTrip
+                      ? _RideLocationField.stop
+                      : _RideLocationField.drop));
+      await _applySelectedLocation(
+        picked,
+        field: field,
+        autoAdvanceToMap: false,
+      );
     }
   }
 
@@ -2273,8 +2338,9 @@ class _PickDropViewState extends State<PickDropView> {
   void _startSearchingTimers() {
     _stopSearchingTimers();
     if (_isAutomatedTest) return;
-    _searchingAnimTimer =
-        Timer.periodic(const Duration(milliseconds: 900), (t) {
+    _searchingAnimTimer = Timer.periodic(const Duration(milliseconds: 900), (
+      t,
+    ) {
       if (!mounted || _rideStep != _RideFlowStep.searchingDrivers) {
         t.cancel();
         return;
@@ -2340,7 +2406,8 @@ class _PickDropViewState extends State<PickDropView> {
       setState(() {
         _isRetryingDispatch = false;
         _searchingBooking = updated;
-        _searchingFeedbackMsg = updated.noDriverReason ??
+        _searchingFeedbackMsg =
+            updated.noDriverReason ??
             'Re-broadcasting ride request to nearby drivers...';
       });
       widget.onBookingUpdated?.call(updated);
@@ -2412,12 +2479,13 @@ class _PickDropViewState extends State<PickDropView> {
                   final est = _serverEstimate?.estimates
                       .where((e) => e.vehicleType == v.id)
                       .firstOrNull;
-                  final fare = est?.totalFareLKR ??
+                  final fare =
+                      est?.totalFareLKR ??
                       _calculateFallbackVehicleFare(v).totalFareLKR;
                   final eta = est?.etaMins ?? v.etaMins;
                   return CheckboxListTile(
                     value: checked,
-                    activeColor: const Color(0xFF0F172A),
+                    activeColor: AppTheme.brandDeepTeal,
                     contentPadding: EdgeInsets.zero,
                     secondary: VehicleIllustration(
                       type: v.id,
@@ -2458,7 +2526,7 @@ class _PickDropViewState extends State<PickDropView> {
                         ? null
                         : () => Navigator.pop(ctx, tempSelected),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF0F172A),
+                      backgroundColor: AppTheme.brandDeepTeal,
                       foregroundColor: Colors.white,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(24),
@@ -2487,13 +2555,16 @@ class _PickDropViewState extends State<PickDropView> {
       _searchingFeedbackMsg = null;
     });
     try {
-      final updated =
-          await api.expandRideSearchVehicles(b.id, confirmed.toList());
+      final updated = await api.expandRideSearchVehicles(
+        b.id,
+        confirmed.toList(),
+      );
       if (!mounted) return;
       setState(() {
         _isExpandingVehicles = false;
         _searchingBooking = updated;
-        _searchingFeedbackMsg = updated.noDriverReason ??
+        _searchingFeedbackMsg =
+            updated.noDriverReason ??
             'Expanded search across ${confirmed.map((v) => _shortVehicleName(widget.vehicles.firstWhere((o) => o.id == v, orElse: () => widget.vehicles.first))).join(', ')}.';
       });
       widget.onBookingUpdated?.call(updated);
@@ -2537,8 +2608,9 @@ class _PickDropViewState extends State<PickDropView> {
     final baseReason = _selectedCancelReason;
     if (baseReason == null || baseReason.isEmpty) return;
     final extra = _otherCancelReasonController.text.trim();
-    final finalReason =
-        baseReason == 'Other' && extra.isNotEmpty ? 'Other: $extra' : baseReason;
+    final finalReason = baseReason == 'Other' && extra.isNotEmpty
+        ? 'Other: $extra'
+        : baseReason;
 
     setState(() {
       _isCancellingRide = true;
@@ -2605,20 +2677,20 @@ class _PickDropViewState extends State<PickDropView> {
         final primaryDrop = _parcelDrops.isNotEmpty ? _parcelDrops.first : null;
         final extraDrops = _parcelDrops.length > 1
             ? _parcelDrops
-                .skip(1)
-                .where((d) => d.isComplete)
-                .map(
-                  (d) => {
-                    'address': d.location!.address,
-                    'lat': d.location!.lat,
-                    'lng': d.location!.lng,
-                    'contactName': d.contactName.trim(),
-                    'contactPhone': d.contactPhone.trim(),
-                    if (d.note.trim().isNotEmpty) 'note': d.note.trim(),
-                    'proofOfDelivery': d.proofOfDelivery,
-                  },
-                )
-                .toList()
+                  .skip(1)
+                  .where((d) => d.isComplete)
+                  .map(
+                    (d) => {
+                      'address': d.location!.address,
+                      'lat': d.location!.lat,
+                      'lng': d.location!.lng,
+                      'contactName': d.contactName.trim(),
+                      'contactPhone': d.contactPhone.trim(),
+                      if (d.note.trim().isNotEmpty) 'note': d.note.trim(),
+                      'proofOfDelivery': d.proofOfDelivery,
+                    },
+                  )
+                  .toList()
             : null;
         final composedNote = [
           if (_parcelPickupNote.trim().isNotEmpty)
@@ -2672,18 +2744,17 @@ class _PickDropViewState extends State<PickDropView> {
           destinationAddress: _bookingMode == 'p2p' ? _destLoc.address : null,
           destLat: _bookingMode == 'p2p' ? _destLoc.lat : null,
           destLng: _bookingMode == 'p2p' ? _destLoc.lng : null,
-          returnPickupAddress:
-              _isReturnTrip ? _returnOriginLoc.address : null,
+          returnPickupAddress: _isReturnTrip ? _returnOriginLoc.address : null,
           returnPickupLat: _isReturnTrip ? _returnOriginLoc.lat : null,
           returnPickupLng: _isReturnTrip ? _returnOriginLoc.lng : null,
-          returnDestinationAddress:
-              _isReturnTrip ? _returnDestLoc.address : null,
+          returnDestinationAddress: _isReturnTrip
+              ? _returnDestLoc.address
+              : null,
           returnDestLat: _isReturnTrip ? _returnDestLoc.lat : null,
           returnDestLng: _isReturnTrip ? _returnDestLoc.lng : null,
-          returnScheduledAt:
-              _isReturnTrip && _returnScheduledAt != null
-                  ? _returnScheduledAt!.toIso8601String()
-                  : null,
+          returnScheduledAt: _isReturnTrip && _returnScheduledAt != null
+              ? _returnScheduledAt!.toIso8601String()
+              : null,
           parcelNote: _composedRideNote(),
           paymentMethod: _paymentMethod,
           promoCode: _ridePromoController.text.trim().isNotEmpty
@@ -3019,9 +3090,11 @@ class _PickDropViewState extends State<PickDropView> {
               const SizedBox(height: 8),
               ListTile(
                 leading: const CircleAvatar(
-                  backgroundColor: Color(0xFFE0F2FE),
-                  child: Icon(Icons.person_outline_rounded,
-                      color: AppTheme.brandTeal),
+                  backgroundColor: AppTheme.brandSoftMint,
+                  child: Icon(
+                    Icons.person_outline_rounded,
+                    color: AppTheme.brandTeal,
+                  ),
                 ),
                 title: Text(
                   _friendName.isNotEmpty
@@ -3056,9 +3129,11 @@ class _PickDropViewState extends State<PickDropView> {
               ),
               ListTile(
                 leading: const CircleAvatar(
-                  backgroundColor: Color(0xFFDCFCE7),
-                  child: Icon(Icons.favorite_border_rounded,
-                      color: Color(0xFF16A34A)),
+                  backgroundColor: AppTheme.brandSoftMint,
+                  child: Icon(
+                    Icons.favorite_border_rounded,
+                    color: AppTheme.brandTeal,
+                  ),
                 ),
                 title: const Text(
                   'Saved Addresses',
@@ -3079,12 +3154,24 @@ class _PickDropViewState extends State<PickDropView> {
 
   Future<void> _openPaymentMethodSheet() async {
     const methods = [
-      ('Cash', Icons.payments_outlined, Color(0xFF22C55E),
-          'Pay driver directly in cash'),
-      ('Card (PayHere)', Icons.credit_card_rounded, AppTheme.brandTeal,
-          'Visa / Mastercard via PayHere'),
-      ('LankaPay QR', Icons.qr_code_2_rounded, Color(0xFFF58220),
-          'Instant Sri Lanka QR payment'),
+      (
+        'Cash',
+        Icons.payments_outlined,
+        AppTheme.brandTeal,
+        'Pay driver directly in cash',
+      ),
+      (
+        'Card (PayHere)',
+        Icons.credit_card_rounded,
+        AppTheme.brandTeal,
+        'Visa / Mastercard via PayHere',
+      ),
+      (
+        'LankaPay QR',
+        Icons.qr_code_2_rounded,
+        AppTheme.brandTeal,
+        'Instant Sri Lanka QR payment',
+      ),
     ];
     await showModalBottomSheet<void>(
       context: context,
@@ -3127,8 +3214,7 @@ class _PickDropViewState extends State<PickDropView> {
                     borderRadius: BorderRadius.circular(14),
                   ),
                   selected: isSelected,
-                  selectedTileColor:
-                      AppTheme.brandTeal.withValues(alpha: 0.08),
+                  selectedTileColor: AppTheme.brandTeal.withValues(alpha: 0.08),
                   leading: Icon(m.$2, color: m.$3),
                   title: Text(
                     m.$1,
@@ -3203,8 +3289,8 @@ class _PickDropViewState extends State<PickDropView> {
                 Navigator.pop(ctx);
               },
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFFCD36A),
-                foregroundColor: const Color(0xFF111827),
+                backgroundColor: AppTheme.brandSunshine,
+                foregroundColor: AppTheme.brandDeepTeal,
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(24),
@@ -3325,8 +3411,8 @@ class _PickDropViewState extends State<PickDropView> {
                                   promoError = null;
                                 });
                                 try {
-                                  final estFare =
-                                      _p2pFare.totalFareLKR.toDouble();
+                                  final estFare = _p2pFare.totalFareLKR
+                                      .toDouble();
                                   await api.validateOfferCode(
                                     promoCode: code,
                                     subtotalLKR: estFare,
@@ -3337,9 +3423,10 @@ class _PickDropViewState extends State<PickDropView> {
                                   if (ctx.mounted) {
                                     setModalState(() {
                                       validating = false;
-                                      promoError = e
-                                          .toString()
-                                          .replaceFirst('Exception: ', '');
+                                      promoError = e.toString().replaceFirst(
+                                        'Exception: ',
+                                        '',
+                                      );
                                     });
                                   }
                                   return;
@@ -3395,8 +3482,10 @@ class _PickDropViewState extends State<PickDropView> {
             Expanded(
               child: Text(
                 v.name,
-                style:
-                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
           ],
@@ -3423,7 +3512,7 @@ class _PickDropViewState extends State<PickDropView> {
               _fareInfoRow(
                 'GoDude Savings (${_formatSavingsPct(_activeSavingsPct)}%)',
                 '+LKR ${formatLKR(savLkr)}',
-                valueColor: const Color(0xFF16A34A),
+                valueColor: AppTheme.brandTeal,
                 bold: true,
               ),
           ],
@@ -3521,7 +3610,7 @@ class _PickDropViewState extends State<PickDropView> {
               const Icon(
                 Icons.emoji_people_rounded,
                 size: 24,
-                color: Color(0xFFF58220),
+                color: AppTheme.brandTeal,
               ),
               Positioned(
                 left: 8,
@@ -3542,7 +3631,7 @@ class _PickDropViewState extends State<PickDropView> {
                   width: 7,
                   height: 7,
                   decoration: const BoxDecoration(
-                    color: Color(0xFFF58220),
+                    color: AppTheme.brandTeal,
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -3643,13 +3732,13 @@ class _PickDropViewState extends State<PickDropView> {
                       Container(
                         width: 2.8,
                         height: 12,
-                        color: const Color(0xFF111827),
+                        color: AppTheme.brandDeepTeal,
                       ),
                       Container(
                         width: 22,
                         height: 22,
                         decoration: BoxDecoration(
-                          color: const Color(0xFF111827),
+                          color: AppTheme.brandDeepTeal,
                           shape: BoxShape.circle,
                           border: Border.all(color: Colors.white, width: 3),
                           boxShadow: [
@@ -3735,6 +3824,8 @@ class _PickDropViewState extends State<PickDropView> {
                   },
                 )
               : gmap.GoogleMap(
+                  style: GodudeMapTheme.styleOf(context),
+                  buildingsEnabled: false,
                   initialCameraPosition: gmap.CameraPosition(
                     target: gmap.LatLng(_originLoc.lat, _originLoc.lng),
                     zoom: 16.0,
@@ -3767,23 +3858,25 @@ class _PickDropViewState extends State<PickDropView> {
                     final center = _step1MapCenter;
                     if (center == null) return;
                     _step1GeocodeDebounce?.cancel();
-                    _step1GeocodeDebounce =
-                        Timer(const Duration(milliseconds: 350), () {
-                      if (!mounted) return;
-                      setState(() {
-                        _hasManualOriginOverride = true;
-                        _gpsOriginOverride = center;
-                        _customOriginLocation = null;
-                      });
-                      unawaited(
-                        _resolveGpsOrPinAddress(
-                          center.lat,
-                          center.lng,
-                          isPickup: true,
-                        ),
-                      );
-                      unawaited(_refreshEstimateAndNearby());
-                    });
+                    _step1GeocodeDebounce = Timer(
+                      const Duration(milliseconds: 350),
+                      () {
+                        if (!mounted) return;
+                        setState(() {
+                          _hasManualOriginOverride = true;
+                          _gpsOriginOverride = center;
+                          _customOriginLocation = null;
+                        });
+                        unawaited(
+                          _resolveGpsOrPinAddress(
+                            center.lat,
+                            center.lng,
+                            isPickup: true,
+                          ),
+                        );
+                        unawaited(_refreshEstimateAndNearby());
+                      },
+                    );
                   },
                 ),
         ),
@@ -3851,7 +3944,9 @@ class _PickDropViewState extends State<PickDropView> {
                   children: [
                     // "Later" pill button (bottom-left above card)
                     Material(
-                      color: dark ? AppTheme.cardSurface(context) : Colors.white,
+                      color: dark
+                          ? AppTheme.cardSurface(context)
+                          : Colors.white,
                       borderRadius: BorderRadius.circular(24),
                       elevation: 4,
                       shadowColor: Colors.black.withValues(alpha: 0.16),
@@ -3870,16 +3965,16 @@ class _PickDropViewState extends State<PickDropView> {
                                 Icons.schedule_rounded,
                                 size: 18,
                                 color: dark
-                                    ? const Color(0xFFFCD36A)
+                                    ? AppTheme.brandSunshine
                                     : const Color(0xFF4B3621),
                               ),
                               const SizedBox(width: 6),
                               Text(
                                 _rideScheduledAt != null
                                     ? _rideScheduledAt!
-                                        .toLocal()
-                                        .toString()
-                                        .substring(5, 16)
+                                          .toLocal()
+                                          .toString()
+                                          .substring(5, 16)
                                     : 'Later',
                                 style: TextStyle(
                                   fontSize: 13.5,
@@ -3942,12 +4037,15 @@ class _PickDropViewState extends State<PickDropView> {
                               child: InkWell(
                                 onTap: () => _onSwitchTripType('one_way'),
                                 child: Container(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 14),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 14,
+                                  ),
                                   color: !_isReturnTrip
                                       ? (dark
-                                          ? Colors.white.withValues(alpha: 0.08)
-                                          : const Color(0xFFF2F3F5))
+                                            ? Colors.white.withValues(
+                                                alpha: 0.08,
+                                              )
+                                            : const Color(0xFFF2F3F5))
                                       : Colors.transparent,
                                   child: Row(
                                     mainAxisAlignment: MainAxisAlignment.center,
@@ -3972,7 +4070,9 @@ class _PickDropViewState extends State<PickDropView> {
                                             fontWeight: !_isReturnTrip
                                                 ? FontWeight.w700
                                                 : FontWeight.w500,
-                                            color: AppTheme.primaryText(context),
+                                            color: AppTheme.primaryText(
+                                              context,
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -3985,12 +4085,15 @@ class _PickDropViewState extends State<PickDropView> {
                               child: InkWell(
                                 onTap: () => _onSwitchTripType('return'),
                                 child: Container(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 14),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 14,
+                                  ),
                                   color: _isReturnTrip
                                       ? (dark
-                                          ? Colors.white.withValues(alpha: 0.08)
-                                          : const Color(0xFFF2F3F5))
+                                            ? Colors.white.withValues(
+                                                alpha: 0.08,
+                                              )
+                                            : const Color(0xFFF2F3F5))
                                       : Colors.transparent,
                                   child: Row(
                                     mainAxisAlignment: MainAxisAlignment.center,
@@ -4015,7 +4118,9 @@ class _PickDropViewState extends State<PickDropView> {
                                             fontWeight: _isReturnTrip
                                                 ? FontWeight.w700
                                                 : FontWeight.w500,
-                                            color: AppTheme.primaryText(context),
+                                            color: AppTheme.primaryText(
+                                              context,
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -4040,8 +4145,9 @@ class _PickDropViewState extends State<PickDropView> {
                                 _RideLocationField.pickup,
                               ),
                               child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 6),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 6,
+                                ),
                                 child: Row(
                                   children: [
                                     const SizedBox(
@@ -4122,8 +4228,9 @@ class _PickDropViewState extends State<PickDropView> {
                                   _RideLocationField.stop,
                                 ),
                                 child: Padding(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 6),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 6,
+                                  ),
                                   child: Row(
                                     children: [
                                       const SizedBox(
@@ -4163,8 +4270,8 @@ class _PickDropViewState extends State<PickDropView> {
                                         ),
                                         onPressed: () =>
                                             _openLocationSearchStep(
-                                          _RideLocationField.stop,
-                                        ),
+                                              _RideLocationField.stop,
+                                            ),
                                       ),
                                     ],
                                   ),
@@ -4211,8 +4318,9 @@ class _PickDropViewState extends State<PickDropView> {
                                     : _RideLocationField.drop,
                               ),
                               child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 6),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 6,
+                                ),
                                 child: Row(
                                   children: [
                                     const SizedBox(
@@ -4234,7 +4342,8 @@ class _PickDropViewState extends State<PickDropView> {
                                         style: TextStyle(
                                           fontSize: 15.5,
                                           fontWeight: FontWeight.w500,
-                                          color: (!_isReturnTrip &&
+                                          color:
+                                              (!_isReturnTrip &&
                                                   dropPlaceholder)
                                               ? AppTheme.mutedText(context)
                                               : AppTheme.primaryText(context),
@@ -4280,7 +4389,8 @@ class _PickDropViewState extends State<PickDropView> {
   Widget _buildRideRouteAndVehiclesStep(BuildContext context) {
     final dark = AppTheme.isDark(context);
     final activeTrip = widget.activeRide;
-    final liveDriverCoord = activeTrip?.driverOrRider?.lat != null &&
+    final liveDriverCoord =
+        activeTrip?.driverOrRider?.lat != null &&
             activeTrip?.driverOrRider?.lng != null
         ? LatLngCoord(
             lat: activeTrip!.driverOrRider!.lat!,
@@ -4321,11 +4431,11 @@ class _PickDropViewState extends State<PickDropView> {
                         : (_serverEstimate?.polyline ?? const []),
                     returnPolyline: activeTrip != null
                         ? (activeTrip.isReturnTrip
-                            ? activeTrip.returnRoutePolyline
-                            : const [])
+                              ? activeTrip.returnRoutePolyline
+                              : const [])
                         : (_isReturnTrip
-                            ? (_serverEstimate?.returnPolyline ?? const [])
-                            : const []),
+                              ? (_serverEstimate?.returnPolyline ?? const [])
+                              : const []),
                     nearbyDrivers: _nearbyDrivers,
                     liveDriverPosition: liveDriverCoord,
                   ),
@@ -4350,7 +4460,8 @@ class _PickDropViewState extends State<PickDropView> {
                                 icon: Icons.arrow_back_rounded,
                                 tooltip: 'Edit Locations',
                                 onTap: () => setState(
-                                  () => _rideStep = _RideFlowStep.locationSearch,
+                                  () =>
+                                      _rideStep = _RideFlowStep.locationSearch,
                                 ),
                               ),
                               _buildTopRightRideAvatarButton(),
@@ -4376,7 +4487,7 @@ class _PickDropViewState extends State<PickDropView> {
                       Expanded(
                         child: _buildMapRoutePill(
                           badgeLabel: 'Drop',
-                          badgeColor: const Color(0xFFF58220),
+                          badgeColor: AppTheme.brandTeal,
                           locationName: _destLoc.name,
                           onTap: () => _openLocationSearchStep(
                             _isReturnTrip
@@ -4507,16 +4618,32 @@ class _PickDropViewState extends State<PickDropView> {
                             decoration: BoxDecoration(
                               color: dark
                                   ? AppTheme.softSurface(context)
-                                  : const Color(0xFFF3F4F6),
+                                  : AppTheme.slate100,
                               borderRadius: BorderRadius.circular(14),
                             ),
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: const [
-                                ShimmerBox(width: 52, height: 12, borderRadius: 6),
-                                ShimmerBox(width: 64, height: 38, borderRadius: 10),
-                                ShimmerBox(width: 68, height: 12, borderRadius: 6),
-                                ShimmerBox(width: 82, height: 14, borderRadius: 6),
+                                ShimmerBox(
+                                  width: 52,
+                                  height: 12,
+                                  borderRadius: 6,
+                                ),
+                                ShimmerBox(
+                                  width: 64,
+                                  height: 38,
+                                  borderRadius: 10,
+                                ),
+                                ShimmerBox(
+                                  width: 68,
+                                  height: 12,
+                                  borderRadius: 6,
+                                ),
+                                ShimmerBox(
+                                  width: 82,
+                                  height: 14,
+                                  borderRadius: 6,
+                                ),
                               ],
                             ),
                           ),
@@ -4535,11 +4662,13 @@ class _PickDropViewState extends State<PickDropView> {
                             final est = _serverEstimate?.estimates
                                 .where((e) => e.vehicleType == v.id)
                                 .firstOrNull;
-                            final fallbackFare =
-                                _calculateFallbackVehicleFare(v);
+                            final fallbackFare = _calculateFallbackVehicleFare(
+                              v,
+                            );
                             final totalLkr =
                                 est?.totalFareLKR ?? fallbackFare.totalFareLKR;
-                            final savLkr = est?.savingsAllocationLKR ??
+                            final savLkr =
+                                est?.savingsAllocationLKR ??
                                 fallbackFare.savingsAllocationLKR;
                             final eta = est?.etaMins ?? v.etaMins;
 
@@ -4549,22 +4678,28 @@ class _PickDropViewState extends State<PickDropView> {
                               borderRadius: BorderRadius.circular(14),
                               child: Container(
                                 width: 126,
-                                padding:
-                                    const EdgeInsets.fromLTRB(8, 10, 8, 10),
+                                padding: const EdgeInsets.fromLTRB(
+                                  8,
+                                  10,
+                                  8,
+                                  10,
+                                ),
                                 decoration: BoxDecoration(
                                   color: isSel
                                       ? (dark
-                                          ? Colors.white.withValues(alpha: 0.08)
-                                          : const Color(0xFFF6F7F9))
+                                            ? Colors.white.withValues(
+                                                alpha: 0.08,
+                                              )
+                                            : const Color(0xFFF6F7F9))
                                       : (dark
-                                          ? AppTheme.cardSurface(context)
-                                          : Colors.white),
+                                            ? AppTheme.cardSurface(context)
+                                            : Colors.white),
                                   borderRadius: BorderRadius.circular(14),
                                   border: Border.all(
                                     color: isSel
                                         ? (dark
-                                            ? Colors.white
-                                            : const Color(0xFF1F2937))
+                                              ? Colors.white
+                                              : AppTheme.brandDeepTeal)
                                         : AppTheme.subtleBorder(context),
                                     width: isSel ? 1.5 : 1,
                                   ),
@@ -4597,8 +4732,9 @@ class _PickDropViewState extends State<PickDropView> {
                                           style: TextStyle(
                                             fontSize: 13,
                                             fontWeight: FontWeight.w600,
-                                            color:
-                                                AppTheme.primaryText(context),
+                                            color: AppTheme.primaryText(
+                                              context,
+                                            ),
                                           ),
                                         ),
                                         const SizedBox(width: 4),
@@ -4629,8 +4765,9 @@ class _PickDropViewState extends State<PickDropView> {
                                             style: TextStyle(
                                               fontSize: 14,
                                               fontWeight: FontWeight.w800,
-                                              color:
-                                                  AppTheme.primaryText(context),
+                                              color: AppTheme.primaryText(
+                                                context,
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -4638,14 +4775,14 @@ class _PickDropViewState extends State<PickDropView> {
                                         InkWell(
                                           onTap: () =>
                                               _showVehicleFareInfoDialog(
-                                            v,
-                                            totalLkr,
-                                            savLkr,
-                                          ),
+                                                v,
+                                                totalLkr,
+                                                savLkr,
+                                              ),
                                           child: const Icon(
                                             Icons.info_outline_rounded,
                                             size: 13,
-                                            color: Color(0xFF0EA5E9),
+                                            color: AppTheme.brandTeal,
                                           ),
                                         ),
                                       ],
@@ -4663,7 +4800,9 @@ class _PickDropViewState extends State<PickDropView> {
                     // 3-Segment Options Bar: Cash | Add note | Add Promo
                     Container(
                       decoration: BoxDecoration(
-                        color: dark ? AppTheme.softSurface(context) : Colors.white,
+                        color: dark
+                            ? AppTheme.softSurface(context)
+                            : Colors.white,
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
                           color: AppTheme.subtleBorder(context),
@@ -4700,7 +4839,9 @@ class _PickDropViewState extends State<PickDropView> {
                                           style: TextStyle(
                                             fontSize: 13.5,
                                             fontWeight: FontWeight.w700,
-                                            color: AppTheme.primaryText(context),
+                                            color: AppTheme.primaryText(
+                                              context,
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -4742,7 +4883,9 @@ class _PickDropViewState extends State<PickDropView> {
                                           style: TextStyle(
                                             fontSize: 13,
                                             fontWeight: FontWeight.w600,
-                                            color: AppTheme.primaryText(context),
+                                            color: AppTheme.primaryText(
+                                              context,
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -4812,8 +4955,8 @@ class _PickDropViewState extends State<PickDropView> {
                             ? null
                             : _openBookingConfirmation,
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFFFCD36A),
-                          foregroundColor: const Color(0xFF111827),
+                          backgroundColor: AppTheme.brandSunshine,
+                          foregroundColor: AppTheme.brandDeepTeal,
                           elevation: 0,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(28),
@@ -4824,7 +4967,7 @@ class _PickDropViewState extends State<PickDropView> {
                                 width: 20,
                                 height: 20,
                                 child: CircularProgressIndicator(
-                                  color: Color(0xFF111827),
+                                  color: AppTheme.brandDeepTeal,
                                   strokeWidth: 2.2,
                                 ),
                               )
@@ -4896,9 +5039,13 @@ class _PickDropViewState extends State<PickDropView> {
                             },
                           )
                         : gmap.GoogleMap(
+                            style: GodudeMapTheme.styleOf(context),
+                            buildingsEnabled: false,
                             initialCameraPosition: gmap.CameraPosition(
-                              target:
-                                  gmap.LatLng(_originLoc.lat, _originLoc.lng),
+                              target: gmap.LatLng(
+                                _originLoc.lat,
+                                _originLoc.lng,
+                              ),
                               zoom: 17.5,
                             ),
                             myLocationEnabled:
@@ -4980,15 +5127,15 @@ class _PickDropViewState extends State<PickDropView> {
                             onTap: _isConfirmingPayment
                                 ? null
                                 : () => setState(() {
-                                      _errorMsg = null;
-                                      if (_isParcel) {
-                                        _parcelStep =
-                                            _ParcelFlowStep.routeAndVehicles;
-                                      } else {
-                                        _rideStep =
-                                            _RideFlowStep.routeAndVehicles;
-                                      }
-                                    }),
+                                    _errorMsg = null;
+                                    if (_isParcel) {
+                                      _parcelStep =
+                                          _ParcelFlowStep.routeAndVehicles;
+                                    } else {
+                                      _rideStep =
+                                          _RideFlowStep.routeAndVehicles;
+                                    }
+                                  }),
                             child: SizedBox(
                               width: 44,
                               height: 44,
@@ -5010,10 +5157,7 @@ class _PickDropViewState extends State<PickDropView> {
                               unawaited(
                                 _confirmMapCtrl!.animateCamera(
                                   gmap.CameraUpdate.newLatLngZoom(
-                                    gmap.LatLng(
-                                      _originLoc.lat,
-                                      _originLoc.lng,
-                                    ),
+                                    gmap.LatLng(_originLoc.lat, _originLoc.lng),
                                     17.5,
                                   ),
                                 ),
@@ -5092,8 +5236,9 @@ class _PickDropViewState extends State<PickDropView> {
                             width: 42,
                             height: 42,
                             decoration: BoxDecoration(
-                              color: AppTheme.brandTeal
-                                  .withValues(alpha: dark ? 0.22 : 0.12),
+                              color: AppTheme.brandTeal.withValues(
+                                alpha: dark ? 0.22 : 0.12,
+                              ),
                               shape: BoxShape.circle,
                             ),
                             child: const Icon(
@@ -5158,8 +5303,9 @@ class _PickDropViewState extends State<PickDropView> {
                         height: 52,
                         child: ElevatedButton(
                           key: const ValueKey('confirm_booking_submit_btn'),
-                          onPressed:
-                              _isConfirmingPayment ? null : _handleBookRide,
+                          onPressed: _isConfirmingPayment
+                              ? null
+                              : _handleBookRide,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppTheme.brandTeal,
                             foregroundColor: Colors.white,
@@ -5213,7 +5359,7 @@ class _PickDropViewState extends State<PickDropView> {
                   height: 30,
                   child: CircularProgressIndicator(
                     strokeWidth: 2.8,
-                    color: Color(0xFF0F172A),
+                    color: AppTheme.brandDeepTeal,
                   ),
                 ),
               ),
@@ -5229,7 +5375,8 @@ class _PickDropViewState extends State<PickDropView> {
   Widget _buildRideSearchingDriversStep(BuildContext context) {
     final dark = AppTheme.isDark(context);
     final booking = _searchingBooking;
-    final pickupCoord = (booking?.pickupLat != null && booking?.pickupLng != null)
+    final pickupCoord =
+        (booking?.pickupLat != null && booking?.pickupLng != null)
         ? LatLngCoord(lat: booking!.pickupLat!, lng: booking.pickupLng!)
         : LatLngCoord(lat: _originLoc.lat, lng: _originLoc.lng);
     final pickupLoc = SriLankaLocation(
@@ -5241,7 +5388,8 @@ class _PickDropViewState extends State<PickDropView> {
       lat: pickupCoord.lat,
       lng: pickupCoord.lng,
     );
-    final isStillSearching = booking == null ||
+    final isStillSearching =
+        booking == null ||
         booking.status == 'Searching' ||
         booking.status == 'Searching Driver';
     final outerScale = [1.0, 1.18, 1.34][_searchingPulseStep % 3];
@@ -5271,7 +5419,8 @@ class _PickDropViewState extends State<PickDropView> {
                         distanceKm: 0,
                         etaMins: 0,
                         nearbyDrivers: _nearbyDrivers,
-                        liveDriverPosition: booking?.driverOrRider?.lat != null &&
+                        liveDriverPosition:
+                            booking?.driverOrRider?.lat != null &&
                                 booking?.driverOrRider?.lng != null
                             ? LatLngCoord(
                                 lat: booking!.driverOrRider!.lat!,
@@ -5280,6 +5429,8 @@ class _PickDropViewState extends State<PickDropView> {
                             : null,
                       )
                     : gmap.GoogleMap(
+                        style: GodudeMapTheme.styleOf(context),
+                        buildingsEnabled: false,
                         initialCameraPosition: gmap.CameraPosition(
                           target: gmap.LatLng(pickupCoord.lat, pickupCoord.lng),
                           zoom: 14.2,
@@ -5364,8 +5515,9 @@ class _PickDropViewState extends State<PickDropView> {
                                   ),
                                   boxShadow: [
                                     BoxShadow(
-                                      color:
-                                          Colors.black.withValues(alpha: 0.2),
+                                      color: Colors.black.withValues(
+                                        alpha: 0.2,
+                                      ),
                                       blurRadius: 8,
                                       offset: const Offset(0, 3),
                                     ),
@@ -5424,7 +5576,7 @@ class _PickDropViewState extends State<PickDropView> {
                         const SizedBox(width: 8),
                         Flexible(
                           child: Material(
-                            color: const Color(0xFF0F172A),
+                            color: AppTheme.brandDeepTeal,
                             borderRadius: BorderRadius.circular(22),
                             elevation: 4,
                             child: InkWell(
@@ -5544,12 +5696,13 @@ class _PickDropViewState extends State<PickDropView> {
                             decoration: BoxDecoration(
                               color: dark
                                   ? const Color(0xFF14532D)
-                                      .withValues(alpha: 0.32)
-                                  : const Color(0xFFECFDF5),
+                                        .withValues(alpha: 0.32)
+                                  : AppTheme.brandSoftMint,
                               borderRadius: BorderRadius.circular(14),
                               border: Border.all(
-                                color: const Color(0xFF10B981)
-                                    .withValues(alpha: 0.25),
+                                color: AppTheme.brandTeal.withValues(
+                                  alpha: 0.25,
+                                ),
                               ),
                             ),
                             child: Row(
@@ -5562,8 +5715,8 @@ class _PickDropViewState extends State<PickDropView> {
                                 const SizedBox(width: 10),
                                 Expanded(
                                   child: Text(
-                                    tipMessages[
-                                        _searchingTipIdx % tipMessages.length],
+                                    tipMessages[_searchingTipIdx %
+                                        tipMessages.length],
                                     style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w600,
@@ -5633,7 +5786,7 @@ class _PickDropViewState extends State<PickDropView> {
                                               vertical: 3,
                                             ),
                                             decoration: BoxDecoration(
-                                              color: const Color(0xFFDBEAFE),
+                                              color: const Color(0xFFD5F1F3),
                                               borderRadius:
                                                   BorderRadius.circular(8),
                                             ),
@@ -5642,7 +5795,7 @@ class _PickDropViewState extends State<PickDropView> {
                                               style: const TextStyle(
                                                 fontSize: 11,
                                                 fontWeight: FontWeight.w800,
-                                                color: Color(0xFF1E40AF),
+                                                color: AppTheme.brandTealDark,
                                               ),
                                             ),
                                           ),
@@ -5653,7 +5806,7 @@ class _PickDropViewState extends State<PickDropView> {
                                               vertical: 3,
                                             ),
                                             decoration: BoxDecoration(
-                                              color: const Color(0xFFDCFCE7),
+                                              color: AppTheme.brandSoftMint,
                                               borderRadius:
                                                   BorderRadius.circular(8),
                                             ),
@@ -5662,7 +5815,7 @@ class _PickDropViewState extends State<PickDropView> {
                                               style: const TextStyle(
                                                 fontSize: 11,
                                                 fontWeight: FontWeight.w800,
-                                                color: Color(0xFF166534),
+                                                color: AppTheme.brandTealDark,
                                               ),
                                             ),
                                           ),
@@ -5721,28 +5874,11 @@ class _PickDropViewState extends State<PickDropView> {
 
                         const SizedBox(height: 14),
 
-                        // 4-Segment animated progress bar (Screenshot 5 & Video 00:36-00:55)
-                        Row(
-                          children: List.generate(4, (idx) {
-                            final active = idx == _searchingProgressIdx;
-                            return Expanded(
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 300),
-                                height: 6,
-                                margin: EdgeInsets.only(right: idx < 3 ? 6 : 0),
-                                decoration: BoxDecoration(
-                                  color: active
-                                      ? (dark
-                                          ? Colors.white
-                                          : const Color(0xFF111827))
-                                      : (dark
-                                          ? Colors.white.withValues(alpha: 0.14)
-                                          : const Color(0xFFE5E7EB)),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                              ),
-                            );
-                          }),
+                        // 4-segment search progress: each bar fills in turn (PickMe style)
+                        _SequentialSegmentBar(
+                          segments: 4,
+                          dark: dark,
+                          animate: !_isAutomatedTest,
                         ),
 
                         if (booking?.noDriverReason != null ||
@@ -5808,7 +5944,7 @@ class _PickDropViewState extends State<PickDropView> {
                           decoration: BoxDecoration(
                             color: dark
                                 ? const Color(0xFF422006)
-                                    .withValues(alpha: 0.45)
+                                      .withValues(alpha: 0.45)
                                 : const Color(0xFFFFF8E7),
                             borderRadius: BorderRadius.circular(16),
                             border: Border.all(
@@ -5861,7 +5997,7 @@ class _PickDropViewState extends State<PickDropView> {
                                     ? null
                                     : _openSelectMultipleVehiclesSheet,
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF0F172A),
+                                  backgroundColor: AppTheme.brandDeepTeal,
                                   foregroundColor: Colors.white,
                                   elevation: 0,
                                   padding: const EdgeInsets.symmetric(
@@ -5935,8 +6071,9 @@ class _PickDropViewState extends State<PickDropView> {
                                 vertical: 5,
                               ),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF10B981)
-                                    .withValues(alpha: 0.14),
+                                color: AppTheme.brandTeal.withValues(
+                                  alpha: 0.14,
+                                ),
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               child: Text(
@@ -5944,7 +6081,7 @@ class _PickDropViewState extends State<PickDropView> {
                                 style: const TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w900,
-                                  color: Color(0xFF059669),
+                                  color: AppTheme.brandTealDark,
                                 ),
                               ),
                             ),
@@ -5968,7 +6105,8 @@ class _PickDropViewState extends State<PickDropView> {
                               child: OutlinedButton.icon(
                                 onPressed: _isCopyingShareLink
                                     ? null
-                                    : () => _copySearchingRideShareLink(booking),
+                                    : () =>
+                                          _copySearchingRideShareLink(booking),
                                 icon: const Icon(Icons.copy_rounded, size: 16),
                                 label: const Text(
                                   'Copy Share Link',
@@ -5982,8 +6120,9 @@ class _PickDropViewState extends State<PickDropView> {
                                   side: const BorderSide(
                                     color: AppTheme.primaryBlue,
                                   ),
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 12),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 12,
+                                  ),
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(24),
                                   ),
@@ -6000,8 +6139,9 @@ class _PickDropViewState extends State<PickDropView> {
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: AppTheme.brandTeal,
                                   foregroundColor: Colors.white,
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 12),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 12,
+                                  ),
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(24),
                                   ),
@@ -6043,8 +6183,10 @@ class _PickDropViewState extends State<PickDropView> {
             if (_showCancelSuccessBanner)
               Container(
                 color: const Color(0xFF1E8E3E),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
                 child: const Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -6083,12 +6225,12 @@ class _PickDropViewState extends State<PickDropView> {
                     onPressed: _isCancellingRide
                         ? null
                         : () => setState(() {
-                              if (_isParcel) {
-                                _parcelStep = _ParcelFlowStep.searchingDrivers;
-                              } else {
-                                _rideStep = _RideFlowStep.searchingDrivers;
-                              }
-                            }),
+                            if (_isParcel) {
+                              _parcelStep = _ParcelFlowStep.searchingDrivers;
+                            } else {
+                              _rideStep = _RideFlowStep.searchingDrivers;
+                            }
+                          }),
                   ),
                   const SizedBox(width: 4),
                   Expanded(
@@ -6130,13 +6272,13 @@ class _PickDropViewState extends State<PickDropView> {
                           onTap: _isCancellingRide
                               ? null
                               : () => setState(
-                                    () => _selectedCancelReason = reason,
-                                  ),
+                                  () => _selectedCancelReason = reason,
+                                ),
                           child: Container(
                             color: selected
                                 ? (dark
-                                    ? Colors.white.withValues(alpha: 0.10)
-                                    : const Color(0xFFF3F4F6))
+                                      ? Colors.white.withValues(alpha: 0.10)
+                                      : AppTheme.slate100)
                                 : Colors.transparent,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 20,
@@ -6213,11 +6355,11 @@ class _PickDropViewState extends State<PickDropView> {
                   key: const ValueKey('ride_cancel_submit_btn'),
                   onPressed: canSubmit ? _submitRideCancellation : null,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFFCD36A),
-                    foregroundColor: const Color(0xFF111827),
+                    backgroundColor: AppTheme.brandSunshine,
+                    foregroundColor: AppTheme.brandDeepTeal,
                     disabledBackgroundColor: dark
                         ? Colors.white.withValues(alpha: 0.12)
-                        : const Color(0xFFE5E7EB),
+                        : AppTheme.slate200,
                     disabledForegroundColor: AppTheme.mutedText(context),
                     elevation: 0,
                     shape: RoundedRectangleBorder(
@@ -6230,7 +6372,7 @@ class _PickDropViewState extends State<PickDropView> {
                           height: 22,
                           child: CircularProgressIndicator(
                             strokeWidth: 2.4,
-                            color: Color(0xFF111827),
+                            color: AppTheme.brandDeepTeal,
                           ),
                         )
                       : const Text(
@@ -6270,8 +6412,10 @@ class _PickDropViewState extends State<PickDropView> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
                   color: badgeColor,
                   borderRadius: BorderRadius.circular(16),
@@ -6319,605 +6463,551 @@ class _PickDropViewState extends State<PickDropView> {
     return Material(
       color: AppTheme.cardSurface(context),
       child: SingleChildScrollView(
-      padding: const EdgeInsets.only(bottom: 60),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Top PickMe-styled Bar with "Book for a friend" pill + Skip (Screenshot 2)
-          SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-              child: Row(
-                children: [
-                  IconButton(
-                    icon: Icon(
-                      Icons.arrow_back_rounded,
-                      color: AppTheme.primaryText(context),
+        padding: const EdgeInsets.only(bottom: 60),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Top PickMe-styled Bar with "Book for a friend" pill + Skip (Screenshot 2)
+            SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+                child: Row(
+                  children: [
+                    IconButton(
+                      icon: Icon(
+                        Icons.arrow_back_rounded,
+                        color: AppTheme.primaryText(context),
+                      ),
+                      onPressed: () {
+                        setState(() => _rideStep = _RideFlowStep.mapHome);
+                      },
                     ),
-                    onPressed: () {
-                      setState(() => _rideStep = _RideFlowStep.mapHome);
-                    },
-                  ),
-                  Expanded(
-                    child: Center(
-                      child: InkWell(
-                        onTap: _openBookForFriendModal,
-                        borderRadius: BorderRadius.circular(24),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 18, vertical: 9),
-                          decoration: BoxDecoration(
-                            color: AppTheme.brandTeal,
-                            borderRadius: BorderRadius.circular(24),
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppTheme.brandTeal
-                                    .withValues(alpha: 0.25),
-                                blurRadius: 8,
-                                offset: const Offset(0, 3),
-                              ),
-                            ],
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.person_outline_rounded,
-                                  color: Colors.white, size: 18),
-                              const SizedBox(width: 7),
-                              Flexible(
-                                child: Text(
-                                  _friendName.isNotEmpty
-                                      ? 'For $_friendName'
-                                      : 'Book for a friend',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w700,
+                    Expanded(
+                      child: Center(
+                        child: InkWell(
+                          onTap: _openBookForFriendModal,
+                          borderRadius: BorderRadius.circular(24),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 18,
+                              vertical: 9,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.brandTeal,
+                              borderRadius: BorderRadius.circular(24),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AppTheme.brandTeal.withValues(
+                                    alpha: 0.25,
+                                  ),
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.person_outline_rounded,
+                                  color: Colors.white,
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 7),
+                                Flexible(
+                                  child: Text(
+                                    _friendName.isNotEmpty
+                                        ? 'For $_friendName'
+                                        : 'Book for a friend',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
                     ),
+                    TextButton(
+                      key: const ValueKey('ride_step2_skip_btn'),
+                      onPressed: () {
+                        setState(
+                          () => _rideStep = _RideFlowStep.routeAndVehicles,
+                        );
+                        unawaited(_refreshEstimateAndNearby());
+                      },
+                      child: Text(
+                        'Skip',
+                        style: TextStyle(
+                          color: AppTheme.mutedText(context),
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            // One way | Return trip* Segmented Tabs (Screenshot 1 & 4)
+            Container(
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(color: AppTheme.subtleBorder(context)),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => _onSwitchTripType('one_way'),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        color: !_isReturnTrip
+                            ? (AppTheme.isDark(context)
+                                  ? Colors.white.withValues(alpha: 0.08)
+                                  : AppTheme.slate100)
+                            : Colors.transparent,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              !_isReturnTrip
+                                  ? Icons.check_circle_rounded
+                                  : Icons.radio_button_unchecked,
+                              size: 18,
+                              color: !_isReturnTrip
+                                  ? AppTheme.primaryText(context)
+                                  : AppTheme.mutedText(context),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'One way',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: !_isReturnTrip
+                                    ? FontWeight.w800
+                                    : FontWeight.w500,
+                                color: AppTheme.primaryText(context),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
-                  TextButton(
-                    key: const ValueKey('ride_step2_skip_btn'),
-                    onPressed: () {
-                      setState(
-                        () => _rideStep = _RideFlowStep.routeAndVehicles,
-                      );
-                      unawaited(_refreshEstimateAndNearby());
-                    },
-                    child: Text(
-                      'Skip',
-                      style: TextStyle(
-                        color: AppTheme.mutedText(context),
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => _onSwitchTripType('return'),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        color: _isReturnTrip
+                            ? (AppTheme.isDark(context)
+                                  ? Colors.white.withValues(alpha: 0.08)
+                                  : AppTheme.slate100)
+                            : Colors.transparent,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              _isReturnTrip
+                                  ? Icons.check_circle_rounded
+                                  : Icons.radio_button_unchecked,
+                              size: 18,
+                              color: _isReturnTrip
+                                  ? AppTheme.primaryText(context)
+                                  : AppTheme.mutedText(context),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Return trip*',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: _isReturnTrip
+                                    ? FontWeight.w800
+                                    : FontWeight.w500,
+                                color: AppTheme.primaryText(context),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ],
               ),
             ),
-          ),
 
-          // One way | Return trip* Segmented Tabs (Screenshot 1 & 4)
-          Container(
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: AppTheme.subtleBorder(context)),
+            // Route Input Fields:
+            // One way     -> PICKUP, DROP (2 fields)
+            // Return trip -> PICKUP, STOP, DROP (3 fields, DROP auto-populated from PICKUP!)
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+              decoration: BoxDecoration(
+                color: AppTheme.cardSurface(context),
+                border: Border(
+                  bottom: BorderSide(color: AppTheme.subtleBorder(context)),
+                ),
               ),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: InkWell(
-                    onTap: () => _onSwitchTripType('one_way'),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 13),
-                      color: !_isReturnTrip
-                          ? (AppTheme.isDark(context)
-                              ? Colors.white.withValues(alpha: 0.08)
-                              : const Color(0xFFF3F4F6))
-                          : Colors.transparent,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            !_isReturnTrip
-                                ? Icons.check_circle_rounded
-                                : Icons.radio_button_unchecked,
-                            size: 18,
-                            color: !_isReturnTrip
-                                ? AppTheme.primaryText(context)
-                                : AppTheme.mutedText(context),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            'One way',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: !_isReturnTrip
-                                  ? FontWeight.w800
-                                  : FontWeight.w500,
-                              color: AppTheme.primaryText(context),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: InkWell(
-                    onTap: () => _onSwitchTripType('return'),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 13),
-                      color: _isReturnTrip
-                          ? (AppTheme.isDark(context)
-                              ? Colors.white.withValues(alpha: 0.08)
-                              : const Color(0xFFF3F4F6))
-                          : Colors.transparent,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            _isReturnTrip
-                                ? Icons.check_circle_rounded
-                                : Icons.radio_button_unchecked,
-                            size: 18,
-                            color: _isReturnTrip
-                                ? AppTheme.primaryText(context)
-                                : AppTheme.mutedText(context),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Return trip*',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: _isReturnTrip
-                                  ? FontWeight.w800
-                                  : FontWeight.w500,
-                              color: AppTheme.primaryText(context),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // Route Input Fields:
-          // One way     -> PICKUP, DROP (2 fields)
-          // Return trip -> PICKUP, STOP, DROP (3 fields, DROP auto-populated from PICKUP!)
-          Container(
-            padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-            decoration: BoxDecoration(
-              color: AppTheme.cardSurface(context),
-              border: Border(
-                bottom: BorderSide(color: AppTheme.subtleBorder(context)),
-              ),
-            ),
-            child: Column(
-              children: [
-                // PICKUP FIELD
-                _buildPickMeFieldRow(
-                  label: 'PICKUP',
-                  labelColor: AppTheme.primaryBlue,
-                  controller: _pickupFieldController,
-                  focusNode: _pickupFocus,
-                  hint: 'Enter pickup location...',
-                  showDottedBelow: true,
-                  onTap: () {
-                    setState(() => _activeField = _RideLocationField.pickup);
-                    _pickupFocus.requestFocus();
-                  },
-                  onChanged: (val) =>
-                      _onInlineQueryChanged(_RideLocationField.pickup, val),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: 'Detect Live GPS',
-                        constraints: const BoxConstraints(),
-                        padding: const EdgeInsets.all(6),
-                        icon: const Icon(Icons.my_location_rounded,
-                            size: 17, color: AppTheme.primaryBlue),
-                        onPressed: _useCurrentGps,
-                      ),
-                      IconButton(
-                        tooltip: 'Clear Pickup',
-                        constraints: const BoxConstraints(),
-                        padding: const EdgeInsets.all(6),
-                        icon: Icon(Icons.close,
-                            size: 18, color: AppTheme.primaryText(context)),
-                        onPressed: () {
-                          _pickupFieldController.clear();
-                          _onInlineQueryChanged(_RideLocationField.pickup, '');
-                          _pickupFocus.requestFocus();
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-
-                if (_isReturnTrip) ...[
-                  // STOP FIELD (Return trip turnaround destination)
+              child: Column(
+                children: [
+                  // PICKUP FIELD
                   _buildPickMeFieldRow(
-                    label: 'STOP',
-                    labelColor: const Color(0xFFB45309),
-                    controller: _stopFieldController,
-                    focusNode: _stopFocus,
-                    hint: 'Where are you going?',
+                    label: 'PICKUP',
+                    labelColor: AppTheme.primaryBlue,
+                    controller: _pickupFieldController,
+                    focusNode: _pickupFocus,
+                    hint: 'Enter pickup location...',
                     showDottedBelow: true,
                     onTap: () {
-                      setState(() => _activeField = _RideLocationField.stop);
-                      _stopFocus.requestFocus();
+                      setState(() => _activeField = _RideLocationField.pickup);
+                      _pickupFocus.requestFocus();
                     },
                     onChanged: (val) =>
-                        _onInlineQueryChanged(_RideLocationField.stop, val),
-                    trailing: _stopFieldController.text.isNotEmpty
-                        ? IconButton(
-                            constraints: const BoxConstraints(),
-                            padding: const EdgeInsets.all(6),
-                            icon: Icon(Icons.close,
-                                size: 18, color: AppTheme.primaryText(context)),
-                            onPressed: () {
-                              setState(() {
-                                _stopFieldController.clear();
-                                _hasSelectedStopOrDrop = false;
-                                _customDestLocation = null;
-                                _customDestPin = null;
-                              });
-                              _onInlineQueryChanged(_RideLocationField.stop, '');
-                              _stopFocus.requestFocus();
-                            },
-                          )
-                        : null,
+                        _onInlineQueryChanged(_RideLocationField.pickup, val),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Detect Live GPS',
+                          constraints: const BoxConstraints(),
+                          padding: const EdgeInsets.all(6),
+                          icon: const Icon(
+                            Icons.my_location_rounded,
+                            size: 17,
+                            color: AppTheme.primaryBlue,
+                          ),
+                          onPressed: _useCurrentGps,
+                        ),
+                        IconButton(
+                          tooltip: 'Clear Pickup',
+                          constraints: const BoxConstraints(),
+                          padding: const EdgeInsets.all(6),
+                          icon: Icon(
+                            Icons.close,
+                            size: 18,
+                            color: AppTheme.primaryText(context),
+                          ),
+                          onPressed: () {
+                            _pickupFieldController.clear();
+                            _onInlineQueryChanged(
+                              _RideLocationField.pickup,
+                              '',
+                            );
+                            _pickupFocus.requestFocus();
+                          },
+                        ),
+                      ],
+                    ),
                   ),
-                ],
 
-                // DROP FIELD
-                // In One Way: searchable destination ("Where are you going?")
-                // In Return Trip: auto-populated with original PICKUP location!
-                _buildPickMeFieldRow(
-                  label: 'DROP',
-                  labelColor: const Color(0xFFB45309),
-                  controller: _dropFieldController,
-                  focusNode: _dropFocus,
-                  hint: 'Where are you going?',
-                  showDottedBelow: false,
-                  onTap: () {
-                    setState(() => _activeField = _RideLocationField.drop);
-                    _dropFocus.requestFocus();
-                  },
-                  onChanged: (val) =>
-                      _onInlineQueryChanged(_RideLocationField.drop, val),
-                  trailing: _isReturnTrip
-                      ? (_returnDropOverriddenByUser
-                          ? IconButton(
-                              tooltip: 'Reset to Pickup Location',
-                              constraints: const BoxConstraints(),
-                              padding: const EdgeInsets.all(6),
-                              icon: const Icon(Icons.restart_alt_rounded,
-                                  size: 18, color: AppTheme.primaryBlue),
-                              onPressed: () {
-                                setState(() {
-                                  _customReturnDestLocation = null;
-                                  _returnDropOverriddenByUser = false;
-                                  _dropFieldController.text = _originLoc.name;
-                                });
-                                unawaited(_refreshEstimateAndNearby());
-                              },
-                            )
-                          : null)
-                      : (_dropFieldController.text.isNotEmpty
+                  if (_isReturnTrip) ...[
+                    // STOP FIELD (Return trip turnaround destination)
+                    _buildPickMeFieldRow(
+                      label: 'STOP',
+                      labelColor: const Color(0xFFB45309),
+                      controller: _stopFieldController,
+                      focusNode: _stopFocus,
+                      hint: 'Where are you going?',
+                      showDottedBelow: true,
+                      onTap: () {
+                        setState(() => _activeField = _RideLocationField.stop);
+                        _stopFocus.requestFocus();
+                      },
+                      onChanged: (val) =>
+                          _onInlineQueryChanged(_RideLocationField.stop, val),
+                      trailing: _stopFieldController.text.isNotEmpty
                           ? IconButton(
                               constraints: const BoxConstraints(),
                               padding: const EdgeInsets.all(6),
-                              icon: Icon(Icons.close,
-                                  size: 18,
-                                  color: AppTheme.primaryText(context)),
+                              icon: Icon(
+                                Icons.close,
+                                size: 18,
+                                color: AppTheme.primaryText(context),
+                              ),
                               onPressed: () {
                                 setState(() {
-                                  _dropFieldController.clear();
+                                  _stopFieldController.clear();
                                   _hasSelectedStopOrDrop = false;
                                   _customDestLocation = null;
                                   _customDestPin = null;
                                 });
                                 _onInlineQueryChanged(
-                                    _RideLocationField.drop, '');
-                                _dropFocus.requestFocus();
+                                  _RideLocationField.stop,
+                                  '',
+                                );
+                                _stopFocus.requestFocus();
                               },
                             )
-                          : IconButton(
-                              tooltip: 'Select on Map',
-                              constraints: const BoxConstraints(),
-                              padding: const EdgeInsets.all(6),
-                              icon: Icon(Icons.add,
-                                  size: 22,
-                                  color: AppTheme.primaryText(context)),
-                              onPressed: () => _openSetLocationOnMapPicker(
-                                initialField: _RideLocationField.drop,
-                              ),
-                            )),
-                ),
-              ],
-            ),
-          ),
-
-          if (_pickupGpsNotice != null || _isDetectingPickupGps)
-            _buildPickupGpsBanner(context),
-
-          // Live Autocomplete Results (when user types in Pickup / Stop / Drop)
-          if (_showInlineResults) ...[
-            if (_isSearchingInline)
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: CardListSkeleton(count: 3),
-              )
-            else if (_inlineSuggestions.isEmpty)
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: Text(
-                  'No matching Sri Lankan locations found. Try another street or town, or choose "Set location on map" below.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12, color: AppTheme.mutedText(context)),
-                ),
-              )
-            else
-              ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: _inlineSuggestions.length,
-                separatorBuilder: (_, _) =>
-                    Divider(height: 1, color: AppTheme.subtleBorder(context)),
-                itemBuilder: (ctx, i) {
-                  final loc = _inlineSuggestions[i];
-                  return ListTile(
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                    leading: const CircleAvatar(
-                      radius: 18,
-                      backgroundColor: Color(0xFFFFF3E0),
-                      child: Icon(Icons.location_on_rounded,
-                          size: 20, color: Color(0xFFF58220)),
+                          : null,
                     ),
-                    title: Text(
-                      loc.name,
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w600,
+                  ],
+
+                  // DROP FIELD
+                  // In One Way: searchable destination ("Where are you going?")
+                  // In Return Trip: auto-populated with original PICKUP location!
+                  _buildPickMeFieldRow(
+                    label: 'DROP',
+                    labelColor: const Color(0xFFB45309),
+                    controller: _dropFieldController,
+                    focusNode: _dropFocus,
+                    hint: 'Where are you going?',
+                    showDottedBelow: false,
+                    onTap: () {
+                      setState(() => _activeField = _RideLocationField.drop);
+                      _dropFocus.requestFocus();
+                    },
+                    onChanged: (val) =>
+                        _onInlineQueryChanged(_RideLocationField.drop, val),
+                    trailing: _isReturnTrip
+                        ? (_returnDropOverriddenByUser
+                              ? IconButton(
+                                  tooltip: 'Reset to Pickup Location',
+                                  constraints: const BoxConstraints(),
+                                  padding: const EdgeInsets.all(6),
+                                  icon: const Icon(
+                                    Icons.restart_alt_rounded,
+                                    size: 18,
+                                    color: AppTheme.primaryBlue,
+                                  ),
+                                  onPressed: () {
+                                    setState(() {
+                                      _customReturnDestLocation = null;
+                                      _returnDropOverriddenByUser = false;
+                                      _dropFieldController.text =
+                                          _originLoc.name;
+                                    });
+                                    unawaited(_refreshEstimateAndNearby());
+                                  },
+                                )
+                              : null)
+                        : (_dropFieldController.text.isNotEmpty
+                              ? IconButton(
+                                  constraints: const BoxConstraints(),
+                                  padding: const EdgeInsets.all(6),
+                                  icon: Icon(
+                                    Icons.close,
+                                    size: 18,
+                                    color: AppTheme.primaryText(context),
+                                  ),
+                                  onPressed: () {
+                                    setState(() {
+                                      _dropFieldController.clear();
+                                      _hasSelectedStopOrDrop = false;
+                                      _customDestLocation = null;
+                                      _customDestPin = null;
+                                    });
+                                    _onInlineQueryChanged(
+                                      _RideLocationField.drop,
+                                      '',
+                                    );
+                                    _dropFocus.requestFocus();
+                                  },
+                                )
+                              : IconButton(
+                                  tooltip: 'Select on Map',
+                                  constraints: const BoxConstraints(),
+                                  padding: const EdgeInsets.all(6),
+                                  icon: Icon(
+                                    Icons.add,
+                                    size: 22,
+                                    color: AppTheme.primaryText(context),
+                                  ),
+                                  onPressed: () => _openSetLocationOnMapPicker(
+                                    initialField: _RideLocationField.drop,
+                                  ),
+                                )),
+                  ),
+                ],
+              ),
+            ),
+
+            if (_pickupGpsNotice != null || _isDetectingPickupGps)
+              _buildPickupGpsBanner(context),
+
+            // Live Autocomplete Results (when user types in Pickup / Stop / Drop)
+            if (_showInlineResults) ...[
+              if (_isSearchingInline)
+                const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: CardListSkeleton(count: 3),
+                )
+              else if (_inlineSuggestions.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Text(
+                    'No matching Sri Lankan locations found. Try another street or town, or choose "Set location on map" below.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.mutedText(context),
+                    ),
+                  ),
+                )
+              else
+                ListView.separated(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: _inlineSuggestions.length,
+                  separatorBuilder: (_, _) =>
+                      Divider(height: 1, color: AppTheme.subtleBorder(context)),
+                  itemBuilder: (ctx, i) {
+                    final loc = _inlineSuggestions[i];
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 4,
+                      ),
+                      leading: const CircleAvatar(
+                        radius: 18,
+                        backgroundColor: AppTheme.brandSoftMint,
+                        child: Icon(
+                          Icons.location_on_rounded,
+                          size: 20,
+                          color: AppTheme.brandTeal,
+                        ),
+                      ),
+                      title: Text(
+                        loc.name,
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.primaryText(context),
+                        ),
+                      ),
+                      subtitle:
+                          loc.address.isNotEmpty && loc.address != loc.name
+                          ? Text(
+                              loc.address.contains(loc.city)
+                                  ? loc.address
+                                  : '${loc.address}, ${loc.city}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppTheme.mutedText(context),
+                              ),
+                            )
+                          : null,
+                      trailing: Icon(
+                        Icons.person_pin_circle_outlined,
+                        size: 22,
                         color: AppTheme.primaryText(context),
                       ),
-                    ),
-                    subtitle: loc.address.isNotEmpty && loc.address != loc.name
-                        ? Text(
-                            loc.address.contains(loc.city)
-                                ? loc.address
-                                : '${loc.address}, ${loc.city}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppTheme.mutedText(context),
-                            ),
-                          )
-                        : null,
-                    trailing: Icon(
-                      Icons.person_pin_circle_outlined,
-                      size: 22,
-                      color: AppTheme.primaryText(context),
-                    ),
-                    onTap: () =>
-                        _applySelectedLocation(loc, field: _activeField),
-                  );
-                },
-              ),
-          ] else ...[
-            // PickMe Action Rows: Saved Addresses | Set location on map | Home | Work | Recent Locations
-            InkWell(
-              onTap: _openSavedAddressesPicker,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(color: AppTheme.subtleBorder(context)),
-                  ),
+                      onTap: () =>
+                          _applySelectedLocation(loc, field: _activeField),
+                    );
+                  },
                 ),
-                child: Row(
-                  children: [
-                    Icon(Icons.favorite_border_rounded,
-                        size: 20, color: AppTheme.primaryText(context)),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Text(
-                        'Saved Addresses',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w800,
-                          color: AppTheme.primaryText(context),
-                        ),
-                      ),
-                    ),
-                    Icon(Icons.chevron_right_rounded,
-                        size: 20, color: AppTheme.mutedText(context)),
-                  ],
-                ),
-              ),
-            ),
-
-            InkWell(
-              onTap: () => _openSetLocationOnMapPicker(
-                initialField: _activeField,
-              ),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(color: AppTheme.subtleBorder(context)),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.pin_drop_outlined,
-                        size: 20, color: AppTheme.primaryText(context)),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Text(
-                        'Set location on map',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w800,
-                          color: AppTheme.primaryText(context),
-                        ),
-                      ),
-                    ),
-                    Icon(Icons.chevron_right_rounded,
-                        size: 20, color: AppTheme.mutedText(context)),
-                  ],
-                ),
-              ),
-            ),
-
-            // Add Home / Home
-            InkWell(
-              onTap: () => _handleHomeOrWorkTap('Home'),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 17,
-                      backgroundColor: const Color(0xFFFEF3C7),
-                      child: const Icon(Icons.home_outlined,
-                          size: 18, color: Color(0xFFD97706)),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            savedHome != null ? 'Home' : 'Add Home',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppTheme.primaryText(context),
-                            ),
-                          ),
-                          if (savedHome != null)
-                            Text(
-                              '${savedHome.addressLine}, ${savedHome.city}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: AppTheme.mutedText(context),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    Icon(
-                      savedHome != null
-                          ? Icons.chevron_right_rounded
-                          : Icons.add,
-                      size: 20,
-                      color: AppTheme.mutedText(context),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            // Add Work / Work
-            InkWell(
-              onTap: () => _handleHomeOrWorkTap('Work'),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 17,
-                      backgroundColor: const Color(0xFFFEF3C7),
-                      child: const Icon(Icons.work_outline_rounded,
-                          size: 18, color: Color(0xFFD97706)),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            savedWork != null ? 'Work' : 'Add Work',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppTheme.primaryText(context),
-                            ),
-                          ),
-                          if (savedWork != null)
-                            Text(
-                              '${savedWork.addressLine}, ${savedWork.city}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: AppTheme.mutedText(context),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    Icon(
-                      savedWork != null
-                          ? Icons.chevron_right_rounded
-                          : Icons.add,
-                      size: 20,
-                      color: AppTheme.mutedText(context),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            // Recent Locations (Real user history / saved recents - zero hardcoded entries)
-            for (final recent in _recentLocations)
+            ] else ...[
+              // PickMe Action Rows: Saved Addresses | Set location on map | Home | Work | Recent Locations
               InkWell(
-                onTap: () {
-                  final target = _isReturnTrip &&
-                          _activeField == _RideLocationField.drop
-                      ? _RideLocationField.drop
-                      : (_isReturnTrip &&
-                              _activeField != _RideLocationField.pickup
-                          ? _RideLocationField.stop
-                          : _activeField);
-                  _applySelectedLocation(recent, field: target);
-                },
+                onTap: _openSavedAddressesPicker,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 15,
+                  ),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: AppTheme.subtleBorder(context)),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.favorite_border_rounded,
+                        size: 20,
+                        color: AppTheme.primaryText(context),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Text(
+                          'Saved Addresses',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.primaryText(context),
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: AppTheme.mutedText(context),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              InkWell(
+                onTap: () =>
+                    _openSetLocationOnMapPicker(initialField: _activeField),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 15,
+                  ),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: AppTheme.subtleBorder(context)),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.pin_drop_outlined,
+                        size: 20,
+                        color: AppTheme.primaryText(context),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Text(
+                          'Set location on map',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.primaryText(context),
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: AppTheme.mutedText(context),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              // Add Home / Home
+              InkWell(
+                onTap: () => _handleHomeOrWorkTap('Home'),
                 child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 13,
+                  ),
                   child: Row(
                     children: [
                       CircleAvatar(
                         radius: 17,
                         backgroundColor: const Color(0xFFFEF3C7),
-                        child: const Icon(Icons.history_rounded,
-                            size: 18, color: Color(0xFFD97706)),
+                        child: const Icon(
+                          Icons.home_outlined,
+                          size: 18,
+                          color: Color(0xFFD97706),
+                        ),
                       ),
                       const SizedBox(width: 14),
                       Expanded(
@@ -6925,18 +7015,16 @@ class _PickDropViewState extends State<PickDropView> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              recent.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                              savedHome != null ? 'Home' : 'Add Home',
                               style: TextStyle(
                                 fontSize: 13.5,
                                 fontWeight: FontWeight.w600,
                                 color: AppTheme.primaryText(context),
                               ),
                             ),
-                            if (recent.address.isNotEmpty)
+                            if (savedHome != null)
                               Text(
-                                recent.address,
+                                '${savedHome.addressLine}, ${savedHome.city}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -6947,93 +7035,232 @@ class _PickDropViewState extends State<PickDropView> {
                           ],
                         ),
                       ),
-                      Icon(Icons.chevron_right_rounded,
-                          size: 20, color: AppTheme.mutedText(context)),
+                      Icon(
+                        savedHome != null
+                            ? Icons.chevron_right_rounded
+                            : Icons.add,
+                        size: 20,
+                        color: AppTheme.mutedText(context),
+                      ),
                     ],
                   ),
                 ),
               ),
 
-            // Popular Sri Lankan Destinations (orange pin style matching Screenshot 2)
-            for (final loc in widget.locations
-                .where((l) => l.id != _originLoc.id)
-                .take(6))
-              Column(
-                children: [
-                  Divider(height: 1, color: AppTheme.subtleBorder(context)),
-                  ListTile(
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-                    leading: const CircleAvatar(
-                      radius: 18,
-                      backgroundColor: Color(0xFFFFF3E0),
-                      child: Icon(Icons.location_on_rounded,
-                          size: 20, color: Color(0xFFF58220)),
-                    ),
-                    title: Text(
-                      loc.name,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: AppTheme.primaryText(context),
+              // Add Work / Work
+              InkWell(
+                onTap: () => _handleHomeOrWorkTap('Work'),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 13,
+                  ),
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 17,
+                        backgroundColor: const Color(0xFFFEF3C7),
+                        child: const Icon(
+                          Icons.work_outline_rounded,
+                          size: 18,
+                          color: Color(0xFFD97706),
+                        ),
                       ),
-                    ),
-                    subtitle: Text(
-                      loc.address.isNotEmpty ? loc.address : loc.city,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              savedWork != null ? 'Work' : 'Add Work',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.primaryText(context),
+                              ),
+                            ),
+                            if (savedWork != null)
+                              Text(
+                                '${savedWork.addressLine}, ${savedWork.city}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: AppTheme.mutedText(context),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      Icon(
+                        savedWork != null
+                            ? Icons.chevron_right_rounded
+                            : Icons.add,
+                        size: 20,
                         color: AppTheme.mutedText(context),
                       ),
-                    ),
-                    trailing: Icon(
-                      Icons.person_pin_circle_outlined,
-                      size: 21,
-                      color: AppTheme.primaryText(context),
-                    ),
-                    onTap: () {
-                      final target = _isReturnTrip &&
-                              _activeField == _RideLocationField.drop
-                          ? _RideLocationField.drop
-                          : (_isReturnTrip &&
-                                  _activeField != _RideLocationField.pickup
-                              ? _RideLocationField.stop
-                              : _activeField);
-                      _applySelectedLocation(loc, field: target);
-                    },
-                  ),
-                ],
-              ),
-
-            if (_hasSelectedStopOrDrop)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                child: ElevatedButton.icon(
-                  onPressed: () {
-                    setState(
-                      () => _rideStep = _RideFlowStep.routeAndVehicles,
-                    );
-                    unawaited(_refreshEstimateAndNearby());
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFFCD36A),
-                    foregroundColor: const Color(0xFF111827),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(24),
-                    ),
-                  ),
-                  icon: const Icon(Icons.map_rounded, size: 18),
-                  label: const Text(
-                    'View Route & Vehicle Fares',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+                    ],
                   ),
                 ),
               ),
+
+              // Recent Locations (Real user history / saved recents - zero hardcoded entries)
+              for (final recent in _recentLocations)
+                InkWell(
+                  onTap: () {
+                    final target =
+                        _isReturnTrip && _activeField == _RideLocationField.drop
+                        ? _RideLocationField.drop
+                        : (_isReturnTrip &&
+                                  _activeField != _RideLocationField.pickup
+                              ? _RideLocationField.stop
+                              : _activeField);
+                    _applySelectedLocation(recent, field: target);
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 17,
+                          backgroundColor: const Color(0xFFFEF3C7),
+                          child: const Icon(
+                            Icons.history_rounded,
+                            size: 18,
+                            color: Color(0xFFD97706),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                recent.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.primaryText(context),
+                                ),
+                              ),
+                              if (recent.address.isNotEmpty)
+                                Text(
+                                  recent.address,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppTheme.mutedText(context),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 20,
+                          color: AppTheme.mutedText(context),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+              // Popular Sri Lankan Destinations (orange pin style matching Screenshot 2)
+              for (final loc
+                  in widget.locations
+                      .where((l) => l.id != _originLoc.id)
+                      .take(6))
+                Column(
+                  children: [
+                    Divider(height: 1, color: AppTheme.subtleBorder(context)),
+                    ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 2,
+                      ),
+                      leading: const CircleAvatar(
+                        radius: 18,
+                        backgroundColor: AppTheme.brandSoftMint,
+                        child: Icon(
+                          Icons.location_on_rounded,
+                          size: 20,
+                          color: AppTheme.brandTeal,
+                        ),
+                      ),
+                      title: Text(
+                        loc.name,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.primaryText(context),
+                        ),
+                      ),
+                      subtitle: Text(
+                        loc.address.isNotEmpty ? loc.address : loc.city,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.mutedText(context),
+                        ),
+                      ),
+                      trailing: Icon(
+                        Icons.person_pin_circle_outlined,
+                        size: 21,
+                        color: AppTheme.primaryText(context),
+                      ),
+                      onTap: () {
+                        final target =
+                            _isReturnTrip &&
+                                _activeField == _RideLocationField.drop
+                            ? _RideLocationField.drop
+                            : (_isReturnTrip &&
+                                      _activeField != _RideLocationField.pickup
+                                  ? _RideLocationField.stop
+                                  : _activeField);
+                        _applySelectedLocation(loc, field: target);
+                      },
+                    ),
+                  ],
+                ),
+
+              if (_hasSelectedStopOrDrop)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      setState(
+                        () => _rideStep = _RideFlowStep.routeAndVehicles,
+                      );
+                      unawaited(_refreshEstimateAndNearby());
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.brandSunshine,
+                      foregroundColor: AppTheme.brandDeepTeal,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                    ),
+                    icon: const Icon(Icons.map_rounded, size: 18),
+                    label: const Text(
+                      'View Route & Vehicle Fares',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ],
-        ],
-      ),
+        ),
       ),
     );
   }
@@ -7136,7 +7363,8 @@ class _PickDropViewState extends State<PickDropView> {
   // ===========================================================================
   Widget _buildConfirmBookingStep(BuildContext context) {
     final activeTrip = widget.activeRide;
-    final liveDriverCoord = activeTrip?.driverOrRider?.lat != null &&
+    final liveDriverCoord =
+        activeTrip?.driverOrRider?.lat != null &&
             activeTrip?.driverOrRider?.lng != null
         ? LatLngCoord(
             lat: activeTrip!.driverOrRider!.lat!,
@@ -7153,8 +7381,9 @@ class _PickDropViewState extends State<PickDropView> {
             children: [
               // HEADER
               GlassHeroHeader(
-                glowColor:
-                    _isParcel ? AppTheme.brandSunshine : AppTheme.skyBlue,
+                glowColor: _isParcel
+                    ? AppTheme.brandSunshine
+                    : AppTheme.skyBlue,
                 gradientColors: const [
                   AppTheme.brandTeal,
                   AppTheme.brandTealDark,
@@ -7172,15 +7401,20 @@ class _PickDropViewState extends State<PickDropView> {
                           borderRadius: BorderRadius.circular(12),
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 6),
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
                             decoration: BoxDecoration(
                               color: Colors.white.withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: const Row(
                               children: [
-                                Icon(Icons.arrow_back,
-                                    size: 16, color: Colors.white),
+                                Icon(
+                                  Icons.arrow_back,
+                                  size: 16,
+                                  color: Colors.white,
+                                ),
                                 SizedBox(width: 4),
                                 Text(
                                   'Home',
@@ -7216,7 +7450,7 @@ class _PickDropViewState extends State<PickDropView> {
                                     : 'Live GPS Ride-Hailing',
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
-                                  color: Color(0xFFBAE6FD),
+                                  color: Color(0xFFBDEBEF),
                                   fontSize: 10,
                                   fontWeight: FontWeight.bold,
                                 ),
@@ -7296,13 +7530,15 @@ class _PickDropViewState extends State<PickDropView> {
                                       borderRadius: BorderRadius.circular(12),
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(
-                                            vertical: 9),
+                                          vertical: 9,
+                                        ),
                                         decoration: BoxDecoration(
                                           color: !_isReturnTrip
                                               ? AppTheme.primaryBlue
                                               : Colors.transparent,
-                                          borderRadius:
-                                              BorderRadius.circular(12),
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
                                         ),
                                         child: Row(
                                           mainAxisAlignment:
@@ -7311,12 +7547,14 @@ class _PickDropViewState extends State<PickDropView> {
                                             Icon(
                                               !_isReturnTrip
                                                   ? Icons.check_circle_rounded
-                                                  : Icons.radio_button_unchecked,
+                                                  : Icons
+                                                        .radio_button_unchecked,
                                               size: 15,
                                               color: !_isReturnTrip
                                                   ? Colors.white
                                                   : AppTheme.secondaryText(
-                                                      context),
+                                                      context,
+                                                    ),
                                             ),
                                             const SizedBox(width: 6),
                                             Text(
@@ -7327,7 +7565,8 @@ class _PickDropViewState extends State<PickDropView> {
                                                 color: !_isReturnTrip
                                                     ? Colors.white
                                                     : AppTheme.secondaryText(
-                                                        context),
+                                                        context,
+                                                      ),
                                               ),
                                             ),
                                           ],
@@ -7341,13 +7580,15 @@ class _PickDropViewState extends State<PickDropView> {
                                       borderRadius: BorderRadius.circular(12),
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(
-                                            vertical: 9),
+                                          vertical: 9,
+                                        ),
                                         decoration: BoxDecoration(
                                           color: _isReturnTrip
                                               ? AppTheme.primaryBlue
                                               : Colors.transparent,
-                                          borderRadius:
-                                              BorderRadius.circular(12),
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
                                         ),
                                         child: Row(
                                           mainAxisAlignment:
@@ -7356,12 +7597,14 @@ class _PickDropViewState extends State<PickDropView> {
                                             Icon(
                                               _isReturnTrip
                                                   ? Icons.check_circle_rounded
-                                                  : Icons.radio_button_unchecked,
+                                                  : Icons
+                                                        .radio_button_unchecked,
                                               size: 15,
                                               color: _isReturnTrip
                                                   ? Colors.white
                                                   : AppTheme.secondaryText(
-                                                      context),
+                                                      context,
+                                                    ),
                                             ),
                                             const SizedBox(width: 6),
                                             Text(
@@ -7372,7 +7615,8 @@ class _PickDropViewState extends State<PickDropView> {
                                                 color: _isReturnTrip
                                                     ? Colors.white
                                                     : AppTheme.secondaryText(
-                                                        context),
+                                                        context,
+                                                      ),
                                               ),
                                             ),
                                           ],
@@ -7406,8 +7650,11 @@ class _PickDropViewState extends State<PickDropView> {
                               tooltip: 'Use Live GPS',
                               constraints: const BoxConstraints(),
                               padding: const EdgeInsets.all(4),
-                              icon: const Icon(Icons.my_location_rounded,
-                                  size: 17, color: AppTheme.primaryBlue),
+                              icon: const Icon(
+                                Icons.my_location_rounded,
+                                size: 17,
+                                color: AppTheme.primaryBlue,
+                              ),
                               onPressed: _useCurrentGps,
                             ),
                           ),
@@ -7432,8 +7679,11 @@ class _PickDropViewState extends State<PickDropView> {
                                   tooltip: 'Set Stop on Map',
                                   constraints: const BoxConstraints(),
                                   padding: const EdgeInsets.all(4),
-                                  icon: const Icon(Icons.pin_drop_outlined,
-                                      size: 17, color: AppTheme.savingsOrange),
+                                  icon: const Icon(
+                                    Icons.pin_drop_outlined,
+                                    size: 17,
+                                    color: AppTheme.savingsOrange,
+                                  ),
                                   onPressed: () => _openSetLocationOnMapPicker(
                                     initialField: _RideLocationField.stop,
                                   ),
@@ -7458,8 +7708,11 @@ class _PickDropViewState extends State<PickDropView> {
                                   tooltip: 'Set Drop on Map',
                                   constraints: const BoxConstraints(),
                                   padding: const EdgeInsets.all(4),
-                                  icon: const Icon(Icons.pin_drop_outlined,
-                                      size: 17, color: AppTheme.foodGreen),
+                                  icon: const Icon(
+                                    Icons.pin_drop_outlined,
+                                    size: 17,
+                                    color: AppTheme.foodGreen,
+                                  ),
                                   onPressed: () => _openSetLocationOnMapPicker(
                                     initialField: _RideLocationField.drop,
                                   ),
@@ -7487,8 +7740,11 @@ class _PickDropViewState extends State<PickDropView> {
                                   tooltip: 'Set Drop on Map',
                                   constraints: const BoxConstraints(),
                                   padding: const EdgeInsets.all(4),
-                                  icon: const Icon(Icons.pin_drop_outlined,
-                                      size: 17, color: AppTheme.savingsOrange),
+                                  icon: const Icon(
+                                    Icons.pin_drop_outlined,
+                                    size: 17,
+                                    color: AppTheme.savingsOrange,
+                                  ),
                                   onPressed: () => _openSetLocationOnMapPicker(
                                     initialField: _RideLocationField.drop,
                                   ),
@@ -7502,16 +7758,22 @@ class _PickDropViewState extends State<PickDropView> {
                             const Divider(height: 16),
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 8),
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
                               decoration: BoxDecoration(
-                                color: AppTheme.primaryBlue
-                                    .withValues(alpha: 0.06),
+                                color: AppTheme.primaryBlue.withValues(
+                                  alpha: 0.06,
+                                ),
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               child: Row(
                                 children: [
-                                  const Icon(Icons.timer_outlined,
-                                      size: 16, color: AppTheme.primaryBlue),
+                                  const Icon(
+                                    Icons.timer_outlined,
+                                    size: 16,
+                                    color: AppTheme.primaryBlue,
+                                  ),
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
@@ -7540,11 +7802,15 @@ class _PickDropViewState extends State<PickDropView> {
                                     },
                                     style: TextButton.styleFrom(
                                       padding: const EdgeInsets.symmetric(
-                                          horizontal: 8, vertical: 4),
+                                        horizontal: 8,
+                                        vertical: 4,
+                                      ),
                                       minimumSize: Size.zero,
                                     ),
-                                    icon: const Icon(Icons.schedule_rounded,
-                                        size: 14),
+                                    icon: const Icon(
+                                      Icons.schedule_rounded,
+                                      size: 14,
+                                    ),
                                     label: Text(
                                       _returnMode == 'scheduled_return'
                                           ? 'Wait Mode'
@@ -7579,25 +7845,26 @@ class _PickDropViewState extends State<PickDropView> {
                       distanceKm: activeTrip != null
                           ? activeTrip.distanceKm
                           : (_bookingMode == 'p2p'
-                              ? _routeMetrics.distanceKm
-                              : 0.0),
+                                ? _routeMetrics.distanceKm
+                                : 0.0),
                       etaMins: activeTrip != null
                           ? activeTrip.etaMins
                           : (_bookingMode == 'p2p'
-                              ? _routeMetrics.estimatedMinutes
-                              : 0),
+                                ? _routeMetrics.estimatedMinutes
+                                : 0),
                       isFlexibleMode: _bookingMode == 'flexible',
                       isTripActive: activeTrip?.status == 'On the Way',
-                      routePolyline: activeTrip?.routePolyline.isNotEmpty == true
+                      routePolyline:
+                          activeTrip?.routePolyline.isNotEmpty == true
                           ? activeTrip!.routePolyline
                           : (_serverEstimate?.polyline ?? const []),
                       returnPolyline: activeTrip != null
                           ? (activeTrip.isReturnTrip
-                              ? activeTrip.returnRoutePolyline
-                              : const [])
+                                ? activeTrip.returnRoutePolyline
+                                : const [])
                           : (_isReturnTrip
-                              ? (_serverEstimate?.returnPolyline ?? const [])
-                              : const []),
+                                ? (_serverEstimate?.returnPolyline ?? const [])
+                                : const []),
                       nearbyDrivers: _nearbyDrivers,
                       liveDriverPosition: liveDriverCoord,
                       onTapMap: (coord) {
@@ -7607,22 +7874,26 @@ class _PickDropViewState extends State<PickDropView> {
                             _gpsOriginOverride = coord;
                             _customOriginLocation = null;
                           });
-                          unawaited(_resolveGpsOrPinAddress(
-                            coord.lat,
-                            coord.lng,
-                            isPickup: true,
-                          ));
+                          unawaited(
+                            _resolveGpsOrPinAddress(
+                              coord.lat,
+                              coord.lng,
+                              isPickup: true,
+                            ),
+                          );
                         } else {
                           setState(() {
                             _customDestPin = coord;
                             _customDestLocation = null;
                             _hasSelectedStopOrDrop = true;
                           });
-                          unawaited(_resolveGpsOrPinAddress(
-                            coord.lat,
-                            coord.lng,
-                            isPickup: false,
-                          ));
+                          unawaited(
+                            _resolveGpsOrPinAddress(
+                              coord.lat,
+                              coord.lng,
+                              isPickup: false,
+                            ),
+                          );
                         }
                         _refreshEstimateAndNearby();
                       },
@@ -7651,7 +7922,9 @@ class _PickDropViewState extends State<PickDropView> {
                               'Updating route...',
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                  fontSize: 11, color: AppTheme.primaryBlue),
+                                fontSize: 11,
+                                color: AppTheme.primaryBlue,
+                              ),
                             ),
                           )
                         else
@@ -7660,9 +7933,10 @@ class _PickDropViewState extends State<PickDropView> {
                               '${_nearbyDrivers.length} nearby drivers',
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppTheme.foodGreen),
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: AppTheme.foodGreen,
+                              ),
                             ),
                           ),
                       ],
@@ -7670,7 +7944,9 @@ class _PickDropViewState extends State<PickDropView> {
                     const SizedBox(height: 8),
 
                     // Savings Highlight Banner (Parcel Delivery only; Ride Booking displays clean actual fare)
-                    if (_isParcel && _bookingMode == 'p2p' && !_hideSavingsBanner)
+                    if (_isParcel &&
+                        _bookingMode == 'p2p' &&
+                        !_hideSavingsBanner)
                       Container(
                         margin: const EdgeInsets.only(bottom: 10),
                         padding: const EdgeInsets.symmetric(
@@ -7742,12 +8018,16 @@ class _PickDropViewState extends State<PickDropView> {
                           if (_isParcel) {
                             final pe = _parcelEstForVehicle(v.id);
                             final compat =
-                                pe == null || (pe['compatible'] as bool? ?? true);
+                                pe == null ||
+                                (pe['compatible'] as bool? ?? true);
                             final reason =
                                 pe?['incompatibilityReason'] as String?;
-                            if (!compat && reason != null && reason.isNotEmpty) {
-                              incompatNotes
-                                  .add('${_shortVehicleName(v)}: $reason');
+                            if (!compat &&
+                                reason != null &&
+                                reason.isNotEmpty) {
+                              incompatNotes.add(
+                                '${_shortVehicleName(v)}: $reason',
+                              );
                             }
                           }
                         }
@@ -7768,7 +8048,8 @@ class _PickDropViewState extends State<PickDropView> {
                                   final pEst = _isParcel
                                       ? _parcelEstForVehicle(v.id)
                                       : null;
-                                  final isCompat = pEst == null ||
+                                  final isCompat =
+                                      pEst == null ||
                                       (pEst['compatible'] as bool? ?? true);
                                   final est = _serverEstimate?.estimates
                                       .where((e) => e.vehicleType == v.id)
@@ -7778,19 +8059,19 @@ class _PickDropViewState extends State<PickDropView> {
                                       : null;
                                   final totalLkr =
                                       (pEst?['totalFareLKR'] as num?)
-                                              ?.toInt() ??
-                                          est?.totalFareLKR ??
-                                          fallbackFare?.totalFareLKR ??
-                                          0;
+                                          ?.toInt() ??
+                                      est?.totalFareLKR ??
+                                      fallbackFare?.totalFareLKR ??
+                                      0;
                                   final savLkr =
                                       (pEst?['savingsCreditLKR'] as num?)
-                                              ?.toInt() ??
-                                          est?.savingsAllocationLKR ??
-                                          fallbackFare?.savingsAllocationLKR ??
-                                          0;
-                                  final refOriginalLkr = totalLkr + savLkr;
-                                  final eta = (pEst?['etaMins'] as num?)
                                           ?.toInt() ??
+                                      est?.savingsAllocationLKR ??
+                                      fallbackFare?.savingsAllocationLKR ??
+                                      0;
+                                  final refOriginalLkr = totalLkr + savLkr;
+                                  final eta =
+                                      (pEst?['etaMins'] as num?)?.toInt() ??
                                       est?.etaMins ??
                                       v.etaMins;
 
@@ -7799,38 +8080,47 @@ class _PickDropViewState extends State<PickDropView> {
                                     child: InkWell(
                                       onTap: isCompat
                                           ? () => setState(
-                                              () => _selectedVehicleId = v.id)
+                                              () => _selectedVehicleId = v.id,
+                                            )
                                           : null,
                                       borderRadius: BorderRadius.circular(14),
                                       child: Container(
                                         width: 126,
                                         padding: const EdgeInsets.fromLTRB(
-                                            8, 12, 8, 10),
+                                          8,
+                                          12,
+                                          8,
+                                          10,
+                                        ),
                                         decoration: BoxDecoration(
                                           color: !isCompat
                                               ? AppTheme.chipSurface(context)
                                               : isSel
-                                                  ? (dark
-                                                      ? Colors.white.withValues(
-                                                          alpha: 0.08)
-                                                      : const Color(0xFFF6F7F9))
-                                                  : (dark
-                                                      ? AppTheme.cardSurface(
-                                                          context)
-                                                      : Colors.white),
-                                          borderRadius:
-                                              BorderRadius.circular(14),
+                                              ? (dark
+                                                    ? Colors.white.withValues(
+                                                        alpha: 0.08,
+                                                      )
+                                                    : const Color(0xFFF6F7F9))
+                                              : (dark
+                                                    ? AppTheme.cardSurface(
+                                                        context,
+                                                      )
+                                                    : Colors.white),
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
                                           border: Border.all(
                                             color: !isCompat
-                                                ? Colors.redAccent
-                                                    .withValues(alpha: 0.45)
+                                                ? Colors.redAccent.withValues(
+                                                    alpha: 0.45,
+                                                  )
                                                 : isSel
-                                                    ? (dark
-                                                        ? Colors.white
-                                                        : const Color(
-                                                            0xFF1F2937))
-                                                    : AppTheme.subtleBorder(
-                                                        context),
+                                                ? (dark
+                                                      ? Colors.white
+                                                      : AppTheme.brandDeepTeal)
+                                                : AppTheme.subtleBorder(
+                                                    context,
+                                                  ),
                                             width: isSel && isCompat ? 1.5 : 1,
                                           ),
                                         ),
@@ -7858,30 +8148,34 @@ class _PickDropViewState extends State<PickDropView> {
                                                           FontWeight.w600,
                                                       color:
                                                           AppTheme.primaryText(
-                                                              context),
+                                                            context,
+                                                          ),
                                                     ),
                                                   ),
                                                   const SizedBox(width: 4),
                                                   Icon(
                                                     _isParcel
                                                         ? Icons
-                                                            .inventory_2_outlined
+                                                              .inventory_2_outlined
                                                         : Icons
-                                                            .person_outline_rounded,
+                                                              .person_outline_rounded,
                                                     size: 12,
                                                     color: AppTheme.mutedText(
-                                                        context),
+                                                      context,
+                                                    ),
                                                   ),
                                                   const SizedBox(width: 2),
                                                   Text(
                                                     _isParcel
                                                         ? _parcelMaxWeightShort(
-                                                            v)
+                                                            v,
+                                                          )
                                                         : _vehicleSeatCount(v),
                                                     style: TextStyle(
                                                       fontSize: 11.5,
                                                       color: AppTheme.mutedText(
-                                                          context),
+                                                        context,
+                                                      ),
                                                     ),
                                                   ),
                                                 ],
@@ -7907,9 +8201,10 @@ class _PickDropViewState extends State<PickDropView> {
                                                             fontSize: 13.5,
                                                             fontWeight:
                                                                 FontWeight.w800,
-                                                            color: AppTheme
-                                                                .primaryText(
-                                                                    context),
+                                                            color:
+                                                                AppTheme.primaryText(
+                                                                  context,
+                                                                ),
                                                           ),
                                                         ),
                                                       ),
@@ -7917,16 +8212,16 @@ class _PickDropViewState extends State<PickDropView> {
                                                       InkWell(
                                                         onTap: () =>
                                                             _showVehicleFareInfoDialog(
-                                                          v,
-                                                          totalLkr,
-                                                          savLkr,
-                                                        ),
+                                                              v,
+                                                              totalLkr,
+                                                              savLkr,
+                                                            ),
                                                         child: const Icon(
                                                           Icons
                                                               .info_outline_rounded,
                                                           size: 13,
-                                                          color:
-                                                              Color(0xFF0EA5E9),
+                                                          color: AppTheme
+                                                              .brandTeal,
                                                         ),
                                                       ),
                                                     ],
@@ -7941,7 +8236,8 @@ class _PickDropViewState extends State<PickDropView> {
                                                         fontSize: 11.5,
                                                         color:
                                                             AppTheme.mutedText(
-                                                                context),
+                                                              context,
+                                                            ),
                                                         decoration:
                                                             TextDecoration
                                                                 .lineThrough,
@@ -7963,7 +8259,8 @@ class _PickDropViewState extends State<PickDropView> {
                                                           FontWeight.w800,
                                                       color:
                                                           AppTheme.primaryText(
-                                                              context),
+                                                            context,
+                                                          ),
                                                     ),
                                                   ),
                                                   Text(
@@ -7974,7 +8271,8 @@ class _PickDropViewState extends State<PickDropView> {
                                                     style: TextStyle(
                                                       fontSize: 11,
                                                       color: AppTheme.mutedText(
-                                                          context),
+                                                        context,
+                                                      ),
                                                     ),
                                                   ),
                                                 ],
@@ -8006,7 +8304,8 @@ class _PickDropViewState extends State<PickDropView> {
                                                   ),
                                                 ],
                                               )
-                                            else if (_isParcel && _bookingMode == 'p2p')
+                                            else if (_isParcel &&
+                                                _bookingMode == 'p2p')
                                               Row(
                                                 mainAxisAlignment:
                                                     MainAxisAlignment.center,
@@ -8029,7 +8328,8 @@ class _PickDropViewState extends State<PickDropView> {
                                                             FontWeight.w600,
                                                         color:
                                                             AppTheme.mutedText(
-                                                                context),
+                                                              context,
+                                                            ),
                                                       ),
                                                     ),
                                                   ),
@@ -8058,7 +8358,9 @@ class _PickDropViewState extends State<PickDropView> {
                               const SizedBox(height: 8),
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 7),
+                                  horizontal: 10,
+                                  vertical: 7,
+                                ),
                                 decoration: BoxDecoration(
                                   color: Colors.red.withValues(alpha: 0.08),
                                   borderRadius: BorderRadius.circular(10),
@@ -8083,11 +8385,14 @@ class _PickDropViewState extends State<PickDropView> {
 
                     if (_errorMsg != null) ...[
                       const SizedBox(height: 8),
-                      Text(_errorMsg!,
-                          style: const TextStyle(
-                              color: Colors.red,
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold)),
+                      Text(
+                        _errorMsg!,
+                        style: const TextStyle(
+                          color: Colors.red,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     ],
 
                     const SizedBox(height: 12),
@@ -8098,8 +8403,9 @@ class _PickDropViewState extends State<PickDropView> {
                       decoration: BoxDecoration(
                         color: AppTheme.cardSurface(context),
                         borderRadius: BorderRadius.circular(20),
-                        border:
-                            Border.all(color: AppTheme.subtleBorder(context)),
+                        border: Border.all(
+                          color: AppTheme.subtleBorder(context),
+                        ),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -8113,7 +8419,8 @@ class _PickDropViewState extends State<PickDropView> {
                                   color: AppTheme.softSurface(context),
                                   borderRadius: BorderRadius.circular(12),
                                   border: Border.all(
-                                      color: AppTheme.subtleBorder(context)),
+                                    color: AppTheme.subtleBorder(context),
+                                  ),
                                 ),
                                 child: Column(
                                   crossAxisAlignment:
@@ -8177,19 +8484,22 @@ class _PickDropViewState extends State<PickDropView> {
                               children: [
                                 Flexible(
                                   child: Text(
-                                      _isReturnTrip
-                                          ? 'Estimated Return Trip Fare (${_routeMetrics.distanceKm.toStringAsFixed(1)} km)'
-                                          : 'Total Estimated Fare',
-                                      style: const TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.bold)),
+                                    _isReturnTrip
+                                        ? 'Estimated Return Trip Fare (${_routeMetrics.distanceKm.toStringAsFixed(1)} km)'
+                                        : 'Total Estimated Fare',
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
                                 ),
                                 Text(
                                   'LKR ${formatLKR(_p2pFare.totalFareLKR)}',
                                   style: const TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w900,
-                                      color: AppTheme.primaryBlue),
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w900,
+                                    color: AppTheme.primaryBlue,
+                                  ),
                                 ),
                               ],
                             ),
@@ -8213,13 +8523,17 @@ class _PickDropViewState extends State<PickDropView> {
                             const Text(
                               'Mode Two: Flexible GPS-Metered Ride',
                               style: TextStyle(
-                                  fontSize: 13, fontWeight: FontWeight.w900),
+                                fontSize: 13,
+                                fontWeight: FontWeight.w900,
+                              ),
                             ),
                             const SizedBox(height: 4),
                             Text(
                               'Real-time GPS tracks distance travelled and waiting time via WebSocket. ${_activeSavingsPct.round()}% Savings credited automatically upon completion.',
                               style: TextStyle(
-                                  fontSize: 11, color: AppTheme.slate600),
+                                fontSize: 11,
+                                color: AppTheme.slate600,
+                              ),
                             ),
                           ],
                           const SizedBox(height: 12),
@@ -8233,52 +8547,60 @@ class _PickDropViewState extends State<PickDropView> {
                           ),
                           const SizedBox(height: 6),
                           Row(
-                            children: [
-                              'Card (PayHere)',
-                              'LankaPay QR',
-                              'Cash',
-                            ].map((pm) {
-                              final isSel = _paymentMethod == pm;
-                              return Expanded(
-                                child: InkWell(
-                                  onTap: () =>
-                                      setState(() => _paymentMethod = pm),
-                                  child: Container(
-                                    margin: const EdgeInsets.symmetric(
-                                        horizontal: 2),
-                                    padding:
-                                        const EdgeInsets.symmetric(vertical: 8),
-                                    decoration: BoxDecoration(
-                                      color: isSel
-                                          ? AppTheme.primaryBlue.withValues(
-                                              alpha: AppTheme.isDark(context)
-                                                  ? 0.25
-                                                  : 0.1)
-                                          : AppTheme.cardSurface(context),
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(
-                                        color: isSel
-                                            ? AppTheme.primaryBlue
-                                            : AppTheme.subtleBorder(context),
-                                        width: isSel ? 1.5 : 1,
+                            children: ['Card (PayHere)', 'LankaPay QR', 'Cash']
+                                .map((pm) {
+                                  final isSel = _paymentMethod == pm;
+                                  return Expanded(
+                                    child: InkWell(
+                                      onTap: () =>
+                                          setState(() => _paymentMethod = pm),
+                                      child: Container(
+                                        margin: const EdgeInsets.symmetric(
+                                          horizontal: 2,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 8,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: isSel
+                                              ? AppTheme.primaryBlue.withValues(
+                                                  alpha:
+                                                      AppTheme.isDark(context)
+                                                      ? 0.25
+                                                      : 0.1,
+                                                )
+                                              : AppTheme.cardSurface(context),
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          border: Border.all(
+                                            color: isSel
+                                                ? AppTheme.primaryBlue
+                                                : AppTheme.subtleBorder(
+                                                    context,
+                                                  ),
+                                            width: isSel ? 1.5 : 1,
+                                          ),
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: Text(
+                                          pm,
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                            color: isSel
+                                                ? AppTheme.primaryBlue
+                                                : AppTheme.secondaryText(
+                                                    context,
+                                                  ),
+                                          ),
+                                        ),
                                       ),
                                     ),
-                                    alignment: Alignment.center,
-                                    child: Text(
-                                      pm,
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                        color: isSel
-                                            ? AppTheme.primaryBlue
-                                            : AppTheme.secondaryText(context),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              );
-                            }).toList(),
+                                  );
+                                })
+                                .toList(),
                           ),
                           const SizedBox(height: 14),
                           ElevatedButton(
@@ -8299,19 +8621,22 @@ class _PickDropViewState extends State<PickDropView> {
                                     width: 20,
                                     height: 20,
                                     child: CircularProgressIndicator(
-                                        color: Colors.white, strokeWidth: 2),
+                                      color: Colors.white,
+                                      strokeWidth: 2,
+                                    ),
                                   )
                                 : Text(
                                     _bookingMode == 'flexible'
                                         ? 'Request Flexible Open Ride'
                                         : _isParcel
-                                            ? 'Book Courier (LKR ${formatLKR(_p2pFare.totalFareLKR)})'
-                                            : _isReturnTrip
-                                                ? 'Book Return Ride (LKR ${formatLKR(_p2pFare.totalFareLKR)})'
-                                                : 'Book Ride (LKR ${formatLKR(_p2pFare.totalFareLKR)})',
+                                        ? 'Book Courier (LKR ${formatLKR(_p2pFare.totalFareLKR)})'
+                                        : _isReturnTrip
+                                        ? 'Book Return Ride (LKR ${formatLKR(_p2pFare.totalFareLKR)})'
+                                        : 'Book Ride (LKR ${formatLKR(_p2pFare.totalFareLKR)})',
                                     style: const TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w900),
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w900,
+                                    ),
                                   ),
                           ),
                         ],
@@ -8333,8 +8658,7 @@ class _PickDropViewState extends State<PickDropView> {
     final isFlexible = _bookingMode == 'flexible';
     final parcelWeight =
         double.tryParse(_parcelWeightController.text.trim()) ?? 1.0;
-    final parcelCount =
-        int.tryParse(_parcelCountController.text.trim()) ?? 1;
+    final parcelCount = int.tryParse(_parcelCountController.text.trim()) ?? 1;
 
     if (_isParcel) {
       return BookingConfirmationScreen(
@@ -8413,11 +8737,11 @@ class _PickDropViewState extends State<PickDropView> {
       ),
       if (!isFlexible)
         ConfirmationDetailRow(
-          icon: _isReturnTrip
-              ? Icons.flag_rounded
-              : Icons.location_on_rounded,
+          icon: _isReturnTrip ? Icons.flag_rounded : Icons.location_on_rounded,
           iconColor: _isReturnTrip ? AppTheme.savingsOrange : Colors.redAccent,
-          label: _isReturnTrip ? 'STOP / TURNAROUND POINT' : 'DROP-OFF LOCATION',
+          label: _isReturnTrip
+              ? 'STOP / TURNAROUND POINT'
+              : 'DROP-OFF LOCATION',
           value: _destLoc.address,
         ),
       if (!isFlexible && _isReturnTrip)
@@ -8426,8 +8750,8 @@ class _PickDropViewState extends State<PickDropView> {
           iconColor: AppTheme.primaryBlue,
           label: 'RETURN DROP-OFF',
           value: _returnDestLoc.address,
-          subtitle: _returnMode == 'scheduled_return' &&
-                  _returnScheduledAt != null
+          subtitle:
+              _returnMode == 'scheduled_return' && _returnScheduledAt != null
               ? 'Scheduled return at ${_returnScheduledAt!.toLocal().toString().substring(0, 16)}'
               : 'Wait & Return · ${_effectiveReturnDistanceKm.toStringAsFixed(1)} km',
         ),
@@ -8472,29 +8796,29 @@ class _PickDropViewState extends State<PickDropView> {
             ),
           ]
         : _isReturnTrip
-            ? [
-                ConfirmationLineItem(
-                  title:
-                      'Outbound (${_effectiveOutboundDistanceKm.toStringAsFixed(1)} km)',
-                  amountText: 'LKR ${formatLKR(_effectiveOutboundLegFareLKR)}',
-                ),
-                ConfirmationLineItem(
-                  title:
-                      'Return (${_effectiveReturnDistanceKm.toStringAsFixed(1)} km)',
-                  amountText: 'LKR ${formatLKR(_effectiveReturnLegFareLKR)}',
-                ),
-              ]
-            : [
-                ConfirmationLineItem(
-                  title: 'Base Fare (${_selectedVehicle.name})',
-                  amountText: 'LKR ${formatLKR(_p2pFare.baseFareLKR)}',
-                ),
-                ConfirmationLineItem(
-                  title:
-                      'Distance Fare (${_routeMetrics.distanceKm.toStringAsFixed(1)} km)',
-                  amountText: 'LKR ${formatLKR(_p2pFare.distanceChargeLKR)}',
-                ),
-              ];
+        ? [
+            ConfirmationLineItem(
+              title:
+                  'Outbound (${_effectiveOutboundDistanceKm.toStringAsFixed(1)} km)',
+              amountText: 'LKR ${formatLKR(_effectiveOutboundLegFareLKR)}',
+            ),
+            ConfirmationLineItem(
+              title:
+                  'Return (${_effectiveReturnDistanceKm.toStringAsFixed(1)} km)',
+              amountText: 'LKR ${formatLKR(_effectiveReturnLegFareLKR)}',
+            ),
+          ]
+        : [
+            ConfirmationLineItem(
+              title: 'Base Fare (${_selectedVehicle.name})',
+              amountText: 'LKR ${formatLKR(_p2pFare.baseFareLKR)}',
+            ),
+            ConfirmationLineItem(
+              title:
+                  'Distance Fare (${_routeMetrics.distanceKm.toStringAsFixed(1)} km)',
+              amountText: 'LKR ${formatLKR(_p2pFare.distanceChargeLKR)}',
+            ),
+          ];
 
     return BookingConfirmationScreen(
       serviceLabel: 'Ride Booking',
@@ -8654,8 +8978,9 @@ class _PickDropViewState extends State<PickDropView> {
                   Expanded(
                     child: TextField(
                       controller: _parcelWeightController,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
                       onChanged: (_) => unawaited(_refreshEstimateAndNearby()),
                       style: const TextStyle(fontSize: 12),
                       decoration: const InputDecoration(
@@ -8775,18 +9100,20 @@ class _PickDropViewState extends State<PickDropView> {
                   'LIVE TRIP · ${trip.status}',
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                      color: AppTheme.skyBlue,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w900),
+                    color: AppTheme.skyBlue,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900,
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
               Text(
                 '${trip.distanceKm.toStringAsFixed(2)} km · LKR ${formatLKR(trip.totalPaidLKR)}',
                 style: const TextStyle(
-                    color: AppTheme.foodYellow,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w900),
+                  color: AppTheme.foodYellow,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w900,
+                ),
               ),
             ],
           ),
@@ -8802,9 +9129,10 @@ class _PickDropViewState extends State<PickDropView> {
             Text(
               'Waiting Charge: LKR ${formatLKR(trip.waitFeeLKR)} (${trip.waitSeconds ~/ 60}m ${trip.waitSeconds % 60}s)',
               style: const TextStyle(
-                  color: AppTheme.foodYellow,
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold),
+                color: AppTheme.foodYellow,
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ],
           const SizedBox(height: 10),
@@ -8829,8 +9157,9 @@ class _PickDropViewState extends State<PickDropView> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 8,
-                        fontWeight:
-                            passed ? FontWeight.bold : FontWeight.normal,
+                        fontWeight: passed
+                            ? FontWeight.bold
+                            : FontWeight.normal,
                         color: passed ? AppTheme.skyBlue : Colors.white54,
                       ),
                     ),
@@ -8848,7 +9177,7 @@ class _PickDropViewState extends State<PickDropView> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       color: _isDetectingPickupGps
-          ? const Color(0xFFEFF6FF)
+          ? AppTheme.brandSoftMint
           : const Color(0xFFFFFBEB),
       child: Row(
         children: [
@@ -8859,8 +9188,11 @@ class _PickDropViewState extends State<PickDropView> {
               child: CircularProgressIndicator(strokeWidth: 2),
             )
           else
-            const Icon(Icons.location_off_rounded,
-                size: 16, color: Color(0xFFB45309)),
+            const Icon(
+              Icons.location_off_rounded,
+              size: 16,
+              color: Color(0xFFB45309),
+            ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -8895,8 +9227,7 @@ class _PickDropViewState extends State<PickDropView> {
                 ),
                 child: const Text(
                   'Settings',
-                  style:
-                      TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
                 ),
               ),
             TextButton(
@@ -8994,8 +9325,11 @@ class _PickDropViewState extends State<PickDropView> {
                   Expanded(
                     child: Row(
                       children: [
-                        const Icon(Icons.check_circle,
-                            size: 22, color: AppTheme.foodGreen),
+                        const Icon(
+                          Icons.check_circle,
+                          size: 22,
+                          color: AppTheme.foodGreen,
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -9019,25 +9353,36 @@ class _PickDropViewState extends State<PickDropView> {
                 ],
               ),
               const SizedBox(height: 8),
-              Text('ID: ${b.id} (${b.status})',
-                  style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: AppTheme.primaryBlue)),
-              Text('Service: ${b.title}',
-                  style: TextStyle(
-                      fontSize: 12, color: AppTheme.secondaryText(context))),
-              Text('Route: ${b.subtitle}',
-                  style: TextStyle(
-                      fontSize: 11, color: AppTheme.mutedText(context))),
+              Text(
+                'ID: ${b.id} (${b.status})',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.primaryBlue,
+                ),
+              ),
+              Text(
+                'Service: ${b.title}',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppTheme.secondaryText(context),
+                ),
+              ),
+              Text(
+                'Route: ${b.subtitle}',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: AppTheme.mutedText(context),
+                ),
+              ),
               if (_receiptPickupOtp != null || _receiptDeliveryOtp != null) ...[
                 const SizedBox(height: 10),
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFEFF6FF),
+                    color: AppTheme.brandSoftMint,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFBFDBFE)),
+                    border: Border.all(color: const Color(0xFFC6E5E7)),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -9063,8 +9408,10 @@ class _PickDropViewState extends State<PickDropView> {
                       const SizedBox(height: 4),
                       const Text(
                         'Keep these verification OTPs safe. Share Pickup OTP with the rider on arrival and Delivery OTP with your recipient.',
-                        style:
-                            TextStyle(fontSize: 10, color: AppTheme.slate600),
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: AppTheme.slate600,
+                        ),
                       ),
                     ],
                   ),
@@ -9086,6 +9433,83 @@ class _PickDropViewState extends State<PickDropView> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Segmented progress bar whose segments fill one after another, left to right,
+/// then start over. Used while searching for a driver.
+class _SequentialSegmentBar extends StatefulWidget {
+  final int segments;
+  final bool dark;
+  final bool animate;
+
+  const _SequentialSegmentBar({
+    required this.segments,
+    required this.dark,
+    this.animate = true,
+  });
+
+  @override
+  State<_SequentialSegmentBar> createState() => _SequentialSegmentBarState();
+}
+
+class _SequentialSegmentBarState extends State<_SequentialSegmentBar>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(
+    vsync: this,
+    duration: Duration(milliseconds: 1500 * widget.segments),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.animate) _ctrl.repeat();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final track = widget.dark
+        ? Colors.white.withValues(alpha: 0.14)
+        : const Color(0xFFD5F1F3);
+    final fill = widget.dark ? Colors.white : AppTheme.brandTeal;
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (context, _) {
+        // Static preview (tests / reduced motion): first segment filled.
+        final progress = widget.animate ? _ctrl.value * widget.segments : 1.0;
+        return Row(
+          children: List.generate(widget.segments, (i) {
+            final f = (progress - i).clamp(0.0, 1.0);
+            return Expanded(
+              child: Container(
+                height: 6,
+                margin: EdgeInsets.only(right: i < widget.segments - 1 ? 6 : 0),
+                decoration: BoxDecoration(
+                  color: track,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: FractionallySizedBox(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: f,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: fill,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }),
+        );
+      },
     );
   }
 }

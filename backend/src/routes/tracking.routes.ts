@@ -235,14 +235,14 @@ function renderRemovedTrackingPage(title: string, message: string): string {
   <title>GO dUDe — Live Tracking Ended</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { background: #071529; color: #f8fafc; min-height: 100vh; display: flex; flex-direction: column; }
-    header { background: #071529; color: #fff; padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.1); }
+    body { background: #003B40; color: #f8fafc; min-height: 100vh; display: flex; flex-direction: column; }
+    header { background: #003B40; color: #fff; padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.1); }
     .brand { font-weight: 900; font-size: 18px; letter-spacing: -0.3px; }
-    .brand span { color: #38bdf8; }
+    .brand span { color: #FFC107; }
     .badge { padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 800; background: #334155; color: #e2e8f0; }
     main { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px; }
     .panel { max-width: 420px; width: 100%; background: #ffffff; color: #0f172a; border-radius: 22px; padding: 28px 24px; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.35); }
-    .icon { width: 56px; height: 56px; margin: 0 auto 16px; border-radius: 999px; background: #eff6ff; color: #0284c7; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 900; }
+    .icon { width: 56px; height: 56px; margin: 0 auto 16px; border-radius: 999px; background: #E6F7F8; color: #008C95; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 900; }
     h1 { font-size: 19px; font-weight: 900; margin-bottom: 8px; }
     p { font-size: 13.5px; color: #475569; line-height: 1.5; }
   </style>
@@ -347,28 +347,28 @@ trackingRouter.get('/track/:token', async (req, res) => {
   <title>GO dUDe — Live Trip Tracking</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { background: #071529; color: #0f172a; min-height: 100vh; display: flex; flex-direction: column; }
-    header { background: #071529; color: #fff; padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.1); }
+    body { background: #003B40; color: #003B40; min-height: 100vh; display: flex; flex-direction: column; }
+    header { background: #003B40; color: #fff; padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.1); }
     .brand { font-weight: 900; font-size: 18px; letter-spacing: -0.3px; }
-    .brand span { color: #38bdf8; }
-    .badge { padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 800; background: #2563eb; color: #fff; }
+    .brand span { color: #FFC107; }
+    .badge { padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 800; background: #008C95; color: #fff; }
     .badge.done { background: #16a34a; }
     .badge.cancelled { background: #dc2626; }
-    #map { flex: 1; min-height: 58vh; width: 100%; background: #e2e8f0; }
+    #map { flex: 1; min-height: 58vh; width: 100%; background: #E6F7F8; }
     .card { background: #fff; border-radius: 22px 22px 0 0; margin-top: -16px; position: relative; z-index: 500; padding: 18px; box-shadow: 0 -8px 24px rgba(0,0,0,0.18); }
     .title-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-    .service { font-size: 16px; font-weight: 900; color: #0f172a; }
-    .ref { font-size: 12px; color: #64748b; font-weight: 700; }
-    .route { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; padding: 12px; margin-bottom: 12px; }
+    .service { font-size: 16px; font-weight: 900; color: #003B40; }
+    .ref { font-size: 12px; color: #537B80; font-weight: 700; }
+    .route { background: #F5FCFC; border: 1px solid #CDE7E9; border-radius: 14px; padding: 12px; margin-bottom: 12px; }
     .point { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; margin-bottom: 8px; }
     .point:last-child { margin-bottom: 0; }
     .dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 4px; flex-shrink: 0; }
-    .dot.p { background: #0284c7; }
-    .dot.d { background: #f58220; }
-    .driver-box { display: flex; align-items: center; justify-content: space-between; background: #eff6ff; border-radius: 14px; padding: 12px 14px; }
-    .driver-name { font-size: 14px; font-weight: 800; color: #0f172a; }
-    .driver-sub { font-size: 12px; color: #475569; margin-top: 2px; }
-    .meta { margin-top: 10px; font-size: 11px; color: #64748b; text-align: center; }
+    .dot.p { background: #008C95; }
+    .dot.d { background: #FFC107; }
+    .driver-box { display: flex; align-items: center; justify-content: space-between; background: #E6F7F8; border-radius: 14px; padding: 12px 14px; }
+    .driver-name { font-size: 14px; font-weight: 800; color: #003B40; }
+    .driver-sub { font-size: 12px; color: #2B5B60; margin-top: 2px; }
+    .meta { margin-top: 10px; font-size: 11px; color: #537B80; text-align: center; }
   </style>
 </head>
 <body>
@@ -397,7 +397,31 @@ trackingRouter.get('/track/:token', async (req, res) => {
   </div>
   <script>
     const TOKEN = ${JSON.stringify(token)};
-    let map = null, pickupMarker = null, destMarker = null, driverMarker = null, routeLine = null, fitted = false, timer = null;
+    // Same clean Soft Mint / Teal map look as the GO dUDe apps.
+    const GODUDE_MAP_STYLE = [
+      { elementType: 'geometry', stylers: [{ color: '#F1F9FA' }] },
+      { elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
+      { elementType: 'labels.text.fill', stylers: [{ color: '#4D777B' }] },
+      { elementType: 'labels.text.stroke', stylers: [{ color: '#FFFFFF' }, { weight: 3 }] },
+      { featureType: 'administrative', elementType: 'geometry', stylers: [{ visibility: 'off' }] },
+      { featureType: 'administrative.land_parcel', stylers: [{ visibility: 'off' }] },
+      { featureType: 'administrative.locality', elementType: 'labels.text.fill', stylers: [{ color: '#18494E' }] },
+      { featureType: 'landscape.man_made', elementType: 'geometry', stylers: [{ color: '#EAF5F6' }] },
+      { featureType: 'landscape.natural', elementType: 'geometry', stylers: [{ color: '#E6F4F3' }] },
+      { featureType: 'poi', stylers: [{ visibility: 'off' }] },
+      { featureType: 'poi.park', elementType: 'geometry', stylers: [{ visibility: 'on' }, { color: '#D3EFE2' }] },
+      { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#FFFFFF' }] },
+      { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: '#DCEDEF' }] },
+      { featureType: 'road', elementType: 'labels.text.fill', stylers: [{ color: '#6B9A9E' }] },
+      { featureType: 'road.arterial', elementType: 'geometry.stroke', stylers: [{ color: '#CFE6E9' }] },
+      { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#FFF0BF' }] },
+      { featureType: 'road.highway', elementType: 'geometry.stroke', stylers: [{ color: '#F6DC8C' }] },
+      { featureType: 'transit', stylers: [{ visibility: 'off' }] },
+      { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#BFE5EA' }] },
+      { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: '#5FA2AA' }] },
+    ];
+
+    let map = null, pickupMarker = null, destMarker = null, driverMarker = null, routeLine = null, routeCasing = null, fitted = false, timer = null;
 
     function initGoDudeMap() {
       map = new google.maps.Map(document.getElementById('map'), {
@@ -406,6 +430,9 @@ trackingRouter.get('/track/:token', async (req, res) => {
         mapTypeControl: false,
         streetViewControl: false,
         fullscreenControl: true,
+        clickableIcons: false,
+        gestureHandling: 'greedy',
+        styles: GODUDE_MAP_STYLE,
       });
       poll();
       timer = setInterval(poll, 4000);
@@ -427,7 +454,7 @@ trackingRouter.get('/track/:token', async (req, res) => {
             cardEl.style.maxWidth = '420px';
             cardEl.style.borderRadius = '22px';
             cardEl.style.textAlign = 'center';
-            cardEl.innerHTML = '<h2 style="font-size:18px;font-weight:900;margin-bottom:8px;">Trip Finished</h2><p style="font-size:13.5px;color:#475569;line-height:1.5;">' + (data.error || 'This live tracking link has been automatically removed for privacy.') + '</p>';
+            cardEl.innerHTML = '<h2 style="font-size:18px;font-weight:900;margin-bottom:8px;">Trip Finished</h2><p style="font-size:13.5px;color:#2B5B60;line-height:1.5;">' + (data.error || 'This live tracking link has been automatically removed for privacy.') + '</p>';
           }
           return;
         }
@@ -464,7 +491,7 @@ trackingRouter.get('/track/:token', async (req, res) => {
                 icon: {
                   path: google.maps.SymbolPath.CIRCLE,
                   scale: 8,
-                  fillColor: '#0284c7',
+                  fillColor: '#008C95',
                   fillOpacity: 1,
                   strokeColor: '#ffffff',
                   strokeWeight: 2.5,
@@ -485,7 +512,7 @@ trackingRouter.get('/track/:token', async (req, res) => {
                 icon: {
                   path: google.maps.SymbolPath.CIRCLE,
                   scale: 8,
-                  fillColor: '#f58220',
+                  fillColor: '#FFC107',
                   fillOpacity: 1,
                   strokeColor: '#ffffff',
                   strokeWeight: 2.5,
@@ -507,9 +534,9 @@ trackingRouter.get('/track/:token', async (req, res) => {
                   path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
                   scale: 6,
                   rotation: Number(data.driver.heading || 0),
-                  fillColor: '#111827',
+                  fillColor: '#008C95',
                   fillOpacity: 1,
-                  strokeColor: '#fcd36a',
+                  strokeColor: '#FFFFFF',
                   strokeWeight: 2,
                 },
               });
@@ -520,13 +547,24 @@ trackingRouter.get('/track/:token', async (req, res) => {
 
           if (Array.isArray(data.routePolyline) && data.routePolyline.length > 1) {
             const path = data.routePolyline.map((pt) => ({ lat: Number(pt.lat), lng: Number(pt.lng) }));
+            if (routeCasing) routeCasing.setMap(null);
             if (routeLine) routeLine.setMap(null);
+            routeCasing = new google.maps.Polyline({
+              path,
+              geodesic: true,
+              strokeColor: '#FFFFFF',
+              strokeOpacity: 0.92,
+              strokeWeight: 9,
+              zIndex: 1,
+              map,
+            });
             routeLine = new google.maps.Polyline({
               path,
               geodesic: true,
-              strokeColor: '#2563eb',
-              strokeOpacity: 0.9,
-              strokeWeight: 4,
+              strokeColor: '#008C95',
+              strokeOpacity: 1,
+              strokeWeight: 5,
+              zIndex: 2,
               map,
             });
           }

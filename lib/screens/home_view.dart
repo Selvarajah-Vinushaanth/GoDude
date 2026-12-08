@@ -314,13 +314,13 @@ class _HomeViewState extends State<HomeView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // STICKY TOP FROSTED NAVY HEADER
+          // STICKY TOP FROSTED TEAL HERO HEADER
           GlassHeroHeader(
             glowColor: AppTheme.skyBlue,
             gradientColors: const [
-              Color(0xFF061224),
-              Color(0xFF0A1D3D),
-              Color(0xFF0F2B56),
+              AppTheme.brandTeal,
+              AppTheme.brandTealDark,
+              AppTheme.brandDeepTeal,
             ],
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
             child: Column(
@@ -343,13 +343,13 @@ class _HomeViewState extends State<HomeView> {
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 6, vertical: 2.5),
                                 decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.12),
+                                  color: Colors.white.withValues(alpha: 0.16),
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: const Text(
                                   'Sri Lanka',
                                   style: TextStyle(
-                                    color: AppTheme.skyBlue,
+                                    color: AppTheme.brandSoftMint,
                                     fontSize: 9,
                                     fontWeight: FontWeight.bold,
                                   ),
@@ -385,12 +385,12 @@ class _HomeViewState extends State<HomeView> {
                               child: Row(
                                 children: [
                                   const Icon(Icons.account_balance_wallet,
-                                      size: 15, color: AppTheme.savingsOrangeLight),
+                                      size: 15, color: AppTheme.brandSunshine),
                                   const SizedBox(width: 5),
                                   Text(
                                     'LKR ${formatLKR(widget.totalBalanceLKR)}',
                                     style: const TextStyle(
-                                      color: AppTheme.foodYellow,
+                                      color: AppTheme.brandSunshine,
                                       fontSize: 12,
                                       fontWeight: FontWeight.w800,
                                     ),
@@ -408,15 +408,15 @@ class _HomeViewState extends State<HomeView> {
                               width: 34,
                               height: 34,
                               decoration: BoxDecoration(
-                                color: AppTheme.slate800,
+                                color: AppTheme.brandDeepTeal,
                                 shape: BoxShape.circle,
                                 border: Border.all(
-                                  color: AppTheme.skyBlue.withValues(alpha: 0.5),
+                                  color: AppTheme.brandSunshine.withValues(alpha: 0.65),
                                 ),
                               ),
                               child: const Icon(
                                 Icons.person_outline,
-                                color: AppTheme.skyBlue,
+                                color: Colors.white,
                                 size: 18,
                               ),
                             ),
@@ -813,69 +813,68 @@ class _HomeViewState extends State<HomeView> {
                   childAspectRatio:
                       MediaQuery.sizeOf(context).width < 360 ? 1.02 : 1.32,
                   children: [
-                    // Card 1: Food Delivery (Green)
+                    // Card 1: Food Delivery (GODUDE Soft Mint + Teal)
                     _buildServiceCard(
-                      gradient: const [
-                        Color(0xFF16A34A),
-                        Color(0xFF22C55E),
-                        Color(0xFF84CC16),
-                      ],
+                      gradient: AppTheme.isDark(context)
+                          ? const [Color(0xFF083237), Color(0xFF042226)]
+                          : const [AppTheme.brandSoftMint, Color(0xFFD4F1F3)],
                       title: LocaleController.instance.tr('service_food'),
                       actionLabel:
                           '${LocaleController.instance.tr('service_food_sub')} →',
                       icon: Icons.restaurant,
+                      accentColor: AppTheme.brandTeal,
                       onTap: () => widget.onOpenService(ActiveServiceView.foods),
-                      darkText: true,
+                      darkText: !AppTheme.isDark(context),
                     ),
 
-                    // Card 2: Pick & Drop (Blue)
+                    // Card 2: Pick & Drop (GODUDE Soft Mint + Teal)
                     _buildServiceCard(
-                      gradient: const [
-                        Color(0xFF0284C7),
-                        Color(0xFF2563EB),
-                        Color(0xFF1D4ED8),
-                      ],
+                      gradient: AppTheme.isDark(context)
+                          ? const [Color(0xFF083237), Color(0xFF042226)]
+                          : const [AppTheme.brandSoftMint, Color(0xFFD4F1F3)],
                       title: LocaleController.instance.tr('service_pickdrop'),
                       actionLabel:
                           '${LocaleController.instance.tr('service_pickdrop_sub')} →',
                       icon: Icons.local_shipping,
+                      accentColor: AppTheme.brandTeal,
                       onTap: () => widget.onOpenService(
                         ActiveServiceView.pickdrop,
                         pickDropMode: 'p2p',
                         isParcel: true,
                       ),
+                      darkText: !AppTheme.isDark(context),
                     ),
 
-                    // Card 3: Ride Booking (Navy)
+                    // Card 3: Ride Booking (GODUDE Soft Mint + Teal)
                     _buildServiceCard(
-                      gradient: const [
-                        Color(0xFF091931),
-                        Color(0xFF0F294A),
-                        Color(0xFF1E3A8A),
-                      ],
+                      gradient: AppTheme.isDark(context)
+                          ? const [Color(0xFF083237), Color(0xFF042226)]
+                          : const [AppTheme.brandSoftMint, Color(0xFFD4F1F3)],
                       title: LocaleController.instance.tr('service_ride'),
                       actionLabel:
                           '${LocaleController.instance.tr('service_ride_sub')} →',
                       icon: Icons.directions_car,
+                      accentColor: AppTheme.brandTeal,
                       onTap: () => widget.onOpenService(
                         ActiveServiceView.pickdrop,
                         pickDropMode: 'p2p',
                         isParcel: false,
                       ),
+                      darkText: !AppTheme.isDark(context),
                     ),
 
-                    // Card 4: Savings & Deals (Orange)
+                    // Card 4: Savings & Deals (GODUDE Soft Mint + Sunshine Accent)
                     _buildServiceCard(
-                      gradient: const [
-                        Color(0xFFEA580C),
-                        Color(0xFFF97316),
-                        Color(0xFFFB923C),
-                      ],
+                      gradient: AppTheme.isDark(context)
+                          ? const [Color(0xFF0A353B), Color(0xFF052429)]
+                          : const [AppTheme.brandSoftMint, Color(0xFFDCF3F5)],
                       title: LocaleController.instance.tr('service_savings'),
                       actionLabel:
                           '${LocaleController.instance.tr('service_savings_sub')} →',
                       icon: Icons.savings,
+                      accentColor: AppTheme.brandSunshine,
                       onTap: () => widget.onOpenService(ActiveServiceView.savings),
+                      darkText: !AppTheme.isDark(context),
                     ),
                   ],
                 ),
@@ -979,11 +978,11 @@ class _HomeViewState extends State<HomeView> {
                         padding: const EdgeInsets.all(16),
                         borderRadius: 24,
                         gradientColors: const [
-                          Color(0xFF0A0D18),
-                          Color(0xFF0F1B33),
-                          Color(0xFF421C06),
+                          AppTheme.brandTeal,
+                          AppTheme.brandTealDark,
+                          AppTheme.brandDeepTeal,
                         ],
-                        borderColor: AppTheme.savingsGold.withValues(alpha: 0.25),
+                        borderColor: AppTheme.brandSunshine.withValues(alpha: 0.45),
                         child: Row(
                           children: [
                             Expanded(
@@ -993,7 +992,7 @@ class _HomeViewState extends State<HomeView> {
                                   Text(
                                     offer.businessName.toUpperCase(),
                                     style: const TextStyle(
-                                      color: Color(0xFF4ADE80),
+                                      color: AppTheme.brandSunshine,
                                       fontSize: 10,
                                       fontWeight: FontWeight.bold,
                                       letterSpacing: 0.5,
@@ -1014,7 +1013,7 @@ class _HomeViewState extends State<HomeView> {
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
-                                      color: Color(0xFFD6D3D1),
+                                      color: AppTheme.brandSoftMint,
                                       fontSize: 11,
                                     ),
                                   ),
@@ -1027,13 +1026,13 @@ class _HomeViewState extends State<HomeView> {
                                       );
                                     },
                                     style: ElevatedButton.styleFrom(
-                                      backgroundColor: const Color(0xFF10B981),
-                                      foregroundColor: Colors.black,
+                                      backgroundColor: AppTheme.brandSunshine,
+                                      foregroundColor: AppTheme.brandDeepTeal,
                                       elevation: 0,
                                       padding: const EdgeInsets.symmetric(
                                           horizontal: 14, vertical: 8),
                                       shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(12),
+                                        borderRadius: BorderRadius.circular(20),
                                       ),
                                     ),
                                     child: Text(
@@ -1734,15 +1733,15 @@ class _HomeViewState extends State<HomeView> {
 
                 const SizedBox(height: 20),
 
-                // Orange Savings & Deals Card matching Reference Design
+                // GODUDE Teal & Sunshine Savings & Deals Card
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     gradient: const LinearGradient(
                       colors: [
-                        Color(0xFFEA580C),
-                        Color(0xFFF97316),
-                        Color(0xFFFB923C),
+                        AppTheme.brandTeal,
+                        AppTheme.brandTealDark,
+                        AppTheme.brandDeepTeal,
                       ],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
@@ -1750,7 +1749,7 @@ class _HomeViewState extends State<HomeView> {
                     borderRadius: BorderRadius.circular(24),
                     boxShadow: const [
                       BoxShadow(
-                        color: Color(0x30EA580C),
+                        color: Color(0x30008C95),
                         blurRadius: 14,
                         offset: Offset(0, 6),
                       ),
@@ -1766,7 +1765,7 @@ class _HomeViewState extends State<HomeView> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
+                                const Text(
                                   'Savings & Deals',
                                   style: TextStyle(
                                     color: Colors.white,
@@ -1778,8 +1777,8 @@ class _HomeViewState extends State<HomeView> {
                                   '${widget.savingsPct.round()}% Automatic Savings Credited on Every Order',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: Color(0xFFFFEDD5),
+                                  style: const TextStyle(
+                                    color: AppTheme.brandSoftMint,
                                     fontSize: 11,
                                   ),
                                 ),
@@ -1794,7 +1793,7 @@ class _HomeViewState extends State<HomeView> {
                               shape: BoxShape.circle,
                             ),
                             child: const Icon(Icons.auto_awesome,
-                                size: 18, color: Colors.amberAccent),
+                                size: 18, color: AppTheme.brandSunshine),
                           ),
                         ],
                       ),
@@ -1834,25 +1833,27 @@ class _HomeViewState extends State<HomeView> {
                                   const SizedBox(height: 4),
                                   Text(
                                     'LKR ${formatLKR(widget.totalBalanceLKR)}',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 13,
                                       fontWeight: FontWeight.w900,
-                                      color: AppTheme.savingsOrange,
+                                      color: AppTheme.isDark(context)
+                                          ? AppTheme.brandSunshine
+                                          : AppTheme.brandTeal,
                                     ),
                                   ),
                                   const SizedBox(height: 8),
                                   Row(
                                     crossAxisAlignment: CrossAxisAlignment.end,
                                     children: [
-                                      _miniBar(10, const Color(0xFFFDBA74)),
+                                      _miniBar(10, const Color(0xFFB2E8EC)),
                                       const SizedBox(width: 4),
-                                      _miniBar(14, const Color(0xFFFB923C)),
+                                      _miniBar(14, AppTheme.skyBlue),
                                       const SizedBox(width: 4),
-                                      _miniBar(18, const Color(0xFFF97316)),
+                                      _miniBar(18, AppTheme.brandTeal),
                                       const SizedBox(width: 4),
-                                      _miniBar(14, const Color(0xFF38BDF8)),
+                                      _miniBar(14, AppTheme.brandSunshine),
                                       const SizedBox(width: 4),
-                                      _miniBar(24, const Color(0xFF2563EB)),
+                                      _miniBar(24, AppTheme.brandDeepTeal),
                                     ],
                                   ),
                                 ],
@@ -1861,12 +1862,12 @@ class _HomeViewState extends State<HomeView> {
                           ),
                           const SizedBox(width: 10),
 
-                          // Right Navy Box
+                          // Right Deep Teal Box
                           Expanded(
                             child: Container(
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF0F243C),
+                                color: const Color(0xFF002D31),
                                 borderRadius: BorderRadius.circular(16),
                               ),
                               child: Column(
@@ -1890,7 +1891,7 @@ class _HomeViewState extends State<HomeView> {
                                         '+LKR ${formatLKR(widget.currentMonthSavedLKR)}',
                                         style: const TextStyle(
                                           fontSize: 11,
-                                          color: AppTheme.skyBlue,
+                                          color: AppTheme.brandSunshine,
                                         ),
                                       ),
                                     ],
@@ -1900,10 +1901,10 @@ class _HomeViewState extends State<HomeView> {
                                     borderRadius: BorderRadius.circular(4),
                                     child: LinearProgressIndicator(
                                       value: monthlyProgressPct / 100.0,
-                                      backgroundColor: AppTheme.slate700,
+                                      backgroundColor: Colors.white24,
                                       valueColor:
                                           const AlwaysStoppedAnimation<Color>(
-                                        Color(0xFFFACC15),
+                                        AppTheme.brandSunshine,
                                       ),
                                       minHeight: 8,
                                     ),
@@ -1981,8 +1982,8 @@ class _HomeViewState extends State<HomeView> {
                               onPressed: () => widget
                                   .onOpenService(ActiveServiceView.savings),
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.white,
-                                foregroundColor: AppTheme.slate900,
+                                backgroundColor: AppTheme.brandSunshine,
+                                foregroundColor: AppTheme.brandDeepTeal,
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(20),
                                 ),
@@ -2028,9 +2029,20 @@ class _HomeViewState extends State<HomeView> {
     required String actionLabel,
     required IconData icon,
     required VoidCallback onTap,
+    Color accentColor = AppTheme.brandTeal,
     bool darkText = false,
   }) {
-    final textColor = darkText ? AppTheme.slate950 : Colors.white;
+    final textColor = darkText ? AppTheme.brandDeepTeal : Colors.white;
+    final iconColor = darkText
+        ? (accentColor == AppTheme.brandSunshine
+            ? AppTheme.brandDeepTeal
+            : accentColor)
+        : Colors.white;
+    final badgeFill = darkText
+        ? (accentColor == AppTheme.brandSunshine
+            ? AppTheme.brandSunshine.withValues(alpha: 0.35)
+            : AppTheme.brandTeal.withValues(alpha: 0.14))
+        : Colors.white.withValues(alpha: 0.16);
 
     return GlassPressScale(
       onTap: onTap,
@@ -2044,14 +2056,17 @@ class _HomeViewState extends State<HomeView> {
           ),
           borderRadius: BorderRadius.circular(22),
           border: Border.all(
-            color: Colors.white.withValues(alpha: 0.32),
+            color: darkText
+                ? AppTheme.brandTeal.withValues(alpha: 0.22)
+                : Colors.white.withValues(alpha: 0.24),
             width: 1.1,
           ),
           boxShadow: [
             BoxShadow(
-              color: gradient.first.withValues(alpha: 0.28),
-              blurRadius: 16,
-              offset: const Offset(0, 8),
+              color: (darkText ? AppTheme.brandTeal : gradient.first)
+                  .withValues(alpha: darkText ? 0.12 : 0.28),
+              blurRadius: 14,
+              offset: const Offset(0, 6),
             ),
           ],
         ),
@@ -2065,7 +2080,8 @@ class _HomeViewState extends State<HomeView> {
                 height: 78,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: Colors.white.withValues(alpha: darkText ? 0.22 : 0.12),
+                  color: (darkText ? AppTheme.brandTeal : Colors.white)
+                      .withValues(alpha: darkText ? 0.10 : 0.12),
                 ),
               ),
             ),
@@ -2094,11 +2110,10 @@ class _HomeViewState extends State<HomeView> {
                       Container(
                         padding: const EdgeInsets.all(7),
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(
-                              alpha: darkText ? 0.35 : 0.16),
+                          color: badgeFill,
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: Icon(icon, size: 22, color: textColor),
+                        child: Icon(icon, size: 22, color: iconColor),
                       ),
                     ],
                   ),
@@ -2108,7 +2123,9 @@ class _HomeViewState extends State<HomeView> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: textColor.withValues(alpha: 0.96),
+                        color: darkText
+                            ? AppTheme.brandTealDark
+                            : textColor.withValues(alpha: 0.96),
                         fontSize: 10.5,
                         fontWeight: FontWeight.w800,
                       ),

@@ -212,13 +212,13 @@ class _SavingsViewState extends State<SavingsView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // ORANGE & NAVY FROSTED HEADER
+              // TEAL & SUNSHINE FROSTED HEADER
               GlassHeroHeader(
-                glowColor: AppTheme.savingsOrange,
+                glowColor: AppTheme.brandSunshine,
                 gradientColors: const [
-                  Color(0xFF0A1628),
-                  Color(0xFF172B54),
-                  Color(0xFF3E1C0A),
+                  AppTheme.brandTeal,
+                  AppTheme.brandTealDark,
+                  AppTheme.brandDeepTeal,
                 ],
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
                 child: Column(
@@ -288,7 +288,7 @@ class _SavingsViewState extends State<SavingsView> {
                               label: 'Available Balance',
                               value: 'LKR ${formatLKR(summary.totalBalanceLKR)}',
                               sub: '+LKR ${formatLKR(summary.currentMonthSavedLKR)} this month',
-                              valueColor: const Color(0xFFFDE047),
+                              valueColor: AppTheme.brandSunshine,
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -750,7 +750,7 @@ class _SavingsViewState extends State<SavingsView> {
                   margin: const EdgeInsets.only(bottom: 8),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: isSel ? const Color(0xFFEFF6FF) : Colors.white,
+                    color: isSel ? AppTheme.brandSoftMint : Colors.white,
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
                       color: isSel

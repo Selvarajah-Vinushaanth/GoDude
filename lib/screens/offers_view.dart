@@ -206,13 +206,13 @@ class _OffersViewState extends State<OffersView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // HEADER (NAVY FROSTED)
+          // HEADER (TEAL FROSTED)
           GlassHeroHeader(
-            glowColor: AppTheme.savingsGold,
+            glowColor: AppTheme.brandSunshine,
             gradientColors: const [
-              Color(0xFF071529),
-              Color(0xFF0E2346),
-              Color(0xFF2B1B0C),
+              AppTheme.brandTeal,
+              AppTheme.brandTealDark,
+              AppTheme.brandDeepTeal,
             ],
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
             child: Column(
@@ -229,7 +229,7 @@ class _OffersViewState extends State<OffersView> {
                   const Text(
                     'Sri Lanka discounts, food vouchers & merchant ad platform',
                     style: TextStyle(
-                      color: AppTheme.skyBlue,
+                      color: AppTheme.brandSoftMint,
                       fontSize: 11,
                     ),
                   ),
@@ -412,9 +412,9 @@ class _OffersViewState extends State<OffersView> {
                             decoration: BoxDecoration(
                               color: isSel
                                   ? (AppTheme.isDark(context)
-                                      ? AppTheme.primaryBlue
-                                          .withValues(alpha: 0.22)
-                                      : const Color(0xFFEFF6FF))
+                                      ? AppTheme.brandTeal
+                                          .withValues(alpha: 0.24)
+                                      : AppTheme.brandSoftMint)
                                   : AppTheme.cardSurface(context),
                               borderRadius: BorderRadius.circular(14),
                               border: Border.all(
@@ -686,9 +686,9 @@ class _OffersViewState extends State<OffersView> {
                           decoration: BoxDecoration(
                             color: isSel
                                 ? (AppTheme.isDark(context)
-                                    ? AppTheme.primaryBlue
-                                        .withValues(alpha: 0.18)
-                                    : const Color(0xFFEFF6FF))
+                                    ? AppTheme.brandTeal
+                                        .withValues(alpha: 0.22)
+                                    : AppTheme.brandSoftMint)
                                 : AppTheme.cardSurface(context),
                             borderRadius: BorderRadius.circular(18),
                             border: Border.all(

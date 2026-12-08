@@ -876,7 +876,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                           fontSize: 12.5,
                                           fontWeight: FontWeight.w800,
                                           color: _parcelDrops.length < 3
-                                              ? const Color(0xFF0077E6)
+                                              ? AppTheme.brandTeal
                                               : AppTheme.mutedText(context),
                                         ),
                                       ),
@@ -2951,7 +2951,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                 Expanded(
                                   child: _routePinPill(
                                     badgeText: 'Pickup',
-                                    badgeColor: const Color(0xFF0088FF),
+                                    badgeColor: AppTheme.brandTeal,
                                     address: _originLoc.name,
                                     onTap: () => _openParcelStopDetails(-1),
                                   ),
@@ -3139,7 +3139,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                             child: const Icon(
                                               Icons.info_outline_rounded,
                                               size: 13,
-                                              color: Color(0xFF0088FF),
+                                              color: AppTheme.brandTeal,
                                             ),
                                           ),
                                         ],
@@ -3268,7 +3268,7 @@ extension _ParcelPickMeFlows on _PickDropViewState {
                                             style: const TextStyle(
                                               fontSize: 13.5,
                                               fontWeight: FontWeight.w800,
-                                              color: Color(0xFF0088FF),
+                                              color: AppTheme.brandTeal,
                                             ),
                                           ),
                                         ),

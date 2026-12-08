@@ -44,7 +44,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
   }
 
   Color _pickMeCanvasBg(BuildContext context) =>
-      AppTheme.isDark(context) ? const Color(0xFF0B1322) : const Color(0xFFF8FAFC);
+      AppTheme.isDark(context) ? AppTheme.darkPhoneBg : AppTheme.mobilePhoneBg;
 
   Widget _buildPickMeFoodHome(List<MatchedRestaurantResult> matchedResults) {
     final isDark = AppTheme.isDark(context);
@@ -56,15 +56,15 @@ extension _FoodsPickMeFlows on _FoodsViewState {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // PICKME SKY-BLUE → WHITE GRADIENT HEADER
+          // GODUDE SOFT MINT → WHITE GRADIENT HEADER
           Container(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: isDark
-                    ? const [Color(0xFF0E2A47), Color(0xFF0B1628)]
-                    : const [Color(0xFFCDE5FF), Color(0xFFF4F9FF)],
+                    ? const [Color(0xFF04262B), AppTheme.darkPhoneBg]
+                    : const [Color(0xFFC8EFF1), AppTheme.brandSoftMint],
               ),
             ),
             child: SafeArea(
@@ -871,7 +871,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                   width: 18,
                                   height: 18,
                                   decoration: const BoxDecoration(
-                                    color: Color(0xFF0077E6),
+                                    color: AppTheme.brandTeal,
                                     shape: BoxShape.circle,
                                   ),
                                   child: const Icon(
@@ -1501,14 +1501,14 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                             ),
                             decoration: BoxDecoration(
                               color: applied
-                                  ? const Color(0xFF0077E6)
+                                  ? AppTheme.brandTeal
                                       .withValues(alpha: 0.14)
                                   : (isDark
                                       ? Colors.white.withValues(alpha: 0.06)
                                       : const Color(0xFFF0F7FF)),
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(
-                                color: const Color(0xFF0077E6),
+                                color: AppTheme.brandTeal,
                                 width: applied ? 1.8 : 1,
                               ),
                             ),
@@ -1519,7 +1519,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                   width: 20,
                                   height: 20,
                                   decoration: const BoxDecoration(
-                                    color: Color(0xFF0077E6),
+                                    color: AppTheme.brandTeal,
                                     shape: BoxShape.circle,
                                   ),
                                   child: const Icon(
@@ -1842,9 +1842,9 @@ extension _FoodsPickMeFlows on _FoodsViewState {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Top Blue Restaurant Strip
+              // Top Teal Restaurant Strip
               Container(
-                color: const Color(0xFF0077E6),
+                color: AppTheme.brandTeal,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                 child: Row(
@@ -1859,7 +1859,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                       child: const Icon(
                         Icons.storefront_rounded,
                         size: 13,
-                        color: Color(0xFF0077E6),
+                        color: AppTheme.brandTeal,
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -1878,7 +1878,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                     Text(
                       '+LKR $_effectiveSavingsLKR Savings',
                       style: const TextStyle(
-                        color: Color(0xFFDBEAFE),
+                        color: AppTheme.brandSoftMint,
                         fontSize: 10.5,
                         fontWeight: FontWeight.w700,
                       ),
@@ -1886,9 +1886,9 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                   ],
                 ),
               ),
-              // Bottom Charcoal Strip + Yellow "View Cart →" Pill
+              // Bottom Deep Teal Strip + Sunshine "View Cart" Pill
               Container(
-                color: const Color(0xFF2D2F31),
+                color: AppTheme.brandDeepTeal,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
                 child: Row(
@@ -1922,7 +1922,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                         vertical: 10,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFCD36A),
+                        color: AppTheme.brandSunshine,
                         borderRadius: BorderRadius.circular(24),
                       ),
                       child: const Row(
@@ -1931,7 +1931,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                           Text(
                             'View Cart',
                             style: TextStyle(
-                              color: Colors.black,
+                              color: AppTheme.brandDeepTeal,
                               fontSize: 13,
                               fontWeight: FontWeight.w900,
                             ),
@@ -2773,14 +2773,14 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                               style: const TextStyle(
                                                 fontSize: 12.5,
                                                 fontWeight: FontWeight.w700,
-                                                color: Color(0xFF0077E6),
+                                                color: AppTheme.brandTeal,
                                               ),
                                             ),
                                           ),
                                           const Icon(
                                             Icons.chevron_right_rounded,
                                             size: 16,
-                                            color: Color(0xFF0077E6),
+                                            color: AppTheme.brandTeal,
                                           ),
                                         ],
                                       ),
@@ -3069,7 +3069,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                     child: const Text(
                                       'Change',
                                       style: TextStyle(
-                                        color: Color(0xFF0077E6),
+                                        color: AppTheme.brandTeal,
                                         fontWeight: FontWeight.w800,
                                         fontSize: 13.5,
                                       ),
@@ -3145,7 +3145,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                         ),
                                         decoration: BoxDecoration(
                                           color: applied
-                                              ? const Color(0xFF0077E6)
+                                              ? AppTheme.brandTeal
                                                   .withValues(alpha: 0.14)
                                               : (isDark
                                                   ? Colors.white
@@ -3154,7 +3154,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                           borderRadius:
                                               BorderRadius.circular(12),
                                           border: Border.all(
-                                            color: const Color(0xFF0077E6),
+                                            color: AppTheme.brandTeal,
                                             width: applied ? 2 : 1,
                                           ),
                                         ),
@@ -3164,7 +3164,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                                             const Icon(
                                               Icons.local_offer_outlined,
                                               size: 16,
-                                              color: Color(0xFF0077E6),
+                                              color: AppTheme.brandTeal,
                                             ),
                                             const SizedBox(width: 8),
                                             Column(
@@ -3624,7 +3624,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                 const Icon(
                   Icons.edit_note_rounded,
                   size: 16,
-                  color: Color(0xFF0077E6),
+                  color: AppTheme.brandTeal,
                 ),
                 const SizedBox(width: 4),
                 Flexible(
@@ -3637,7 +3637,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                     style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
-                      color: Color(0xFF0077E6),
+                      color: AppTheme.brandTeal,
                     ),
                   ),
                 ),
@@ -4046,7 +4046,7 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                       child: const Text(
                         'Skip',
                         style: TextStyle(
-                          color: Color(0xFF0077E6),
+                          color: AppTheme.brandTeal,
                           fontSize: 14,
                           fontWeight: FontWeight.w800,
                         ),

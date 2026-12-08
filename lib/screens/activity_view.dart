@@ -782,7 +782,7 @@ class _ActivityViewState extends State<ActivityView> {
                                   decoration: BoxDecoration(
                                     color: b.status == 'Arrived'
                                         ? const Color(0xFFDCFCE7)
-                                        : const Color(0xFFDBEAFE),
+                                        : AppTheme.brandSoftMint,
                                     borderRadius: BorderRadius.circular(10),
                                   ),
                                   child: Row(
@@ -796,7 +796,7 @@ class _ActivityViewState extends State<ActivityView> {
                                         size: 16,
                                         color: b.status == 'Arrived'
                                             ? const Color(0xFF15803D)
-                                            : const Color(0xFF1D4ED8),
+                                            : AppTheme.brandTeal,
                                       ),
                                       const SizedBox(width: 8),
                                       Expanded(
@@ -817,7 +817,7 @@ class _ActivityViewState extends State<ActivityView> {
                                             fontWeight: FontWeight.w800,
                                             color: b.status == 'Arrived'
                                                 ? const Color(0xFF15803D)
-                                                : const Color(0xFF1E40AF),
+                                                : AppTheme.brandDeepTeal,
                                           ),
                                         ),
                                       ),
@@ -828,15 +828,15 @@ class _ActivityViewState extends State<ActivityView> {
                                   padding: const EdgeInsets.all(10),
                                   decoration: BoxDecoration(
                                     color: AppTheme.isDark(context)
-                                        ? AppTheme.primaryBlue
-                                            .withValues(alpha: 0.16)
-                                        : const Color(0xFFEFF6FF),
+                                        ? AppTheme.brandTeal
+                                            .withValues(alpha: 0.18)
+                                        : AppTheme.brandSoftMint,
                                     borderRadius: BorderRadius.circular(12),
                                     border: Border.all(
                                         color: AppTheme.isDark(context)
-                                            ? AppTheme.primaryBlue
+                                            ? AppTheme.brandTeal
                                                 .withValues(alpha: 0.35)
-                                            : const Color(0xFFBFDBFE)),
+                                            : const Color(0xFFAEE2E6)),
                                   ),
                                   child: Row(
                                     mainAxisAlignment:
@@ -1233,8 +1233,8 @@ class _ActivityViewState extends State<ActivityView> {
     Color fg = const Color(0xFF166534);
 
     if (serviceType == 'Ride Booking' || serviceType == 'Flexible Ride') {
-      bg = const Color(0xFFDBEAFE);
-      fg = const Color(0xFF1E40AF);
+      bg = AppTheme.brandSoftMint;
+      fg = AppTheme.brandDeepTeal;
     } else if (serviceType == 'Parcel Delivery') {
       bg = const Color(0xFFFEF3C7);
       fg = const Color(0xFF92400E);
@@ -1654,8 +1654,8 @@ class _ActivityViewState extends State<ActivityView> {
       bg = const Color(0xFFFEE2E2);
       fg = const Color(0xFFB91C1C);
     } else if (status == 'On the Way' || status == 'Rider Assigned') {
-      bg = const Color(0xFFDBEAFE);
-      fg = const Color(0xFF1D4ED8);
+      bg = AppTheme.brandSoftMint;
+      fg = AppTheme.brandTealDark;
     } else if (status == 'Arrived') {
       bg = const Color(0xFFCCFBF1);
       fg = const Color(0xFF0F766E);

@@ -2959,7 +2959,7 @@ class _PickDropViewState extends State<PickDropView> {
                       Navigator.pop(ctx);
                     },
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF0088FF),
+                      backgroundColor: AppTheme.brandTeal,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 13),
                       shape: RoundedRectangleBorder(
@@ -3021,7 +3021,7 @@ class _PickDropViewState extends State<PickDropView> {
                 leading: const CircleAvatar(
                   backgroundColor: Color(0xFFE0F2FE),
                   child: Icon(Icons.person_outline_rounded,
-                      color: Color(0xFF0088FF)),
+                      color: AppTheme.brandTeal),
                 ),
                 title: Text(
                   _friendName.isNotEmpty
@@ -3081,7 +3081,7 @@ class _PickDropViewState extends State<PickDropView> {
     const methods = [
       ('Cash', Icons.payments_outlined, Color(0xFF22C55E),
           'Pay driver directly in cash'),
-      ('Card (PayHere)', Icons.credit_card_rounded, Color(0xFF0088FF),
+      ('Card (PayHere)', Icons.credit_card_rounded, AppTheme.brandTeal,
           'Visa / Mastercard via PayHere'),
       ('LankaPay QR', Icons.qr_code_2_rounded, Color(0xFFF58220),
           'Instant Sri Lanka QR payment'),
@@ -3128,7 +3128,7 @@ class _PickDropViewState extends State<PickDropView> {
                   ),
                   selected: isSelected,
                   selectedTileColor:
-                      const Color(0xFF0088FF).withValues(alpha: 0.08),
+                      AppTheme.brandTeal.withValues(alpha: 0.08),
                   leading: Icon(m.$2, color: m.$3),
                   title: Text(
                     m.$1,
@@ -3140,7 +3140,7 @@ class _PickDropViewState extends State<PickDropView> {
                         ? Icons.check_circle_rounded
                         : Icons.radio_button_unchecked,
                     color: isSelected
-                        ? const Color(0xFF0088FF)
+                        ? AppTheme.brandTeal
                         : AppTheme.mutedText(ctx),
                   ),
                   onTap: () {
@@ -3351,7 +3351,7 @@ class _PickDropViewState extends State<PickDropView> {
                               _refreshEstimateAndNearby();
                             },
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF0088FF),
+                        backgroundColor: AppTheme.brandTeal,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: RoundedRectangleBorder(
@@ -3530,7 +3530,7 @@ class _PickDropViewState extends State<PickDropView> {
                   width: 6,
                   height: 6,
                   decoration: const BoxDecoration(
-                    color: Color(0xFF0088FF),
+                    color: AppTheme.brandTeal,
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -3619,7 +3619,7 @@ class _PickDropViewState extends State<PickDropView> {
                           vertical: 7,
                         ),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF0088FF),
+                          color: AppTheme.brandTeal,
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(color: Colors.white, width: 2.2),
                           boxShadow: [
@@ -4389,7 +4389,7 @@ class _PickDropViewState extends State<PickDropView> {
                       Expanded(
                         child: _buildMapRoutePill(
                           badgeLabel: 'Pickup',
-                          badgeColor: const Color(0xFF0088FF),
+                          badgeColor: AppTheme.brandTeal,
                           locationName: _originLoc.name,
                           onTap: () => _openLocationSearchStep(
                             _RideLocationField.pickup,
@@ -4787,7 +4787,7 @@ class _PickDropViewState extends State<PickDropView> {
                                           style: const TextStyle(
                                             fontSize: 13,
                                             fontWeight: FontWeight.w700,
-                                            color: Color(0xFF0088FF),
+                                            color: AppTheme.brandTeal,
                                           ),
                                         ),
                                       ),
@@ -5092,13 +5092,13 @@ class _PickDropViewState extends State<PickDropView> {
                             width: 42,
                             height: 42,
                             decoration: BoxDecoration(
-                              color: const Color(0xFF0088FF)
+                              color: AppTheme.brandTeal
                                   .withValues(alpha: dark ? 0.22 : 0.12),
                               shape: BoxShape.circle,
                             ),
                             child: const Icon(
                               Icons.location_on_rounded,
-                              color: Color(0xFF0088FF),
+                              color: AppTheme.brandTeal,
                               size: 22,
                             ),
                           ),
@@ -5161,9 +5161,9 @@ class _PickDropViewState extends State<PickDropView> {
                           onPressed:
                               _isConfirmingPayment ? null : _handleBookRide,
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF0088FF),
+                            backgroundColor: AppTheme.brandTeal,
                             foregroundColor: Colors.white,
-                            disabledBackgroundColor: const Color(0xFF0088FF)
+                            disabledBackgroundColor: AppTheme.brandTeal
                                 .withValues(alpha: 0.55),
                             elevation: 0,
                             shape: RoundedRectangleBorder(
@@ -5356,7 +5356,7 @@ class _PickDropViewState extends State<PickDropView> {
                                   vertical: 6,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFF0088FF),
+                                  color: AppTheme.brandTeal,
                                   borderRadius: BorderRadius.circular(18),
                                   border: Border.all(
                                     color: Colors.white,
@@ -5385,7 +5385,7 @@ class _PickDropViewState extends State<PickDropView> {
                                 width: 14,
                                 height: 14,
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFF0088FF),
+                                  color: AppTheme.brandTeal,
                                   shape: BoxShape.circle,
                                   border: Border.all(
                                     color: Colors.white,
@@ -5998,7 +5998,7 @@ class _PickDropViewState extends State<PickDropView> {
                                   widget.onGoToActivity();
                                 },
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF0088FF),
+                                  backgroundColor: AppTheme.brandTeal,
                                   foregroundColor: Colors.white,
                                   padding:
                                       const EdgeInsets.symmetric(vertical: 12),
@@ -6348,11 +6348,11 @@ class _PickDropViewState extends State<PickDropView> {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 18, vertical: 9),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF0088FF),
+                            color: AppTheme.brandTeal,
                             borderRadius: BorderRadius.circular(24),
                             boxShadow: [
                               BoxShadow(
-                                color: const Color(0xFF0088FF)
+                                color: AppTheme.brandTeal
                                     .withValues(alpha: 0.25),
                                 blurRadius: 8,
                                 offset: const Offset(0, 3),
@@ -7154,18 +7154,12 @@ class _PickDropViewState extends State<PickDropView> {
               // HEADER
               GlassHeroHeader(
                 glowColor:
-                    _isParcel ? AppTheme.savingsOrange : AppTheme.skyBlue,
-                gradientColors: _isParcel
-                    ? const [
-                        Color(0xFF091426),
-                        Color(0xFF191F3A),
-                        Color(0xFF421F08),
-                      ]
-                    : const [
-                        Color(0xFF061224),
-                        Color(0xFF0C2042),
-                        Color(0xFF102A54),
-                      ],
+                    _isParcel ? AppTheme.brandSunshine : AppTheme.skyBlue,
+                gradientColors: const [
+                  AppTheme.brandTeal,
+                  AppTheme.brandTealDark,
+                  AppTheme.brandDeepTeal,
+                ],
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -8456,7 +8450,7 @@ class _PickDropViewState extends State<PickDropView> {
       if (_ridePromoController.text.trim().isNotEmpty)
         ConfirmationDetailRow(
           icon: Icons.confirmation_number_outlined,
-          iconColor: const Color(0xFF0088FF),
+          iconColor: AppTheme.brandTeal,
           label: 'PROMO CODE',
           value: _ridePromoController.text.trim(),
         ),

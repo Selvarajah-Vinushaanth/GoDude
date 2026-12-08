@@ -1411,7 +1411,7 @@ class _RestaurantModeViewState extends State<RestaurantModeView> {
                       decoration: BoxDecoration(
                         color: AppTheme.isDark(context)
                             ? AppTheme.primaryBlue.withValues(alpha: 0.18)
-                            : const Color(0xFFEFF6FF),
+                            : AppTheme.brandSoftMint,
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(

@@ -686,7 +686,7 @@ class _ProfileViewState extends State<ProfileView> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              color: Color(0xFFBAE6FD),
+                              color: AppTheme.brandSoftMint,
                               fontSize: 11,
                             ),
                           ),
@@ -811,9 +811,9 @@ class _ProfileViewState extends State<ProfileView> {
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
                         colors: [
-                          Color(0xFFEA580C),
-                          Color(0xFFF97316),
-                          Color(0xFFFB923C),
+                          AppTheme.brandTeal,
+                          AppTheme.brandTealDark,
+                          AppTheme.brandDeepTeal,
                         ],
                         begin: Alignment.centerLeft,
                         end: Alignment.centerRight,
@@ -821,7 +821,7 @@ class _ProfileViewState extends State<ProfileView> {
                       borderRadius: BorderRadius.circular(18),
                       boxShadow: [
                         BoxShadow(
-                          color: AppTheme.savingsOrange.withValues(alpha: 0.25),
+                          color: AppTheme.brandTeal.withValues(alpha: 0.28),
                           blurRadius: 12,
                           offset: const Offset(0, 4),
                         ),

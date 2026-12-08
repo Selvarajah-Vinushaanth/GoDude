@@ -124,9 +124,9 @@ class GlassHeroHeader extends StatelessWidget {
     super.key,
     required this.child,
     this.gradientColors = const [
-      Color(0xFF061224),
-      Color(0xFF0C2042),
-      Color(0xFF102A54),
+      AppTheme.brandTeal,
+      AppTheme.brandTealDark,
+      AppTheme.brandDeepTeal,
     ],
     this.glowColor = AppTheme.skyBlue,
     this.padding = const EdgeInsets.fromLTRB(16, 14, 16, 18),
@@ -654,10 +654,10 @@ class GlassToastBanner extends StatelessWidget {
             constraints: const BoxConstraints(maxWidth: 460),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
             decoration: BoxDecoration(
-              color: AppTheme.darkNavy.withValues(alpha: 0.88),
+              color: AppTheme.brandDeepTeal.withValues(alpha: 0.90),
               borderRadius: BorderRadius.circular(18),
               border: Border.all(
-                color: AppTheme.skyBlue.withValues(alpha: 0.4),
+                color: AppTheme.brandSunshine.withValues(alpha: 0.55),
               ),
               boxShadow: [
                 BoxShadow(
@@ -673,7 +673,7 @@ class GlassToastBanner extends StatelessWidget {
                   width: 8,
                   height: 8,
                   decoration: const BoxDecoration(
-                    color: AppTheme.skyBlue,
+                    color: AppTheme.brandSunshine,
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -697,7 +697,7 @@ class GlassToastBanner extends StatelessWidget {
                     child: Text(
                       'OK',
                       style: TextStyle(
-                        color: AppTheme.skyBlue,
+                        color: AppTheme.brandSunshine,
                         fontSize: 11,
                         fontWeight: FontWeight.w900,
                       ),

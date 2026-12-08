@@ -2860,7 +2860,7 @@ class _DriverModeViewState extends State<DriverModeView> {
                     margin: const EdgeInsets.only(bottom: 12),
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFEFF6FF),
+                      color: AppTheme.brandSoftMint,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                         color: AppTheme.primaryBlue.withValues(alpha: 0.4),
@@ -5128,7 +5128,7 @@ class _DriverModeViewState extends State<DriverModeView> {
             Text(
               'Return: ${trip.returnPickupAddress ?? trip.destinationAddress} → ${trip.returnDestinationAddress ?? trip.pickupAddress}',
               style: const TextStyle(
-                color: Color(0xFFBAE6FD),
+                color: AppTheme.brandSoftMint,
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
               ),

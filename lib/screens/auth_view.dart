@@ -29,8 +29,8 @@ class AuthView extends StatefulWidget {
 }
 
 class _AuthViewState extends State<AuthView> {
-  static const Color _brandYellow = Color(0xFFFCD36A);
-  static const Color _brandYellowSoft = Color(0xFFFAF0D7);
+  static const Color _brandYellow = AppTheme.brandSunshine;
+  static const Color _brandYellowSoft = Color(0xFFFFF3CD);
 
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _otpController = TextEditingController();
@@ -378,7 +378,7 @@ class _AuthViewState extends State<AuthView> {
     final loc = LocaleController.instance;
     final dark = AppTheme.isDark(context);
     return Scaffold(
-      backgroundColor: _brandYellow,
+      backgroundColor: AppTheme.brandTeal,
       body: Column(
         children: [
           const Expanded(
@@ -386,7 +386,7 @@ class _AuthViewState extends State<AuthView> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  GoDudeBrandLogo(size: 'lg', isDarkBackground: false),
+                  GoDudeBrandLogo(size: 'lg', isDarkBackground: true),
                 ],
               ),
             ),
@@ -984,8 +984,8 @@ class _AuthViewState extends State<AuthView> {
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                       color: dark
-                          ? AppTheme.primaryBlue.withValues(alpha: 0.16)
-                          : const Color(0xFFEFF6FF),
+                          ? AppTheme.brandTeal.withValues(alpha: 0.18)
+                          : AppTheme.brandSoftMint,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Row(
@@ -1046,9 +1046,9 @@ class _AuthViewState extends State<AuthView> {
                                       style: TextStyle(
                                         fontSize: 13.5,
                                         fontWeight: FontWeight.w700,
-                                        color: Color(0xFF0088FF),
+                                        color: AppTheme.brandTeal,
                                         decoration: TextDecoration.underline,
-                                        decorationColor: Color(0xFF0088FF),
+                                        decorationColor: AppTheme.brandTeal,
                                       ),
                                     ),
                                   ),
@@ -1159,7 +1159,7 @@ class _AuthViewState extends State<AuthView> {
                           fontWeight: FontWeight.w600,
                           color: _resendSeconds > 0
                               ? AppTheme.mutedText(context)
-                              : const Color(0xFF0088FF),
+                              : AppTheme.brandTeal,
                         ),
                       ),
                     ),

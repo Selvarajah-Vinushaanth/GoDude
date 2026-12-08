@@ -1421,10 +1421,10 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
       MainTab.profile => 3,
     };
     final activeNavColor = _activeService == ActiveServiceView.foods
-        ? AppTheme.foodGreen
+        ? AppTheme.brandTeal
         : _activeService == ActiveServiceView.pickdrop
-        ? AppTheme.savingsOrange
-        : AppTheme.primaryBlue;
+        ? AppTheme.brandTeal
+        : AppTheme.brandTeal;
 
     return Stack(
       children: [
@@ -1461,7 +1461,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
                 GlassNavDestination(
                   label: l10n.tr('nav_offers'),
                   icon: Icons.local_offer_rounded,
-                  activeColor: AppTheme.savingsOrange,
+                  activeColor: AppTheme.brandTeal,
                 ),
                 GlassNavDestination(
                   label: l10n.tr('nav_profile'),
@@ -2000,7 +2000,11 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
             gradient: const LinearGradient(
-              colors: [Color(0xFF071529), Color(0xFF0C2342), Color(0xFF1E3A8A)],
+              colors: [
+                AppTheme.brandTeal,
+                AppTheme.brandTealDark,
+                AppTheme.brandDeepTeal,
+              ],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
@@ -2046,15 +2050,15 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
                         children: [
                           Text(
                             '${_headlineSavingsPct.round()}% Savings Balance',
-                            style: TextStyle(
-                              color: Color(0xFFBAE6FD),
+                            style: const TextStyle(
+                              color: AppTheme.brandSoftMint,
                               fontSize: 10,
                             ),
                           ),
                           Text(
                             'LKR ${formatLKR(_savingsSummary.totalBalanceLKR)}',
                             style: const TextStyle(
-                              color: Color(0xFFFDE047),
+                              color: AppTheme.brandSunshine,
                               fontSize: 16,
                               fontWeight: FontWeight.w900,
                             ),
@@ -2085,7 +2089,7 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
                           const Text(
                             'Social Donations',
                             style: TextStyle(
-                              color: Color(0xFFBAE6FD),
+                              color: AppTheme.brandSoftMint,
                               fontSize: 10,
                             ),
                           ),

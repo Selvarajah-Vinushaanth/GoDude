@@ -48,42 +48,49 @@ class ThemeController extends ChangeNotifier {
 }
 
 class AppTheme {
-  // Brand colors
-  static const Color darkNavy = Color(0xFF071529);
-  static const Color navySurface = Color(0xFF0F1E3C);
-  static const Color navyBackground = Color(0xFF0A1128);
-  static const Color skyBlue = Color(0xFF38BDF8);
-  static const Color deepSky = Color(0xFF0284C7);
-  static const Color primaryBlue = Color(0xFF2563EB);
+  // Official GODUDE Brand Colour Palette tokens
+  static const Color brandTeal = Color(0xFF008C95);
+  static const Color brandTealDark = Color(0xFF006B72);
+  static const Color brandSunshine = Color(0xFFFFC107);
+  static const Color brandSoftMint = Color(0xFFE6F7F8);
+  static const Color brandDeepTeal = Color(0xFF003B40);
+
+  // Brand colors mapped to GODUDE Teal, Sunshine, Soft Mint & Deep Teal
+  static const Color darkNavy = brandDeepTeal;
+  static const Color navySurface = Color(0xFF06282C);
+  static const Color navyBackground = Color(0xFF031D21);
+  static const Color skyBlue = Color(0xFF4DD0D8);
+  static const Color deepSky = brandTeal;
+  static const Color primaryBlue = brandTeal;
 
   // Service Accent Colors
   static const Color foodGreen = Color(0xFF16A34A);
   static const Color foodGreenLight = Color(0xFF22C55E);
-  static const Color foodYellow = Color(0xFFFACC15);
+  static const Color foodYellow = brandSunshine;
 
-  static const Color rideBlue = Color(0xFF0284C7);
-  static const Color rideBlueDark = Color(0xFF1D4ED8);
+  static const Color rideBlue = brandTeal;
+  static const Color rideBlueDark = brandTealDark;
 
   static const Color savingsOrange = Color(0xFFEA580C);
   static const Color savingsOrangeLight = Color(0xFFFB923C);
-  static const Color savingsGold = Color(0xFFFBBF24);
+  static const Color savingsGold = brandSunshine;
 
   // Neutrals
-  static const Color slate50 = Color(0xFFF8FAFC);
-  static const Color slate100 = Color(0xFFF1F5F9);
-  static const Color slate200 = Color(0xFFE2E8F0);
-  static const Color slate300 = Color(0xFFCBD5E1);
-  static const Color slate400 = Color(0xFF94A3B8);
-  static const Color slate500 = Color(0xFF64748B);
-  static const Color slate600 = Color(0xFF475569);
-  static const Color slate700 = Color(0xFF334155);
-  static const Color slate800 = Color(0xFF1E293B);
-  static const Color slate900 = Color(0xFF0F172A);
-  static const Color slate950 = Color(0xFF020617);
+  static const Color slate50 = Color(0xFFF5FCFC);
+  static const Color slate100 = brandSoftMint;
+  static const Color slate200 = Color(0xFFCDE7E9);
+  static const Color slate300 = Color(0xFFAED7DA);
+  static const Color slate400 = Color(0xFF6B9A9E);
+  static const Color slate500 = Color(0xFF4D777B);
+  static const Color slate600 = Color(0xFF2D595E);
+  static const Color slate700 = Color(0xFF18494E);
+  static const Color slate800 = Color(0xFF0B373C);
+  static const Color slate900 = brandDeepTeal;
+  static const Color slate950 = Color(0xFF002428);
 
-  static const Color pageBg = Color(0xFFE8EEF5);
-  static const Color mobilePhoneBg = Color(0xFFF4F7FB);
-  static const Color darkPhoneBg = Color(0xFF050B16);
+  static const Color pageBg = brandSoftMint;
+  static const Color mobilePhoneBg = Color(0xFFF4FBFB);
+  static const Color darkPhoneBg = Color(0xFF021619);
 
   // Design System Radii & Spacing
   static const double radiusSm = 12;
@@ -103,30 +110,31 @@ class AppTheme {
       isDark(context) ? navySurface : Colors.white;
 
   static Color softSurface(BuildContext context) =>
-      isDark(context) ? const Color(0xFF112344) : slate50;
+      isDark(context) ? const Color(0xFF0A3237) : brandSoftMint;
 
   static Color chipSurface(BuildContext context) =>
-      isDark(context) ? const Color(0xFF172D56) : slate100;
+      isDark(context) ? const Color(0xFF0E3D43) : const Color(0xFFD5F1F3);
 
   static Color glassTint(BuildContext context) => isDark(context)
       ? navySurface.withValues(alpha: 0.78)
-      : Colors.white.withValues(alpha: 0.84);
+      : Colors.white.withValues(alpha: 0.88);
 
   static Color glassBorder(BuildContext context) => isDark(context)
       ? Colors.white.withValues(alpha: 0.14)
-      : Colors.white.withValues(alpha: 0.82);
+      : const Color(0xFFC8E9EC).withValues(alpha: 0.90);
 
-  static Color subtleBorder(BuildContext context) =>
-      isDark(context) ? Colors.white.withValues(alpha: 0.12) : slate200;
+  static Color subtleBorder(BuildContext context) => isDark(context)
+      ? Colors.white.withValues(alpha: 0.12)
+      : const Color(0xFFC6E5E7);
 
   static Color primaryText(BuildContext context) =>
-      isDark(context) ? Colors.white : slate900;
+      isDark(context) ? Colors.white : brandDeepTeal;
 
   static Color secondaryText(BuildContext context) =>
-      isDark(context) ? slate300 : slate600;
+      isDark(context) ? const Color(0xFFBCE6E8) : const Color(0xFF2B5B60);
 
   static Color mutedText(BuildContext context) =>
-      isDark(context) ? slate400 : slate500;
+      isDark(context) ? const Color(0xFF8CC5C9) : const Color(0xFF537B80);
 
   static LinearGradient canvasGradient(BuildContext context) {
     if (isDark(context)) {
@@ -134,9 +142,9 @@ class AppTheme {
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: [
-          Color(0xFF040A15),
-          Color(0xFF0A162C),
-          Color(0xFF061120),
+          Color(0xFF021619),
+          Color(0xFF052B30),
+          Color(0xFF031E22),
         ],
       );
     }
@@ -144,19 +152,21 @@ class AppTheme {
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
       colors: [
-        Color(0xFFF6F9FF),
-        Color(0xFFEEF4FC),
-        Color(0xFFF7FAF9),
+        Color(0xFFF3FBFB),
+        brandSoftMint,
+        Color(0xFFF6FDFD),
       ],
     );
   }
 
   static ThemeData get lightTheme {
     final base = ColorScheme.fromSeed(
-      seedColor: primaryBlue,
+      seedColor: brandTeal,
       brightness: Brightness.light,
+      primary: brandTeal,
+      secondary: brandSunshine,
       surface: mobilePhoneBg,
-      onSurface: slate900,
+      onSurface: brandDeepTeal,
     );
     return ThemeData(
       useMaterial3: true,
@@ -164,16 +174,16 @@ class AppTheme {
       scaffoldBackgroundColor: mobilePhoneBg,
       fontFamily: 'Roboto',
       appBarTheme: const AppBarTheme(
-        backgroundColor: darkNavy,
+        backgroundColor: brandTeal,
         foregroundColor: Colors.white,
         elevation: 0,
       ),
       cardTheme: CardThemeData(
-        color: Colors.white.withValues(alpha: 0.9),
+        color: Colors.white.withValues(alpha: 0.92),
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(radiusLg),
-          side: const BorderSide(color: slate200),
+          side: const BorderSide(color: Color(0xFFCDE7E9)),
         ),
       ),
       dialogTheme: DialogThemeData(
@@ -201,7 +211,7 @@ class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: slate900,
+          foregroundColor: brandDeepTeal,
           side: const BorderSide(color: slate300),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
@@ -211,21 +221,21 @@ class AppTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor: primaryBlue,
+          foregroundColor: brandTeal,
           textStyle: const TextStyle(fontWeight: FontWeight.w700),
         ),
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: slate100,
-        selectedColor: const Color(0xFFDBEAFE),
-        disabledColor: slate100,
-        checkmarkColor: const Color(0xFF0F3D8A),
+        backgroundColor: brandSoftMint,
+        selectedColor: const Color(0xFFC5ECEF),
+        disabledColor: brandSoftMint,
+        checkmarkColor: brandDeepTeal,
         labelStyle: const TextStyle(
-          color: slate900,
+          color: brandDeepTeal,
           fontWeight: FontWeight.w700,
         ),
         secondaryLabelStyle: const TextStyle(
-          color: Color(0xFF0F3D8A),
+          color: brandDeepTeal,
           fontWeight: FontWeight.w800,
         ),
         side: const BorderSide(color: slate300),
@@ -234,14 +244,14 @@ class AppTheme {
         ),
       ),
       listTileTheme: const ListTileThemeData(
-        textColor: slate900,
+        textColor: brandDeepTeal,
         iconColor: slate700,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: Colors.white.withValues(alpha: 0.92),
+        fillColor: Colors.white.withValues(alpha: 0.94),
         labelStyle: const TextStyle(color: slate600, fontWeight: FontWeight.w600),
-        floatingLabelStyle: const TextStyle(color: primaryBlue, fontWeight: FontWeight.w700),
+        floatingLabelStyle: const TextStyle(color: brandTeal, fontWeight: FontWeight.w700),
         hintStyle: const TextStyle(color: slate400),
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
@@ -255,7 +265,7 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: primaryBlue, width: 1.6),
+          borderSide: const BorderSide(color: brandTeal, width: 1.6),
         ),
       ),
       dividerTheme: const DividerThemeData(
@@ -267,8 +277,10 @@ class AppTheme {
 
   static ThemeData get darkTheme {
     final base = ColorScheme.fromSeed(
-      seedColor: skyBlue,
+      seedColor: brandTeal,
       brightness: Brightness.dark,
+      primary: skyBlue,
+      secondary: brandSunshine,
       surface: navySurface,
       onSurface: Colors.white,
     );
@@ -278,12 +290,12 @@ class AppTheme {
       scaffoldBackgroundColor: darkPhoneBg,
       fontFamily: 'Roboto',
       appBarTheme: const AppBarTheme(
-        backgroundColor: darkNavy,
+        backgroundColor: brandDeepTeal,
         foregroundColor: Colors.white,
         elevation: 0,
       ),
       cardTheme: CardThemeData(
-        color: navySurface.withValues(alpha: 0.85),
+        color: navySurface.withValues(alpha: 0.88),
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(radiusLg),
@@ -330,9 +342,9 @@ class AppTheme {
         ),
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: const Color(0xFF172D56),
-        selectedColor: primaryBlue.withValues(alpha: 0.55),
-        disabledColor: const Color(0xFF0F1E3C),
+        backgroundColor: const Color(0xFF0E3D43),
+        selectedColor: brandTeal.withValues(alpha: 0.65),
+        disabledColor: const Color(0xFF072B30),
         checkmarkColor: Colors.white,
         labelStyle: const TextStyle(
           color: Colors.white,
@@ -353,7 +365,7 @@ class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: darkNavy.withValues(alpha: 0.80),
+        fillColor: brandDeepTeal.withValues(alpha: 0.80),
         labelStyle: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w600),
         floatingLabelStyle: const TextStyle(color: skyBlue, fontWeight: FontWeight.w700),
         hintStyle: const TextStyle(color: Colors.white54),

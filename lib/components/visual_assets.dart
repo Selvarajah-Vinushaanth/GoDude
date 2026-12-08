@@ -40,10 +40,15 @@ class GoDudeBrandLogo extends StatelessWidget {
             fontSize: fontSize,
             fontWeight: FontWeight.w900,
             letterSpacing: -0.5,
-            color: AppTheme.skyBlue,
+            color: isDarkBackground
+                ? AppTheme.brandSunshine
+                : AppTheme.brandTeal,
             shadows: [
               Shadow(
-                color: AppTheme.skyBlue.withValues(alpha: 0.45),
+                color: (isDarkBackground
+                        ? AppTheme.brandSunshine
+                        : AppTheme.brandTeal)
+                    .withValues(alpha: 0.35),
                 blurRadius: 10,
                 offset: const Offset(0, 2),
               ),
@@ -57,7 +62,7 @@ class GoDudeBrandLogo extends StatelessWidget {
             fontSize: fontSize,
             fontWeight: FontWeight.w900,
             letterSpacing: -0.5,
-            color: isDarkBackground ? Colors.white : AppTheme.darkNavy,
+            color: isDarkBackground ? Colors.white : AppTheme.brandDeepTeal,
             shadows: isDarkBackground
                 ? [
                     Shadow(
@@ -310,7 +315,7 @@ class _VehiclePainter extends CustomPainter {
         ..color = const Color(0xFF1E293B)
         ..style = PaintingStyle.fill;
       final rimPaint = Paint()
-        ..color = const Color(0xFF0284C7)
+        ..color = AppTheme.brandTeal
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2.5;
 
@@ -319,7 +324,7 @@ class _VehiclePainter extends CustomPainter {
       canvas.drawCircle(const Offset(49, 33), 7, wheelPaint);
       canvas.drawCircle(const Offset(49, 33), 7, rimPaint);
 
-      final bodyPaint = Paint()..color = const Color(0xFF0EA5E9);
+      final bodyPaint = Paint()..color = AppTheme.skyBlue;
       final bodyPath = Path()
         ..moveTo(15, 33)
         ..lineTo(26, 20)
@@ -330,7 +335,7 @@ class _VehiclePainter extends CustomPainter {
       canvas.drawPath(bodyPath, bodyPaint);
 
       final barPaint = Paint()
-        ..color = const Color(0xFF0284C7)
+        ..color = AppTheme.brandTeal
         ..strokeWidth = 3
         ..strokeCap = StrokeCap.round
         ..style = PaintingStyle.stroke;
@@ -388,7 +393,7 @@ class _VehiclePainter extends CustomPainter {
         windPaint,
       );
     } else {
-      final bodyPaint = Paint()..color = const Color(0xFF2563EB);
+      final bodyPaint = Paint()..color = AppTheme.brandTeal;
       final bodyPath = Path()
         ..moveTo(8, 26)
         ..lineTo(16, 14)

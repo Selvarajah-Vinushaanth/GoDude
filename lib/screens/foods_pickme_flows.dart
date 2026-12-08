@@ -271,81 +271,96 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                   ),
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: widget.foodCategories.length,
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 4,
-                    childAspectRatio: 0.88,
-                    crossAxisSpacing: 8,
-                    mainAxisSpacing: 10,
-                  ),
-                  itemBuilder: (context, idx) {
-                    final cat = widget.foodCategories[idx];
-                    final active =
-                        _searchController.text.trim().toLowerCase() ==
-                        cat.query.toLowerCase();
-                    return InkWell(
-                      onTap: () {
-                        _update(() {
-                          _searchController.text = active ? '' : cat.query;
-                          if (!active) _recordRecentSearch(cat.name);
-                        });
-                      },
-                      borderRadius: BorderRadius.circular(14),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 54,
-                            height: 54,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: active
-                                    ? AppTheme.foodGreen
-                                    : AppTheme.subtleBorder(context),
-                                width: active ? 2.5 : 1,
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.08),
-                                  blurRadius: 6,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            child: ClipOval(
-                              child: FoodIllustration(
-                                type: cat.illustrationType,
-                                imageUrl: cat.imageUrl,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            cat.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: active
-                                  ? FontWeight.w800
-                                  : FontWeight.w600,
-                              color: active
-                                  ? AppTheme.foodGreen
-                                  : AppTheme.primaryText(context),
-                            ),
-                          ),
-                        ],
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  const double rowHeight = 84;
+                  const double rowSpacing = 10;
+                  const double colSpacing = 8;
+                  const double horizPadding = 14;
+                  final double gridHeight = rowHeight * 2 + rowSpacing;
+                  final double availableWidth =
+                      (constraints.maxWidth - (horizPadding * 2) - (colSpacing * 3))
+                          .clamp(160.0, double.infinity);
+                  final double colWidth = availableWidth / 4;
+                  return SizedBox(
+                    height: gridHeight,
+                    child: GridView.builder(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: horizPadding,
                       ),
-                    );
-                  },
-                ),
+                      itemCount: widget.foodCategories.length,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        mainAxisSpacing: colSpacing,
+                        crossAxisSpacing: rowSpacing,
+                        childAspectRatio: rowHeight / colWidth,
+                      ),
+                      itemBuilder: (context, idx) {
+                        final cat = widget.foodCategories[idx];
+                        final active =
+                            _searchController.text.trim().toLowerCase() ==
+                            cat.query.toLowerCase();
+                        return InkWell(
+                          onTap: () {
+                            _update(() {
+                              _searchController.text = active ? '' : cat.query;
+                              if (!active) _recordRecentSearch(cat.name);
+                            });
+                          },
+                          borderRadius: BorderRadius.circular(14),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 54,
+                                height: 54,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: active
+                                        ? AppTheme.foodGreen
+                                        : AppTheme.subtleBorder(context),
+                                    width: active ? 2.5 : 1,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(alpha: 0.08),
+                                      blurRadius: 6,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
+                                ),
+                                child: ClipOval(
+                                  child: FoodIllustration(
+                                    type: cat.illustrationType,
+                                    imageUrl: cat.imageUrl,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                cat.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: active
+                                      ? FontWeight.w800
+                                      : FontWeight.w600,
+                                  color: active
+                                      ? AppTheme.foodGreen
+                                      : AppTheme.primaryText(context),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  );
+                },
               ),
             ],
 

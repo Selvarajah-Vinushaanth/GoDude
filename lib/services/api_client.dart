@@ -663,9 +663,7 @@ class ApiClient {
     final res = await _request(
       'POST',
       '/api/rides/$bookingId/expand-vehicles',
-      body: {
-        'vehicleTypes': vehicleTypes.map((v) => v.name).toList(),
-      },
+      body: {'vehicleTypes': vehicleTypes.map((v) => v.name).toList()},
     );
     return ActivityBooking.fromJson(res['booking'] as Map<String, dynamic>);
   }
@@ -718,6 +716,13 @@ class ApiClient {
     required String paymentMethod,
     String? promoCode,
     String? idempotencyKey,
+    String deliveryType = 'instant',
+    String parcelDirection = 'send',
+    List<String>? itemTypes,
+    String payerSide = 'sender',
+    bool proofOfDeliveryRequired = false,
+    String? parcelNote,
+    List<Map<String, dynamic>>? additionalDrops,
   }) async {
     return _request(
       'POST',
@@ -737,6 +742,15 @@ class ApiClient {
         'parcelCount': parcelCount,
         'weightKg': weightKg,
         'paymentMethod': paymentMethod,
+        'deliveryType': deliveryType,
+        'parcelDirection': parcelDirection,
+        'payerSide': payerSide,
+        'proofOfDeliveryRequired': proofOfDeliveryRequired,
+        if (itemTypes != null && itemTypes.isNotEmpty) 'itemTypes': itemTypes,
+        if (parcelNote != null && parcelNote.trim().isNotEmpty)
+          'parcelNote': parcelNote.trim(),
+        if (additionalDrops != null && additionalDrops.isNotEmpty)
+          'additionalDrops': additionalDrops,
         if (promoCode != null && promoCode.isNotEmpty) 'promoCode': promoCode,
         if (idempotencyKey != null && idempotencyKey.isNotEmpty)
           'idempotencyKey': idempotencyKey,
@@ -851,10 +865,7 @@ class ApiClient {
 
   /// Generates a public, live shareable tracking web link for Ride Booking & Parcel Delivery.
   Future<Map<String, dynamic>> createBookingShareLink(String bookingId) async {
-    return _request(
-      'POST',
-      '/api/bookings/$bookingId/share-link',
-    );
+    return _request('POST', '/api/bookings/$bookingId/share-link');
   }
 
   Future<ActivityBooking> rateBooking(

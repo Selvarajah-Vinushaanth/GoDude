@@ -700,3 +700,69 @@ test('Parcel Scenarios 25-45: Pickup OTP, cancellations/fees, Delivery OTP brute
   });
   await setDriversOffline([rider.userId]);
 });
+
+test('Parcel Scenarios 41-42: PickMe parcel metadata (deliveryType, direction, itemTypes, payerSide, POD, multi-drop) + expand-vehicles & cancel reason', async () => {
+  const cust = await createUserToken('customer', 'PickMe Parcel Tester');
+  const pickRes = await api('/api/parcels', {
+    method: 'POST',
+    token: cust.token,
+    body: {
+      ...validParcelBody({ vehicleType: 'bike', weightKg: 2.0 }),
+      deliveryType: 'instant',
+      parcelDirection: 'send',
+      itemTypes: ['Documents', 'Groceries'],
+      payerSide: 'recipient',
+      proofOfDeliveryRequired: true,
+      parcelNote: 'Leave with security desk if unavailable',
+      additionalDrops: [
+        {
+          address: 'Bambalapitiya Junction, Colombo 04',
+          lat: 6.8942,
+          lng: 79.8558,
+          contactName: 'Sunil Perera',
+          contactPhone: '0772223344',
+          note: 'Drop 2 gate code 4421',
+          proofOfDelivery: false,
+        },
+      ],
+    },
+  });
+  assert.equal(pickRes.status, 201);
+  const booking = pickRes.json.booking as {
+    id: string;
+    subtitle: string;
+    itemsSummary: string[];
+  };
+  assert.match(booking.subtitle, /\+1 drop/);
+  assert.ok(
+    booking.itemsSummary.some((s) => s.includes('Documents, Groceries')),
+    'Expected selected itemTypes in itemsSummary'
+  );
+  assert.ok(
+    booking.itemsSummary.some((s) => s.includes('Payer: Recipient')),
+    'Expected recipient payer in itemsSummary'
+  );
+  assert.ok(
+    booking.itemsSummary.some((s) => s.includes('POD Required')),
+    'Expected POD indicator in itemsSummary'
+  );
+
+  // Expand vehicle search on searching parcel booking (re-prices via parcel_config + isParcel=true)
+  const expandRes = await api(`/api/rides/${booking.id}/expand-vehicles`, {
+    method: 'POST',
+    token: cust.token,
+    body: { vehicleTypes: ['tuktuk', 'car'] },
+  });
+  assert.equal(expandRes.status, 200);
+  const expanded = expandRes.json.booking as { vehicleType: string };
+  assert.ok(['tuktuk', 'car'].includes(expanded.vehicleType));
+
+  // Cancel with PickMe reason
+  const cancelRes = await api(`/api/bookings/${booking.id}/cancel`, {
+    method: 'POST',
+    token: cust.token,
+    body: { reason: 'Booked by mistake' },
+  });
+  assert.equal(cancelRes.status, 200);
+  assert.equal((cancelRes.json.booking as { status: string }).status, 'Cancelled');
+});

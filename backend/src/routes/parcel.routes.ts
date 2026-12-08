@@ -86,6 +86,16 @@ parcelRouter.post('/estimate', requireAuth, async (req, res) => {
   }
 });
 
+const additionalDropSchema = z.object({
+  address: z.string().trim().min(3).max(250),
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
+  contactName: z.string().trim().min(1).max(80),
+  contactPhone: z.string().trim().min(7).max(18),
+  note: z.string().max(240).optional(),
+  proofOfDelivery: z.boolean().optional().default(false),
+});
+
 const createParcelSchema = z.object({
   vehicleType: z.string().min(1).max(32),
   senderName: z.string().trim().min(2).max(80),
@@ -104,6 +114,13 @@ const createParcelSchema = z.object({
   promoCode: z.string().max(40).optional(),
   idempotencyKey: z.string().min(8).max(120).optional(),
   deferPaymentConfirmation: z.boolean().optional().default(false),
+  deliveryType: z.enum(['instant', 'courier']).optional().default('instant'),
+  parcelDirection: z.enum(['send', 'receive']).optional().default('send'),
+  itemTypes: z.array(z.string().trim().min(1).max(60)).max(10).optional(),
+  payerSide: z.enum(['sender', 'recipient']).optional().default('sender'),
+  proofOfDeliveryRequired: z.boolean().optional().default(false),
+  parcelNote: z.string().max(300).optional(),
+  additionalDrops: z.array(additionalDropSchema).max(2).optional(),
 });
 
 parcelRouter.post('/', requireAuth, async (req: AuthenticatedRequest, res) => {

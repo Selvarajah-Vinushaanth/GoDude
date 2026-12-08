@@ -187,30 +187,37 @@ class _ActivityViewState extends State<ActivityView> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            widget.isPartnerMode
-                                ? 'Partner Trip History'
-                                : 'Activity Hub',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 18,
-                              fontWeight: FontWeight.w900,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.isPartnerMode
+                                  ? 'Partner Trip History'
+                                  : 'Activity Hub',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w900,
+                              ),
                             ),
-                          ),
-                          Text(
-                            widget.isPartnerMode
-                                ? 'Completed & cancelled rides, parcels & deliveries'
-                                : 'Live food deliveries, passenger rides & courier parcels',
-                            style: const TextStyle(
-                              color: AppTheme.skyBlue,
-                              fontSize: 11,
+                            Text(
+                              widget.isPartnerMode
+                                  ? 'Completed & cancelled rides, parcels & deliveries'
+                                  : 'Live food deliveries, passenger rides & courier parcels',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: AppTheme.skyBlue,
+                                fontSize: 11,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
+                      const SizedBox(width: 8),
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -433,42 +440,49 @@ class _ActivityViewState extends State<ActivityView> {
                           children: [
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Row(
-                                  children: [
-                                    _buildServiceBadge(b.serviceType),
-                                    if (b.isReturnTrip) ...[
-                                      const SizedBox(width: 6),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 7, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: AppTheme.primaryBlue
-                                              .withValues(alpha: 0.14),
-                                          borderRadius:
-                                              BorderRadius.circular(8),
-                                        ),
-                                        child: const Text(
-                                          '⇄ Return Trip',
-                                          style: TextStyle(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w900,
-                                            color: AppTheme.primaryBlue,
+                                Expanded(
+                                  child: Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      _buildServiceBadge(b.serviceType),
+                                      if (b.isReturnTrip)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 7, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: AppTheme.primaryBlue
+                                                .withValues(alpha: 0.14),
+                                            borderRadius:
+                                                BorderRadius.circular(8),
                                           ),
+                                          child: const Text(
+                                            '⇄ Return Trip',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w900,
+                                              color: AppTheme.primaryBlue,
+                                            ),
+                                          ),
+                                        ),
+                                      Text(
+                                        b.id,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: AppTheme.mutedText(context),
                                         ),
                                       ),
                                     ],
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      b.id,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.bold,
-                                        color: AppTheme.mutedText(context),
-                                      ),
-                                    ),
-                                  ],
+                                  ),
                                 ),
+                                const SizedBox(width: 8),
                                 _buildStatusBadge(b.status),
                               ],
                             ),
@@ -1123,16 +1137,21 @@ class _ActivityViewState extends State<ActivityView> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text(
-                                  widget.isPartnerMode
-                                      ? 'Trip Fare: LKR ${formatLKR(b.totalPaidLKR)}'
-                                      : 'Total Paid: LKR ${formatLKR(b.totalPaidLKR)}',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w900,
-                                    color: AppTheme.primaryText(context),
+                                Expanded(
+                                  child: Text(
+                                    widget.isPartnerMode
+                                        ? 'Trip Fare: LKR ${formatLKR(b.totalPaidLKR)}'
+                                        : 'Total Paid: LKR ${formatLKR(b.totalPaidLKR)}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w900,
+                                      color: AppTheme.primaryText(context),
+                                    ),
                                   ),
                                 ),
+                                const SizedBox(width: 8),
                                 if (widget.isPartnerMode)
                                   Container(
                                     padding: const EdgeInsets.symmetric(

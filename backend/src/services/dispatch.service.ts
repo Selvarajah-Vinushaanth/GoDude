@@ -50,11 +50,11 @@ async function getRideRatesConfig(client?: PoolClient): Promise<{
 }> {
   const runner = client
     ? (sql: string) =>
-        client.query<{ platform_commission_pct?: string | number; savings_pct?: string | number }>(
-          sql
-        )
+      client.query<{ platform_commission_pct?: string | number; savings_pct?: string | number }>(
+        sql
+      )
     : (sql: string) =>
-        query<{ platform_commission_pct?: string | number; savings_pct?: string | number }>(sql);
+      query<{ platform_commission_pct?: string | number; savings_pct?: string | number }>(sql);
   const res = await runner(
     `SELECT platform_commission_pct, savings_pct FROM ride_config WHERE id = 'default' LIMIT 1`
   );
@@ -365,7 +365,7 @@ export async function dispatchNextDriverForBooking(
       });
 
       if (reservation.reserved) {
-        await syncDriverPoolSnapshot(candidate.driverId).catch(() => {});
+        await syncDriverPoolSnapshot(candidate.driverId).catch(() => { });
 
         ioInstance?.to(`driver:${candidate.driverId}`).emit('driver:ride:offer', {
           bookingId: b.id,
@@ -642,8 +642,8 @@ export async function createRideBooking(params: {
   const rideRates = params.isParcel ? null : await getRideRatesConfig();
   const parcelSavRes = params.isParcel
     ? await query<{ savings_pct?: string | number }>(
-        `SELECT savings_pct FROM parcel_config WHERE id = 'default' LIMIT 1`
-      )
+      `SELECT savings_pct FROM parcel_config WHERE id = 'default' LIMIT 1`
+    )
     : null;
   const configuredSavingsPct = params.isParcel
     ? Math.max(0, Math.min(100, Number(parcelSavRes?.rows[0]?.savings_pct ?? 10)))
@@ -802,35 +802,35 @@ export async function createRideBooking(params: {
       ? ['Mode: Flexible GPS-Metered Ride (Open Destination)']
       : isReturnTrip
         ? [
-            `Trip Type: Return Trip (${routeDistanceKm} km total, ~${routeEtaMins} mins)`,
-            `Outbound: ${params.pickupAddress} → ${destLabel} (${outboundDistanceKm} km · LKR ${outboundFareLKR})`,
-            `Return: ${resolvedReturnPickupAddress} → ${resolvedReturnDestinationAddress} (${returnDistanceKm} km · LKR ${returnFareLKR})`,
-            resolvedReturnScheduledAt
-              ? `Return Schedule: ${resolvedReturnScheduledAt.toISOString()}`
-              : null,
-          ].filter((x): x is string => Boolean(x))
+          `Trip Type: Return Trip (${routeDistanceKm} km total, ~${routeEtaMins} mins)`,
+          `Outbound: ${params.pickupAddress} → ${destLabel} (${outboundDistanceKm} km · LKR ${outboundFareLKR})`,
+          `Return: ${resolvedReturnPickupAddress} → ${resolvedReturnDestinationAddress} (${returnDistanceKm} km · LKR ${returnFareLKR})`,
+          resolvedReturnScheduledAt
+            ? `Return Schedule: ${resolvedReturnScheduledAt.toISOString()}`
+            : null,
+        ].filter((x): x is string => Boolean(x))
         : [
-            `Mode: Point-to-Point (${routeDistanceKm} km, ~${routeEtaMins} mins)`,
-            ifNote(params.isParcel, params.parcelNote),
-          ].filter((x): x is string => Boolean(x));
+          `Mode: Point-to-Point (${routeDistanceKm} km, ~${routeEtaMins} mins)`,
+          ifNote(params.isParcel, params.parcelNote),
+        ].filter((x): x is string => Boolean(x));
 
   const initialRadiusKm = env.dispatchRadiiKm[0] ?? 2;
 
   await withTransaction(async (client) => {
     const commissionPct = params.isParcel
       ? Math.max(
-          0,
-          Math.min(
-            45,
-            Number(
-              (
-                await client.query<{ platform_commission_pct: string | number }>(
-                  `SELECT platform_commission_pct FROM parcel_config WHERE id = 'default' LIMIT 1`
-                )
-              ).rows[0]?.platform_commission_pct ?? 15
-            )
+        0,
+        Math.min(
+          45,
+          Number(
+            (
+              await client.query<{ platform_commission_pct: string | number }>(
+                `SELECT platform_commission_pct FROM parcel_config WHERE id = 'default' LIMIT 1`
+              )
+            ).rows[0]?.platform_commission_pct ?? 15
           )
         )
+      )
       : (await getRideRatesConfig(client)).platformCommissionPct;
     const platformCommissionLKR =
       totalPaidLKR > 0 ? Math.round((totalPaidLKR * commissionPct) / 100) : 0;
@@ -1243,9 +1243,9 @@ export async function acceptRideDispatch(params: {
     return (await getBookingByIdForApi(result.id))!;
   }
 
-  await syncDriverPoolSnapshot(result.driverId).catch(() => {});
+  await syncDriverPoolSnapshot(result.driverId).catch(() => { });
   for (const otherId of result.otherOfferedDriverIds) {
-    await syncDriverPoolSnapshot(otherId).catch(() => {});
+    await syncDriverPoolSnapshot(otherId).catch(() => { });
   }
 
   // Refine pickup ETA outside lock using road routing
@@ -1301,7 +1301,7 @@ export async function acceptRideDispatch(params: {
        SET lifecycle_stage = 'RIDER_ACCEPTED', updated_at = NOW()
        WHERE booking_id = $1`,
       [result.id]
-    ).catch(() => {});
+    ).catch(() => { });
     await recordParcelHistory({
       bookingId: result.id,
       fromStage: 'SEARCHING_FOR_RIDER',
@@ -1309,7 +1309,7 @@ export async function acceptRideDispatch(params: {
       actorUserId: params.driverUserId,
       actorRole: 'driver',
       notes: 'Courier rider accepted parcel delivery.',
-    }).catch(() => {});
+    }).catch(() => { });
     void notifyUser({
       userId: result.customer_id,
       bookingId: result.id,
@@ -1357,7 +1357,7 @@ export async function rejectRideDispatch(params: {
     return d;
   });
 
-  await releaseDriversToPool([driver.id]).catch(() => {});
+  await releaseDriversToPool([driver.id]).catch(() => { });
 
   const next = await dispatchNextDriverForBooking(params.bookingId);
   return {
@@ -1417,7 +1417,7 @@ export async function expireTimedOutDispatchOffers(params?: {
   });
 
   if (expiredRes.length > 0) {
-    await releaseDriversToPool(expiredRes.map((r) => r.driver_id)).catch(() => {});
+    await releaseDriversToPool(expiredRes.map((r) => r.driver_id)).catch(() => { });
   }
 
   const affectedBookings = new Set<string>();
@@ -1488,7 +1488,7 @@ export async function markDriverArrived(params: {
        SET lifecycle_stage = 'ARRIVED_AT_PICKUP', updated_at = NOW()
        WHERE booking_id = $1`,
       [booking.id]
-    ).catch(() => {});
+    ).catch(() => { });
     await recordParcelHistory({
       bookingId: booking.id,
       fromStage: 'RIDER_ACCEPTED',
@@ -1496,7 +1496,7 @@ export async function markDriverArrived(params: {
       actorUserId: params.driverUserId,
       actorRole: 'driver',
       notes: 'Courier rider arrived at pickup point.',
-    }).catch(() => {});
+    }).catch(() => { });
     void notifyUser({
       userId: res.rows[0].customer_id,
       bookingId: booking.id,
@@ -1578,7 +1578,7 @@ export async function startRideTrip(params: {
     return row;
   });
 
-  await syncDriverPoolSnapshot(booking.driver_id).catch(() => {});
+  await syncDriverPoolSnapshot(booking.driver_id).catch(() => { });
 
   if (
     booking.service_type === 'Food Delivery' &&
@@ -1598,7 +1598,7 @@ export async function startRideTrip(params: {
         'UPDATE bookings SET eta_mins = $2, route_polyline = $3::jsonb WHERE id = $1',
         [booking.id, road.estimatedMinutes, JSON.stringify(road.polyline)]
       );
-    } catch {}
+    } catch { }
   }
 
   const apiBooking = (await getBookingByIdForApi(booking.id))!;
@@ -1707,8 +1707,8 @@ export async function recordTripGpsPoint(params: {
         const speedKmh = Math.max(params.speedKmh, 22);
         etaMins =
           booking.status === 'Arrived'
-              ? 0
-              : Math.max(1, Math.round((distToPickupKm / speedKmh) * 60));
+            ? 0
+            : Math.max(1, Math.round((distToPickupKm / speedKmh) * 60));
         await client.query(
           `UPDATE bookings SET eta_mins = $2, updated_at = NOW() WHERE id = $1`,
           [params.bookingId, etaMins]
@@ -1799,14 +1799,14 @@ export async function recordTripGpsPoint(params: {
 
     const targetDestLat =
       booking.trip_type === 'return' &&
-      booking.current_leg === 'return' &&
-      booking.return_dest_lat !== null
+        booking.current_leg === 'return' &&
+        booking.return_dest_lat !== null
         ? booking.return_dest_lat
         : booking.dest_lat;
     const targetDestLng =
       booking.trip_type === 'return' &&
-      booking.current_leg === 'return' &&
-      booking.return_dest_lng !== null
+        booking.current_leg === 'return' &&
+        booking.return_dest_lng !== null
         ? booking.return_dest_lng
         : booking.dest_lng;
 
@@ -1991,7 +1991,7 @@ export async function completeOutboundLeg(params: {
     };
   });
 
-  await syncDriverPoolSnapshot(outcome.driverId).catch(() => {});
+  await syncDriverPoolSnapshot(outcome.driverId).catch(() => { });
   const apiBooking = (await getBookingByIdForApi(outcome.bookingId))!;
   ioInstance?.to(`booking:${outcome.bookingId}`).emit('booking:status:updated', apiBooking);
   ioInstance?.to(`user:${outcome.customerId}`).emit('booking:status:updated', apiBooking);
@@ -2144,9 +2144,9 @@ export async function startReturnLeg(params: {
       const [vRes, rideRates] = await Promise.all([
         b.vehicle_type
           ? client.query<{ per_min_wait_lkr: number }>(
-              'SELECT per_min_wait_lkr FROM vehicle_types WHERE id = $1 LIMIT 1',
-              [b.vehicle_type]
-            )
+            'SELECT per_min_wait_lkr FROM vehicle_types WHERE id = $1 LIMIT 1',
+            [b.vehicle_type]
+          )
           : Promise.resolve({ rows: [] as Array<{ per_min_wait_lkr: number }> }),
         getRideRatesConfig(client),
       ]);
@@ -2230,7 +2230,7 @@ export async function startReturnLeg(params: {
     return b;
   });
 
-  await syncDriverPoolSnapshot(started.driver_id).catch(() => {});
+  await syncDriverPoolSnapshot(started.driver_id).catch(() => { });
   const apiBooking = (await getBookingByIdForApi(started.id))!;
   ioInstance?.to(`booking:${started.id}`).emit('booking:status:updated', apiBooking);
   ioInstance?.to(`user:${started.customer_id}`).emit('booking:status:updated', apiBooking);
@@ -2304,7 +2304,7 @@ export async function dispatchScheduledReturnTrips(
 
     await dispatchNextDriverForBooking(row.id, {
       excludePreviousRejections: false,
-    }).catch(() => {});
+    }).catch(() => { });
 
     const updated = await getBookingByIdForApi(row.id);
     if (updated) {
@@ -2502,31 +2502,31 @@ export async function completeRideTrip(params: {
       ? rideRates!.savingsPct
       : b.service_type === 'Parcel Delivery'
         ? Math.max(
-            0,
-            Math.min(
-              100,
-              Number(
-                (
-                  await client.query<{ savings_pct?: string | number }>(
-                    `SELECT savings_pct FROM parcel_config WHERE id = 'default' LIMIT 1`
-                  )
-                ).rows[0]?.savings_pct ?? 10
-              )
+          0,
+          Math.min(
+            100,
+            Number(
+              (
+                await client.query<{ savings_pct?: string | number }>(
+                  `SELECT savings_pct FROM parcel_config WHERE id = 'default' LIMIT 1`
+                )
+              ).rows[0]?.savings_pct ?? 10
             )
           )
+        )
         : Math.max(
-            0,
-            Math.min(
-              100,
-              Number(
-                (
-                  await client.query<{ savings_pct?: string | number }>(
-                    `SELECT savings_pct FROM delivery_config WHERE id = 'default' LIMIT 1`
-                  )
-                ).rows[0]?.savings_pct ?? 10
-              )
+          0,
+          Math.min(
+            100,
+            Number(
+              (
+                await client.query<{ savings_pct?: string | number }>(
+                  `SELECT savings_pct FROM delivery_config WHERE id = 'default' LIMIT 1`
+                )
+              ).rows[0]?.savings_pct ?? 10
             )
-          );
+          )
+        );
 
     await client.query(
       `UPDATE bookings
@@ -2597,10 +2597,10 @@ export async function completeRideTrip(params: {
     };
   });
 
-  await releaseDriversToPool([completed.driver_id]).catch(() => {});
+  await releaseDriversToPool([completed.driver_id]).catch(() => { });
   if (completed.drivingLimitReached) {
     await removeDriverFromGeoIndex(completed.driver_id, completed.driver_vehicle_type).catch(
-      () => {}
+      () => { }
     );
     ioInstance?.to(`driver:${completed.driver_id}`).emit('driver:driving_limit_reached', {
       driverId: completed.driver_id,
@@ -2893,7 +2893,7 @@ export async function cancelBooking(params: {
     ...cancelled.expiredDriverIds,
     ...(cancelled.driver_id ? [cancelled.driver_id] : []),
   ];
-  await releaseDriversToPool(allReleasedDrivers).catch(() => {});
+  await releaseDriversToPool(allReleasedDrivers).catch(() => { });
 
   for (const expDriverId of cancelled.expiredDriverIds) {
     ioInstance?.to(`driver:${expDriverId}`).emit('driver:ride:offer:closed', {
@@ -3140,8 +3140,11 @@ export async function expandRideSearchVehicles(params: {
       );
       const vehicle = vRes.rows[0];
       if (vehicle && b.booking_mode === 'p2p') {
+        const isParcelBooking = b.service_type === 'Parcel Delivery';
         const cfgRes = await client.query<{ savings_pct?: string | number }>(
-          `SELECT savings_pct FROM ride_config WHERE id = 'default' LIMIT 1`
+          isParcelBooking
+            ? `SELECT savings_pct FROM parcel_config WHERE id = 'default' LIMIT 1`
+            : `SELECT savings_pct FROM ride_config WHERE id = 'default' LIMIT 1`
         );
         const savingsPct = Math.max(
           0,
@@ -3149,17 +3152,17 @@ export async function expandRideSearchVehicles(params: {
         );
         const outKm = Number(b.outbound_distance_km ?? b.estimated_distance_km ?? 1);
         const retKm = Number(b.return_distance_km ?? 0);
-        const isRet = b.trip_type === 'return' && retKm > 0;
+        const isRet = !isParcelBooking && b.trip_type === 'return' && retKm > 0;
         const fare = isRet
           ? calculateReturnTripFare(
-              vehicle,
-              outKm,
-              retKm,
-              null,
-              Number(b.wait_minutes ?? 0),
-              savingsPct
-            )
-          : calculatePointToPointFare(vehicle, outKm, false, null, savingsPct);
+            vehicle,
+            outKm,
+            retKm,
+            null,
+            Number(b.wait_minutes ?? 0),
+            savingsPct
+          )
+          : calculatePointToPointFare(vehicle, outKm, isParcelBooking, null, savingsPct);
         const discount = Math.min(Number(b.discount_lkr ?? 0), fare.subtotalLKR);
         const totalPaid = Math.max(0, fare.subtotalLKR - discount);
         const newSavings = Math.round(totalPaid * (savingsPct / 100));

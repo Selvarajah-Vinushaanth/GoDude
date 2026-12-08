@@ -518,6 +518,13 @@ class _FakeApiClient extends ApiClient {
     required String paymentMethod,
     String? promoCode,
     String? idempotencyKey,
+    String deliveryType = 'instant',
+    String parcelDirection = 'send',
+    List<String>? itemTypes,
+    String payerSide = 'sender',
+    bool proofOfDeliveryRequired = false,
+    String? parcelNote,
+    List<Map<String, dynamic>>? additionalDrops,
   }) async {
     parcelBookingCalls++;
     await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -1584,8 +1591,15 @@ void main() {
   );
 
   testWidgets(
-    'PickDropView renders structured Sender, Recipient, Category & Weight parcel booking form',
+    'PickDropView renders PickMe-style Parcel Delivery flow (Delivery Type -> Send/Receive -> Hub -> Stop Details -> Item Type)',
     (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -1596,6 +1610,19 @@ void main() {
               locations: _testLocations,
               currentLocation: _testLocations.first,
               vehicles: _testVehicles,
+              profile: CustomerProfile(
+                accountId: 'CUST-P1',
+                fullName: 'Kasun Perera',
+                phone: '+94771234567',
+                email: 'kasun@godude.lk',
+                role: 'customer',
+                memberSince: '2026',
+                monthsActive: 1,
+                rating: 5.0,
+                selectedLocationId: 'loc-kollupitiya',
+                savedAddresses: const [],
+                bankAccounts: const [],
+              ),
               onBookingCreated: (_) {},
               onBackHome: () {},
               onGoToActivity: () {},
@@ -1603,24 +1630,88 @@ void main() {
           ),
         ),
       );
-      await tester.pump();
+      await tester.pumpAndSettle();
 
-    expect(find.text('Parcel, Sender & Recipient Details'), findsOneWidget);
-    expect(find.text('Parcel Weight (kg)'), findsOneWidget);
-    expect(find.text('Number of Parcels'), findsOneWidget);
-    expect(find.text('Sender Name'), findsOneWidget);
-    expect(find.text('Sender Phone Number'), findsOneWidget);
-    expect(find.text('Recipient Name'), findsOneWidget);
-    expect(find.text('Recipient Phone Number'), findsOneWidget);
-    // Removed legacy fields must not exist
-    expect(find.text('Documents'), findsNothing);
-    expect(find.text('Fragile'), findsNothing);
-    expect(find.text('Parcel Description (required)'), findsNothing);
-    expect(find.text('Pickup Instructions'), findsNothing);
-    expect(find.text('Delivery Instructions'), findsNothing);
-    expect(find.text('Passenger Ride'), findsNothing);
-    expect(find.text('Courier / Parcel'), findsNothing);
-  });
+      // Screen 1: Pick a delivery type
+      expect(find.text('Pick a delivery type'), findsOneWidget);
+      expect(find.text('Express'), findsOneWidget);
+      expect(find.text('Courier'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('parcel_type_instant_btn')));
+      await tester.pumpAndSettle();
+
+      // Screen 2: "I want to: Send | Receive" modal
+      expect(find.text('I want to'), findsOneWidget);
+      expect(find.text('Send'), findsWidgets);
+      expect(find.text('Receive'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('parcel_dir_send_btn')));
+      await tester.pumpAndSettle();
+
+      // Screen 3: Parcel Hub
+      expect(
+        find.text('Where to pick up and drop your parcel?'),
+        findsOneWidget,
+      );
+      expect(find.text('Maximum of 3 drop points per order'), findsOneWidget);
+      expect(find.text('Item type'), findsOneWidget);
+      expect(find.text('Who pays for the delivery?'), findsOneWidget);
+
+      // Screen 4: Drop 1 details -> Location -> Confirm Address -> Contact -> POD -> Done
+      await tester.tap(find.byKey(const ValueKey('parcel_hub_drop_0_row')));
+      await tester.pumpAndSettle();
+      expect(find.text('Drop 1 details'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('parcel_stop_set_location_btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Location'), findsOneWidget);
+      await tester.tap(find.text(_testLocations.last.name).first);
+      await tester.pumpAndSettle();
+      expect(find.text('Confirm Address'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('parcel_confirm_address_btn')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('parcel_stop_set_contact_btn')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('parcel_contact_create_new')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('parcel_contact_name_input')),
+        'Kamal Perera',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('parcel_contact_phone_input')),
+        '0777654321',
+      );
+      await tester.tap(find.byKey(const ValueKey('parcel_contact_done_btn')));
+      await tester.pumpAndSettle();
+
+      // Proof of Delivery popup
+      await tester.tap(find.byKey(const ValueKey('parcel_stop_pod_tile')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('proof of delivery (POD)'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('parcel_pod_okay_btn')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('parcel_stop_done_btn')));
+      await tester.pumpAndSettle();
+
+      // Screen 5: Select item type (Groceries)
+      await tester.tap(find.byKey(const ValueKey('parcel_hub_item_type_btn')));
+      await tester.pumpAndSettle();
+      expect(find.text('Select item type'), findsOneWidget);
+      await tester.tap(find.text('Groceries'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('parcel_item_type_next_btn')));
+      await tester.pumpAndSettle();
+      expect(find.text('Groceries'), findsOneWidget);
+      expect(find.text('Kamal Perera'), findsWidgets);
+    },
+  );
 
   testWidgets(
       'ActivityView renders structured parcelDetails, hides Cancel after pickup, and offers Rebook Parcel',
@@ -1751,7 +1842,9 @@ void main() {
     await tester.tap(find.text('Pick &\nDrop'));
     await tester.pumpAndSettle();
     expect(find.text('Courier / Parcel'), findsNothing);
-    expect(find.text('Parcel, Sender & Recipient Details'), findsOneWidget);
+    expect(find.text('Pick a delivery type'), findsOneWidget);
+    await tester.tap(find.byTooltip('Back to Home'));
+    await tester.pumpAndSettle();
 
       await tester.tap(find.text('Profile'));
       await tester.pumpAndSettle();
@@ -3113,7 +3206,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(rideApi.rideBookingCalls, 1);
 
-      // 2. Parcel Delivery Confirmation Screen
+      // 2. Parcel Delivery PickMe Flow -> Route & Vehicles -> Confirm Pickup -> Searching Drivers
       final parcelApi = _FakeApiClient();
       await tester.pumpWidget(
         MaterialApp(
@@ -3125,6 +3218,19 @@ void main() {
               locations: _testLocations,
               currentLocation: _testLocations.first,
               vehicles: _testVehicles,
+              profile: CustomerProfile(
+                accountId: 'CUST-P2',
+                fullName: 'Nimal Silva',
+                phone: '0771234567',
+                email: 'nimal@godude.lk',
+                role: 'customer',
+                memberSince: '2026',
+                monthsActive: 1,
+                rating: 5.0,
+                selectedLocationId: 'loc-kollupitiya',
+                savedAddresses: const [],
+                bankAccounts: const [],
+              ),
               apiClient: parcelApi,
               onBookingCreated: (_) {},
               onBackHome: () {},
@@ -3135,28 +3241,49 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Fill required sender & recipient fields
-      await tester.enterText(
-        find.widgetWithText(TextField, 'Sender Name'),
-        'Nimal Silva',
+      // Step 1: Delivery Type -> Send -> Drop 1 location & contact -> Item type -> Next
+      await tester.tap(find.byKey(const ValueKey('parcel_type_instant_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('parcel_dir_send_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('parcel_hub_drop_0_row')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('parcel_stop_set_location_btn')),
       );
-      await tester.enterText(
-        find.widgetWithText(TextField, 'Sender Phone Number'),
-        '0771234567',
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(_testLocations.last.name).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('parcel_confirm_address_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('parcel_stop_set_contact_btn')),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('parcel_contact_create_new')));
+      await tester.pumpAndSettle();
       await tester.enterText(
-        find.widgetWithText(TextField, 'Recipient Name'),
+        find.byKey(const ValueKey('parcel_contact_name_input')),
         'Kamal Perera',
       );
       await tester.enterText(
-        find.widgetWithText(TextField, 'Recipient Phone Number'),
+        find.byKey(const ValueKey('parcel_contact_phone_input')),
         '0777654321',
       );
-      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('parcel_contact_done_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('parcel_stop_done_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('parcel_hub_item_type_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Groceries'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('parcel_item_type_next_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('parcel_hub_next_btn')));
+      await tester.pumpAndSettle();
 
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('pickdrop_review_booking_btn')),
-      );
+      // On PickMe Route & Vehicles screen -> tap Book now
       await tester.tap(
         find.byKey(const ValueKey('pickdrop_review_booking_btn')),
       );
@@ -3174,9 +3301,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(parcelApi.parcelBookingCalls, 0);
 
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('pickdrop_review_booking_btn')),
-      );
       await tester.tap(
         find.byKey(const ValueKey('pickdrop_review_booking_btn')),
       );
@@ -3189,6 +3313,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(parcelApi.parcelBookingCalls, 1);
+      expect(find.textContaining('Searching nearby'), findsOneWidget);
     },
   );
 
@@ -3306,29 +3431,50 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(GlassFloatingNavBar), findsOneWidget);
 
-      // 2. Parcel Delivery inside full GoDudeApp shell
+      // 2. Parcel Delivery inside full GoDudeApp shell (PickMe full flow)
       await tester.tap(find.text('Pick &\nDrop').first);
       await tester.pumpAndSettle();
-      await tester.enterText(
-        find.widgetWithText(TextField, 'Sender Name'),
-        'Kasun Silva',
+      expect(find.byType(GlassFloatingNavBar), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('parcel_type_instant_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('parcel_dir_send_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('parcel_hub_drop_0_row')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('parcel_stop_set_location_btn')),
       );
-      await tester.enterText(
-        find.widgetWithText(TextField, 'Sender Phone Number'),
-        '0771112233',
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Kandy City Centre').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('parcel_confirm_address_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('parcel_stop_set_contact_btn')),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('parcel_contact_create_new')));
+      await tester.pumpAndSettle();
       await tester.enterText(
-        find.widgetWithText(TextField, 'Recipient Name'),
+        find.byKey(const ValueKey('parcel_contact_name_input')),
         'Amal Perera',
       );
       await tester.enterText(
-        find.widgetWithText(TextField, 'Recipient Phone Number'),
+        find.byKey(const ValueKey('parcel_contact_phone_input')),
         '0774445566',
       );
-      await tester.pump();
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('pickdrop_review_booking_btn')),
-      );
+      await tester.tap(find.byKey(const ValueKey('parcel_contact_done_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('parcel_stop_done_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('parcel_hub_item_type_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Documents'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('parcel_item_type_next_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('parcel_hub_next_btn')));
+      await tester.pumpAndSettle();
       await tester.tap(
         find.byKey(const ValueKey('pickdrop_review_booking_btn')),
       );
@@ -3341,8 +3487,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(api.parcelBookingCalls, 1);
 
-      // Close receipt & return Home
-      await tester.tap(find.byIcon(Icons.close).last);
+      // Return from Searching Nearby Drivers screen -> Activity with GlassFloatingNavBar -> Home
+      await tester.tap(find.byTooltip('View Activity'));
       await tester.pumpAndSettle();
       expect(find.byType(GlassFloatingNavBar), findsOneWidget);
       await tester.tap(

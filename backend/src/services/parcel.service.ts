@@ -460,6 +460,21 @@ export async function createParcelBooking(params: {
   promoCode?: string;
   idempotencyKey?: string;
   deferPaymentConfirmation?: boolean;
+  deliveryType?: 'instant' | 'courier';
+  parcelDirection?: 'send' | 'receive';
+  itemTypes?: string[];
+  payerSide?: 'sender' | 'recipient';
+  proofOfDeliveryRequired?: boolean;
+  parcelNote?: string;
+  additionalDrops?: Array<{
+    address: string;
+    lat?: number;
+    lng?: number;
+    contactName: string;
+    contactPhone: string;
+    note?: string;
+    proofOfDelivery?: boolean;
+  }>;
 }): Promise<{
   booking: BookingApiRecord;
   pickupOtp: string;
@@ -567,14 +582,35 @@ export async function createParcelBooking(params: {
     });
     const payStatus = initialPay.bookingPaymentStatus;
 
+    const deliveryTypeLabel = params.deliveryType === 'courier' ? 'Island-wide Courier' : 'Instant Express';
+    const itemTypesList = (params.itemTypes ?? []).map((t) => t.trim()).filter(Boolean);
+    const extraDrops = params.additionalDrops ?? [];
     const title = `Courier · ${vehicle.name}`;
-    const subtitle = `${params.pickupAddress.split(',')[0]} → ${params.destinationAddress.split(',')[0]}`;
+    const subtitle = `${params.pickupAddress.split(',')[0]} → ${params.destinationAddress.split(',')[0]}${extraDrops.length > 0 ? ` (+${extraDrops.length} drop${extraDrops.length > 1 ? 's' : ''})` : ''}`;
     const parcelSummary = [
-      `Parcel: ${params.parcelCount} parcel${params.parcelCount > 1 ? 's' : ''} · ${params.weightKg} kg`,
+      `Parcel: ${params.parcelCount} parcel${params.parcelCount > 1 ? 's' : ''} · ${params.weightKg} kg (${deliveryTypeLabel})`,
+      ...(itemTypesList.length > 0 ? [`Item Type: ${itemTypesList.join(', ')}`] : []),
       `Sender: ${params.senderName.trim()} (${senderPhone})`,
       `Recipient: ${params.recipientName.trim()} (${recipientPhone})`,
+      `Payer: ${params.payerSide === 'recipient' ? 'Recipient' : 'Sender'}${params.proofOfDeliveryRequired ? ' · POD Required' : ''}`,
+      ...(params.parcelNote?.trim() ? [`Note: ${params.parcelNote.trim()}`] : []),
+      ...extraDrops.map(
+        (d, i) => `Drop ${i + 2}: ${d.address} · ${d.contactName} (${d.contactPhone})`
+      ),
       `Route: ${route.distanceKm} km (~${route.estimatedMinutes} mins)`,
     ];
+    const composedParcelNote = [
+      `${params.parcelCount} parcel(s), ${params.weightKg} kg`,
+      deliveryTypeLabel,
+      itemTypesList.length > 0 ? `Items: ${itemTypesList.join(', ')}` : null,
+      params.payerSide === 'recipient' ? 'Payer: Recipient' : 'Payer: Sender',
+      params.proofOfDeliveryRequired ? 'Proof of Delivery required' : null,
+      params.parcelNote?.trim() ? `Note: ${params.parcelNote.trim()}` : null,
+      extraDrops.length > 0 ? `+${extraDrops.length} extra drop(s)` : null,
+    ]
+      .filter(Boolean)
+      .join(' · ')
+      .slice(0, 300);
     const initialRadiusKm = env.dispatchRadiiKm[0] ?? 2;
     const pickupHash = hashParcelOtp(bookingId, 'pickup', pickupOtp);
     const deliveryHash = hashParcelOtp(bookingId, 'delivery', deliveryOtp);
@@ -610,7 +646,7 @@ export async function createParcelBooking(params: {
         params.destLat,
         params.destLng,
         canonicalVehicleType,
-        `${params.parcelCount} parcel(s), ${params.weightKg} kg`,
+        composedParcelNote,
         JSON.stringify(route.polyline),
         pricing.baseFareLKR + pricing.distanceChargeLKR,
         pricing.parcelHandlingFeeLKR +
@@ -675,7 +711,16 @@ export async function createParcelBooking(params: {
         String(otpTtlMins),
         deliveryHash,
         encryptOtp(deliveryOtp),
-        JSON.stringify(pricing),
+        JSON.stringify({
+          ...pricing,
+          deliveryType: params.deliveryType ?? 'instant',
+          parcelDirection: params.parcelDirection ?? 'send',
+          itemTypes: itemTypesList,
+          payerSide: params.payerSide ?? 'sender',
+          proofOfDeliveryRequired: Boolean(params.proofOfDeliveryRequired),
+          parcelNote: params.parcelNote?.trim() ?? '',
+          additionalDrops: extraDrops,
+        }),
       ]
     );
 

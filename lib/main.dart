@@ -1579,7 +1579,8 @@ class _GoDudeRootShellState extends State<GoDudeRootShell>
             _rebookParcelSeed = null;
             _upsertBooking(booking);
           });
-          if (booking.serviceType != 'Ride Booking') {
+          if (booking.serviceType != 'Ride Booking' &&
+              booking.serviceType != 'Parcel Delivery') {
             _showToast('${booking.serviceType} ${booking.id} dispatched!');
           }
         },

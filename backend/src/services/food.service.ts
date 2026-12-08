@@ -690,3 +690,16 @@ export async function listFoodCategories(): Promise<FoodCategoryApi[]> {
     imageUrl: resolveImageUrl(c.image_object_path),
   }));
 }
+
+/** Named app image slots (slot -> /api/media URL) for active, non-sample media. */
+export async function listAppImages(): Promise<Record<string, string>> {
+  const res = await query<{ slot: string; image_object_path: string }>(
+    `SELECT a.slot, a.image_object_path
+     FROM app_images a
+     INNER JOIN media_assets m ON m.object_path = a.image_object_path
+     WHERE a.is_active = TRUE AND ${sampleFilter('m')}`
+  );
+  const out: Record<string, string> = {};
+  for (const r of res.rows) out[r.slot] = resolveImageUrl(r.image_object_path);
+  return out;
+}

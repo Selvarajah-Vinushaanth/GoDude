@@ -183,3 +183,32 @@ test('media route supports conditional requests via ETag', async () => {
   assert.match(res.headers.get('cache-control') ?? '', /max-age=\d+/);
   assert.equal(res.headers.get('cross-origin-resource-policy'), 'cross-origin');
 });
+
+test('app image slots are served from the database via bootstrap', async () => {
+  const slot = `home.test-${TAG}`;
+  await pool.query(`INSERT INTO app_images (slot, image_object_path) VALUES ($1, $2)`, [slot, assetPath]);
+  try {
+    const boot = await get('/api/bootstrap');
+    assert.equal(boot.json.appImages[slot], `/api/media/${assetPath}`);
+    await pool.query(`UPDATE app_images SET is_active = FALSE WHERE slot = $1`, [slot]);
+    const off = await get('/api/bootstrap');
+    assert.equal(off.json.appImages[slot], undefined);
+  } finally {
+    await pool.query(`DELETE FROM app_images WHERE slot = $1`, [slot]);
+  }
+});
+
+test('sample-flagged media never fills an app image slot when samples are disabled', async () => {
+  const slot = `home.test-s-${TAG}`;
+  await pool.query(`INSERT INTO app_images (slot, image_object_path) VALUES ($1, $2)`, [slot, sampleAssetPath]);
+  const original = env.allowSampleContent;
+  try {
+    env.allowSampleContent = false;
+    assert.equal((await get('/api/bootstrap')).json.appImages[slot], undefined);
+    env.allowSampleContent = true;
+    assert.ok((await get('/api/bootstrap')).json.appImages[slot]);
+  } finally {
+    env.allowSampleContent = original;
+    await pool.query(`DELETE FROM app_images WHERE slot = $1`, [slot]);
+  }
+});

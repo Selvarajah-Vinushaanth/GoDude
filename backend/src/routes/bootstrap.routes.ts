@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { query } from '../db/pool.js';
-import { listFoodCategories, mapRestaurantForApi, RestaurantRow } from '../services/food.service.js';
+import { listAppImages, listFoodCategories, mapRestaurantForApi, RestaurantRow } from '../services/food.service.js';
 import { resolveImageUrl, sampleFilter } from '../services/media.service.js';
 import { isPromoOfferExpired } from '../services/pricing.service.js';
 import {
@@ -25,6 +25,7 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
       rideCfgRes,
       parcelCfgRes,
       foodCategories,
+      appImages,
     ] = await Promise.all([
       query(
         `SELECT id, name, area, city, address, lat, lng
@@ -69,6 +70,7 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
         `SELECT platform_commission_pct, savings_pct FROM parcel_config WHERE id = 'default' LIMIT 1`
       ).catch(() => ({ rows: [] as Array<{ platform_commission_pct?: string | number; savings_pct?: string | number }> })),
       listFoodCategories(),
+      listAppImages(),
     ]);
 
     const addonsByItem = new Map<string, Array<{ id: string; label: string; priceLKR: number }>>();
@@ -109,6 +111,7 @@ bootstrapRouter.get('/bootstrap', async (_req, res) => {
         supportsParcel: Boolean(v.supports_parcel ?? true),
       })),
       foodCategories,
+      appImages,
       restaurants: restaurantsRes.rows
         .map((r) => mapRestaurantForApi(r))
         .sort((a, b) => (a.isOpen === b.isOpen ? 0 : a.isOpen ? -1 : 1)),

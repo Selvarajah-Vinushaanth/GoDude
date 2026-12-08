@@ -131,6 +131,8 @@ class _FoodsViewState extends State<FoodsView> {
 
   // Checkout, PickMe flow & order tracking state
   bool _showCheckoutModal = false;
+  bool _showMyOrdersScreen = false;
+  int _myOrdersTabIndex = 0;
   bool _showSearchOverlay = false;
   bool _showConfirmLocationMap = false;
   bool _showSaveAddressScreen = false;
@@ -208,6 +210,7 @@ class _FoodsViewState extends State<FoodsView> {
     final open =
         _customizingFood != null ||
         _showCheckoutModal ||
+        _showMyOrdersScreen ||
         _showSearchOverlay ||
         _showConfirmLocationMap ||
         _showSaveAddressScreen ||
@@ -1935,6 +1938,10 @@ class _FoodsViewState extends State<FoodsView> {
       setState(() => _showSearchOverlay = false);
       return;
     }
+    if (_showMyOrdersScreen) {
+      setState(() => _showMyOrdersScreen = false);
+      return;
+    }
     if (_activeRestaurant != null) {
       setState(() => _selectedRestaurantId = null);
       return;
@@ -1997,6 +2004,9 @@ class _FoodsViewState extends State<FoodsView> {
 
         // PICKME SEARCH OVERLAY (Recent Searches + Popular Categories + inline results)
         if (_showSearchOverlay) _buildPickMeSearchOverlay(matchedResults),
+
+        // FULL-SCREEN PICKME "MY ORDERS" (Saved Carts | Ongoing)
+        if (_showMyOrdersScreen) _buildPickMeMyOrdersScreen(),
 
         // FLOATING TWO-TONE PICKME CART BAR
         if (showFloatingCart) _buildPickMeFloatingCartBar(totalCartUnits),

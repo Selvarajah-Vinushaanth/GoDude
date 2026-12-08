@@ -91,7 +91,10 @@ extension _FoodsPickMeFlows on _FoodsViewState {
                         _pickMeCircleIconBtn(
                           icon: Icons.receipt_long_rounded,
                           tooltip: 'My Orders',
-                          onTap: widget.onGoToActivity,
+                          onTap: () => _update(() {
+                            _myOrdersTabIndex = 0;
+                            _showMyOrdersScreen = true;
+                          }),
                         ),
                       ],
                     ),
@@ -1971,6 +1974,401 @@ extension _FoodsPickMeFlows on _FoodsViewState {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildPickMeMyOrdersScreen() {
+    final isDark = AppTheme.isDark(context);
+    final bgColor = isDark ? AppTheme.darkPhoneBg : Colors.white;
+    final ongoingBg = isDark ? AppTheme.darkPhoneBg : const Color(0xFFF3F4F6);
+    const tabGold = Color(0xFFF5C451);
+    final activeBooking = widget.activeFoodBooking;
+    final hasOngoing =
+        activeBooking != null &&
+        activeBooking.status != 'Completed' &&
+        activeBooking.status != 'Delivered' &&
+        activeBooking.status != 'Cancelled';
+
+    return Positioned.fill(
+      child: Material(
+        color: _myOrdersTabIndex == 1 && !hasOngoing ? ongoingBg : bgColor,
+        child: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Top bar: × My Orders
+              Container(
+                color: bgColor,
+                padding: const EdgeInsets.fromLTRB(6, 6, 16, 6),
+                child: Row(
+                  children: [
+                    IconButton(
+                      icon: Icon(
+                        Icons.close_rounded,
+                        color: AppTheme.primaryText(context),
+                      ),
+                      tooltip: 'Close My Orders',
+                      onPressed: () =>
+                          _update(() => _showMyOrdersScreen = false),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      'My Orders',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.primaryText(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // Two-tab header: Saved Carts | Ongoing
+              Container(
+                color: bgColor,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: InkWell(
+                        onTap: () => _update(() => _myOrdersTabIndex = 0),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          decoration: BoxDecoration(
+                            border: Border(
+                              bottom: BorderSide(
+                                color: _myOrdersTabIndex == 0
+                                    ? tabGold
+                                    : AppTheme.subtleBorder(context),
+                                width: _myOrdersTabIndex == 0 ? 2.5 : 1,
+                              ),
+                            ),
+                          ),
+                          child: Text(
+                            'Saved Carts',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: _myOrdersTabIndex == 0
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: _myOrdersTabIndex == 0
+                                  ? AppTheme.primaryText(context)
+                                  : AppTheme.mutedText(context),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: InkWell(
+                        onTap: () => _update(() => _myOrdersTabIndex = 1),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          decoration: BoxDecoration(
+                            border: Border(
+                              bottom: BorderSide(
+                                color: _myOrdersTabIndex == 1
+                                    ? tabGold
+                                    : AppTheme.subtleBorder(context),
+                                width: _myOrdersTabIndex == 1 ? 2.5 : 1,
+                              ),
+                            ),
+                          ),
+                          child: Text(
+                            'Ongoing',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: _myOrdersTabIndex == 1
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: _myOrdersTabIndex == 1
+                                  ? AppTheme.primaryText(context)
+                                  : AppTheme.mutedText(context),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // Body
+              Expanded(
+                child: _myOrdersTabIndex == 0
+                    ? _buildMyOrdersSavedCartsTab(bgColor)
+                    : _buildMyOrdersOngoingTab(
+                        ongoingBg,
+                        tabGold,
+                        hasOngoing ? activeBooking : null,
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMyOrdersSavedCartsTab(Color bgColor) {
+    if (widget.cart.isEmpty) {
+      return Container(
+        color: bgColor,
+        padding: const EdgeInsets.symmetric(horizontal: 28),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(
+                width: 160,
+                height: 150,
+                child: CustomPaint(painter: _SavedCartsNotePainter()),
+              ),
+              const SizedBox(height: 22),
+              Text(
+                'Save items to get notified when the outlet is open',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                  color: AppTheme.primaryText(context),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final restaurantName = widget.cart.first.restaurantName;
+    final totalUnits = widget.cart.fold<int>(0, (s, i) => s + i.quantity);
+    final subtotal = widget.cart.fold<int>(
+      0,
+      (s, i) => s + (i.unitTotalLKR * i.quantity),
+    );
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        GlassCard(
+          padding: const EdgeInsets.all(16),
+          borderRadius: 18,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.storefront_rounded,
+                    color: AppTheme.foodGreen,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      restaurantName,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.primaryText(context),
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '$totalUnits ${totalUnits == 1 ? 'item' : 'items'}',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.mutedText(context),
+                    ),
+                  ),
+                ],
+              ),
+              const Divider(height: 20),
+              ...widget.cart.map(
+                (item) => Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${item.quantity}x ${item.foodItem.name}',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            color: AppTheme.primaryText(context),
+                          ),
+                        ),
+                      ),
+                      Text(
+                        'LKR ${formatLKR(item.unitTotalLKR * item.quantity)}',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.primaryText(context),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton(
+                onPressed: () => _update(() {
+                  _showMyOrdersScreen = false;
+                  _showCheckoutModal = true;
+                }),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.foodGreen,
+                  foregroundColor: Colors.white,
+                  shape: const StadiumBorder(),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
+                child: Text(
+                  'View Cart · LKR ${formatLKR(subtotal)}',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMyOrdersOngoingTab(
+    Color ongoingBg,
+    Color tabGold,
+    ActivityBooking? activeBooking,
+  ) {
+    if (activeBooking == null) {
+      return Container(
+        color: ongoingBg,
+        padding: const EdgeInsets.fromLTRB(20, 24, 20, 18),
+        child: Column(
+          children: [
+            const Spacer(),
+            const SizedBox(
+              width: 150,
+              height: 150,
+              child: CustomPaint(painter: _EmptyOngoingClipboardPainter()),
+            ),
+            const SizedBox(height: 20),
+            Text(
+              'There are no ongoing orders at the moment',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.mutedText(context),
+              ),
+            ),
+            const Spacer(),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: () => _update(() => _showMyOrdersScreen = false),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFF6D365),
+                  foregroundColor: AppTheme.slate900,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(vertical: 15),
+                  shape: const StadiumBorder(),
+                ),
+                child: const Text(
+                  'Explore More',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      color: ongoingBg,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          GlassCard(
+            padding: const EdgeInsets.all(16),
+            borderRadius: 18,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      activeBooking.id,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.mutedText(context),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tabGold.withValues(alpha: 0.22),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        activeBooking.status,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF92400E),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  activeBooking.title,
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.primaryText(context),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'LKR ${formatLKR(activeBooking.totalPaidLKR)}',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.foodGreen,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ElevatedButton(
+                  onPressed: () {
+                    _update(() => _showMyOrdersScreen = false);
+                    widget.onGoToActivity();
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFF6D365),
+                    foregroundColor: AppTheme.slate900,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: const StadiumBorder(),
+                  ),
+                  child: const Text(
+                    'Track Order',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -5283,4 +5681,153 @@ extension _FoodsPickMeFlows on _FoodsViewState {
       _update(() => _itemPrepNotes[item.cartItemId] = res);
     }
   }
+}
+
+class _SavedCartsNotePainter extends CustomPainter {
+  const _SavedCartsNotePainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    // Soft warm cream organic backdrop
+    final blobPaint = Paint()..color = const Color(0xFFFAF3DC);
+    final blobPath = Path()
+      ..moveTo(w * 0.16, h * 0.34)
+      ..quadraticBezierTo(w * 0.24, h * 0.08, w * 0.62, h * 0.14)
+      ..quadraticBezierTo(w * 0.96, h * 0.22, w * 0.88, h * 0.62)
+      ..quadraticBezierTo(w * 0.80, h * 0.94, w * 0.42, h * 0.90)
+      ..quadraticBezierTo(w * 0.06, h * 0.84, w * 0.16, h * 0.34)
+      ..close();
+    canvas.drawPath(blobPath, blobPaint);
+
+    // Back note shadow sheet
+    final backNotePaint = Paint()..color = const Color(0xFFF3BA95);
+    final backPath = Path()
+      ..moveTo(w * 0.44, h * 0.22)
+      ..lineTo(w * 0.78, h * 0.36)
+      ..quadraticBezierTo(w * 0.70, h * 0.66, w * 0.60, h * 0.82)
+      ..lineTo(w * 0.30, h * 0.72)
+      ..close();
+    canvas.drawPath(backPath, backNotePaint);
+
+    // Front pinned note
+    final notePaint = Paint()..color = const Color(0xFFFAD7BC);
+    final notePath = Path()
+      ..moveTo(w * 0.42, h * 0.20)
+      ..lineTo(w * 0.74, h * 0.33)
+      ..quadraticBezierTo(w * 0.60, h * 0.62, w * 0.48, h * 0.78)
+      ..lineTo(w * 0.20, h * 0.64)
+      ..quadraticBezierTo(w * 0.34, h * 0.42, w * 0.42, h * 0.20)
+      ..close();
+    canvas.drawPath(notePath, notePaint);
+
+    // White lines on the note
+    final linePaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.9)
+      ..strokeWidth = 4.5
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(
+      Offset(w * 0.44, h * 0.34),
+      Offset(w * 0.62, h * 0.41),
+      linePaint,
+    );
+    canvas.drawLine(
+      Offset(w * 0.40, h * 0.42),
+      Offset(w * 0.56, h * 0.48),
+      linePaint,
+    );
+    canvas.drawLine(
+      Offset(w * 0.32, h * 0.54),
+      Offset(w * 0.44, h * 0.59),
+      linePaint,
+    );
+    canvas.drawLine(
+      Offset(w * 0.29, h * 0.61),
+      Offset(w * 0.41, h * 0.66),
+      linePaint,
+    );
+
+    // Orange-red pushpin at top
+    final pinPaint = Paint()..color = const Color(0xFFE66A3C);
+    canvas.drawCircle(Offset(w * 0.54, h * 0.20), 6, pinPaint);
+    canvas.drawCircle(Offset(w * 0.57, h * 0.16), 4.5, pinPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _EmptyOngoingClipboardPainter extends CustomPainter {
+  const _EmptyOngoingClipboardPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    // Soft warm cream organic backdrop
+    final blobPaint = Paint()..color = const Color(0xFFFAF1D6);
+    final blobPath = Path()
+      ..moveTo(w * 0.14, h * 0.32)
+      ..quadraticBezierTo(w * 0.22, h * 0.10, w * 0.58, h * 0.16)
+      ..quadraticBezierTo(w * 0.92, h * 0.24, w * 0.86, h * 0.62)
+      ..quadraticBezierTo(w * 0.80, h * 0.90, w * 0.42, h * 0.86)
+      ..quadraticBezierTo(w * 0.08, h * 0.82, w * 0.14, h * 0.32)
+      ..close();
+    canvas.drawPath(blobPath, blobPaint);
+
+    // Clipboard body
+    final boardRect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(w * 0.28, h * 0.24, w * 0.44, h * 0.54),
+      const Radius.circular(6),
+    );
+    canvas.drawRRect(
+      boardRect,
+      Paint()..color = const Color(0xFFEBE8E1),
+    );
+    canvas.drawRRect(
+      boardRect,
+      Paint()
+        ..color = const Color(0xFFF3B178)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4.5,
+    );
+
+    // Top clip
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(w * 0.40, h * 0.19, w * 0.20, h * 0.08),
+        const Radius.circular(3),
+      ),
+      Paint()..color = const Color(0xFFEC9B6B),
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(w * 0.46, h * 0.16, w * 0.08, h * 0.05),
+        const Radius.circular(2),
+      ),
+      Paint()..color = const Color(0xFFEC9B6B),
+    );
+
+    // Sad face
+    final facePaint = Paint()..color = const Color(0xFFE8905B);
+    canvas.drawCircle(Offset(w * 0.42, h * 0.46), 3.5, facePaint);
+    canvas.drawCircle(Offset(w * 0.58, h * 0.46), 3.5, facePaint);
+    final mouthPath = Path()
+      ..moveTo(w * 0.40, h * 0.60)
+      ..quadraticBezierTo(w * 0.50, h * 0.50, w * 0.60, h * 0.60);
+    canvas.drawPath(
+      mouthPath,
+      Paint()
+        ..color = const Color(0xFFE8905B)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.5
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
